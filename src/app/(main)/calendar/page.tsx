@@ -14,13 +14,13 @@ import { getEvents, createEvent, getEventAttendanceCounts } from "@/lib/supabase
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
-import { expandRecurringEvents } from "@/lib/utils/recurrence";
+import { expandRecurringEvents, buildRRule } from "@/lib/utils/recurrence";
+import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
-type ViewMode = "month" | "week" | "list";
+type ViewMode = "month" | "list";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
-const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 
 const EVENT_TYPE_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
   practice: { bg: "bg-blue-100", text: "text-blue-700", dot: "bg-blue-500" },
@@ -70,42 +70,6 @@ function EventTypeBadge({ type }: { type: string }) {
       {label}
     </span>
   );
-}
-
-type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
-type RecurrenceEndType = "count" | "until";
-
-function buildRRule(
-  recurrenceType: RecurrenceType,
-  recurrenceDays: number[],
-  recurrenceEndType: RecurrenceEndType,
-  recurrenceCount: number,
-  recurrenceUntil: string
-): string | undefined {
-  if (recurrenceType === "none") return undefined;
-  const parts: string[] = [];
-  switch (recurrenceType) {
-    case "weekly":
-      parts.push("FREQ=WEEKLY;INTERVAL=1");
-      break;
-    case "biweekly":
-      parts.push("FREQ=WEEKLY;INTERVAL=2");
-      break;
-    case "monthly":
-      parts.push("FREQ=MONTHLY;INTERVAL=1");
-      break;
-  }
-  if (recurrenceType !== "monthly" && recurrenceDays.length > 0) {
-    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-    parts.push(`BYDAY=${recurrenceDays.map((d) => dayMap[d]).join(",")}`);
-  }
-  if (recurrenceEndType === "count") {
-    parts.push(`COUNT=${recurrenceCount}`);
-  } else if (recurrenceUntil) {
-    const untilDate = new Date(recurrenceUntil + "T23:59:59");
-    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
-  }
-  return parts.join(";");
 }
 
 export default function CalendarPage() {
@@ -190,7 +154,7 @@ export default function CalendarPage() {
       {/* ビュー切り替え + 新規作成 */}
       <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2">
         <div className="flex rounded-lg bg-gray-100 p-0.5">
-          {(["month", "week", "list"] as ViewMode[]).map((mode) => (
+          {(["month", "list"] as ViewMode[]).map((mode) => (
             <button
               key={mode}
               className={cn(
@@ -201,7 +165,7 @@ export default function CalendarPage() {
               )}
               onClick={() => setViewMode(mode)}
             >
-              {mode === "month" ? "月" : mode === "week" ? "週" : "リスト"}
+              {mode === "month" ? "月" : "リスト"}
             </button>
           ))}
         </div>
@@ -214,7 +178,11 @@ export default function CalendarPage() {
 
       {/* 月ナビゲーション */}
       <div className="flex items-center justify-between bg-white px-4 py-3">
-        <button onClick={prevMonth} className="p-1 text-gray-600">
+        <button
+          onClick={prevMonth}
+          aria-label="前の月へ"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-gray-600"
+        >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>
@@ -222,7 +190,11 @@ export default function CalendarPage() {
         <h2 className="text-base font-bold text-gray-900">
           {year}年{month + 1}月
         </h2>
-        <button onClick={nextMonth} className="p-1 text-gray-600">
+        <button
+          onClick={nextMonth}
+          aria-label="次の月へ"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-gray-600"
+        >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
           </svg>
@@ -302,7 +274,7 @@ export default function CalendarPage() {
       )}
 
       {/* リスト表示 */}
-      {(viewMode === "list" || viewMode === "week") && (
+      {viewMode === "list" && (
         <div className="space-y-2 p-4">
           {monthEvents.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">予定はありません</p>
@@ -417,7 +389,13 @@ function CreateEventModal({
 
       const startAt = `${date}T${startTime}:00`;
       const endAt = `${date}T${endTime}:00`;
-      const rrule = buildRRule(recurrenceType, recurrenceDays, recurrenceEndType, recurrenceCount, recurrenceUntil);
+      const rrule = buildRRule({
+        recurrenceType,
+        recurrenceDays,
+        recurrenceEndType,
+        recurrenceCount,
+        recurrenceUntil,
+      });
 
       await createEvent({
         team_id: teamId,
@@ -457,7 +435,11 @@ function CreateEventModal({
       <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">イベント作成</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button
+            onClick={onClose}
+            aria-label="閉じる"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-gray-400 hover:text-gray-600"
+          >
             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
             </svg>
@@ -613,13 +595,13 @@ function CreateEventModal({
             {(recurrenceType === "weekly" || recurrenceType === "biweekly") && (
               <div className="mt-3">
                 <label className="mb-2 block text-xs font-medium text-gray-600">曜日</label>
-                <div className="flex gap-2">
-                  {WEEKDAY_LABELS.map((label, idx) => (
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAYS.map((label, idx) => (
                     <button
                       key={idx}
                       type="button"
                       className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full text-sm font-medium transition-colors",
+                        "flex h-10 w-10 items-center justify-center rounded-full text-sm font-medium transition-colors",
                         recurrenceDays.includes(idx)
                           ? "bg-green-600 text-white"
                           : "bg-gray-100 text-gray-600"

@@ -1,6 +1,55 @@
 import { RRule } from "rrule";
 import type { Event } from "@/types";
 
+// 繰り返し種別
+export type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
+
+// 繰り返し終了種別
+export type RecurrenceEndType = "count" | "until";
+
+/**
+ * RRULE 文字列を構築する
+ *
+ * 注意: DTSTART の UTC 変換はクライアントのローカルタイムゾーンに依存するため、
+ * サーバーサイドで展開する場合は UTC 基準で日付を算出すること。
+ */
+export function buildRRule(params: {
+  recurrenceType: RecurrenceType;
+  recurrenceDays: number[];
+  recurrenceEndType: RecurrenceEndType;
+  recurrenceCount: number;
+  recurrenceUntil: string;
+}): string | undefined {
+  const { recurrenceType, recurrenceDays, recurrenceEndType, recurrenceUntil } = params;
+  // COUNT を 1〜52 にクリップ
+  const safeCount = Math.min(Math.max(1, params.recurrenceCount), 52);
+
+  if (recurrenceType === "none") return undefined;
+  const parts: string[] = [];
+  switch (recurrenceType) {
+    case "weekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=1");
+      break;
+    case "biweekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=2");
+      break;
+    case "monthly":
+      parts.push("FREQ=MONTHLY;INTERVAL=1");
+      break;
+  }
+  if (recurrenceType !== "monthly" && recurrenceDays.length > 0) {
+    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    parts.push(`BYDAY=${recurrenceDays.map((d) => dayMap[d]).join(",")}`);
+  }
+  if (recurrenceEndType === "count") {
+    parts.push(`COUNT=${safeCount}`);
+  } else if (recurrenceUntil) {
+    const untilDate = new Date(recurrenceUntil + "T23:59:59");
+    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
+  }
+  return parts.join(";");
+}
+
 export function expandRecurringEvents(
   events: Event[],
   rangeStart: Date,

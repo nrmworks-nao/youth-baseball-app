@@ -34,7 +34,7 @@ export function usePermission(
 
   // イベント作成権限
   const canCreateEvents = useCallback((): boolean => {
-    return hasPermission(["director", "captain", "coach"]);
+    return hasPermission(["director", "captain", "vice_president", "coach"]);
   }, [hasPermission]);
 
   // 投稿権限（保護者以外全員）

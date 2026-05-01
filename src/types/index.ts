@@ -322,8 +322,9 @@ export interface GameLineup {
   position?: string;
   is_starter: boolean;
   created_at: string;
-  // 結合データ
+  // 結合データ（Supabase join: players!player_id(...)）
   player?: Player;
+  players?: { id: string; name: string; number: number; position: string } | null;
 }
 
 // 選手試合成績
@@ -358,8 +359,9 @@ export interface PlayerGameStats {
   is_losing_pitcher: boolean;
   created_at: string;
   updated_at: string;
-  // 結合データ
+  // 結合データ（Supabase join: players!player_id(...)）
   player?: Player;
+  players?: { id: string; name: string; number: number } | null;
 }
 
 // 身体測定

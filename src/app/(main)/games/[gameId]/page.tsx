@@ -82,7 +82,7 @@ export default function GameDetailPage() {
       {/* ヘッダー */}
       <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
         <div className="flex items-center gap-2">
-          <Link href="/games" className="p-1">
+          <Link href="/games" className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2">
             <svg
               className="h-5 w-5 text-gray-600"
               fill="none"
@@ -230,7 +230,7 @@ export default function GameDetailPage() {
                 </thead>
                 <tbody>
                   {starters.map((p) => {
-                    const playerData = (p as unknown as { players: { id: string; name: string; number: number; position: string } }).players;
+                    const playerData = p.players;
                     const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
                     const posLabel = p.position ? (POSITION_LABEL_MAP[p.position] ?? p.position) : null;
                     return (
@@ -278,7 +278,7 @@ export default function GameDetailPage() {
             <CardContent className="px-3 pb-4">
               <div className="flex flex-wrap gap-2">
                 {substitutes.map((p) => {
-                  const playerData = (p as unknown as { players: { id: string; name: string; number: number; position: string } }).players;
+                  const playerData = p.players;
                   const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
                   return (
                     <div
@@ -346,7 +346,7 @@ export default function GameDetailPage() {
                   </thead>
                   <tbody>
                     {stats.map((s) => {
-                      const playerData = (s as unknown as { players: { id: string; name: string; number: number } }).players;
+                      const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">
                           <td className="px-2 py-1.5">
@@ -397,7 +397,7 @@ export default function GameDetailPage() {
                   </thead>
                   <tbody>
                     {pitcherStats.map((s) => {
-                      const playerData = (s as unknown as { players: { id: string; name: string; number: number } }).players;
+                      const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">
                           <td className="px-2 py-1.5 font-medium text-gray-900">
@@ -439,7 +439,7 @@ export default function GameDetailPage() {
                   </thead>
                   <tbody>
                     {stats.filter((s) => s.putouts > 0 || s.assists > 0 || s.errors > 0).map((s) => {
-                      const playerData = (s as unknown as { players: { id: string; name: string; number: number } }).players;
+                      const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">
                           <td className="px-2 py-1.5 font-medium text-gray-900">

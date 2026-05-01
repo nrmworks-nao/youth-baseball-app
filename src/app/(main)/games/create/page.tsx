@@ -12,21 +12,13 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useLineupEditor } from "@/hooks/useLineupEditor";
+import type { LineupEntry } from "@/hooks/useLineupEditor";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { createGame, upsertGameLineup } from "@/lib/supabase/queries/games";
-import {
-  POSITIONS,
-  POSITION_LABEL_MAP,
-} from "@/lib/constants/baseball";
+import { POSITIONS } from "@/lib/constants/baseball";
 import type { Player, GameType, InningScore } from "@/types";
-
-interface LineupEntry {
-  batting_order: number;
-  player_id: string;
-  position: string;
-  is_starter: boolean;
-}
 
 interface InningScoreEntry {
   inning: number;
@@ -60,15 +52,18 @@ export default function GameCreatePage() {
       score_opponent: "",
     }))
   );
-  const [lineup, setLineup] = useState<LineupEntry[]>(
-    Array.from({ length: 9 }, (_, i) => ({
-      batting_order: i + 1,
-      player_id: "",
-      position: "",
-      is_starter: true,
-    }))
-  );
-  const [substitutes, setSubstitutes] = useState<LineupEntry[]>([]);
+
+  const {
+    lineup,
+    substitutes,
+    updateLineup,
+    updateSubstitute,
+    getAvailablePlayers,
+    getAvailableSubstitutePlayers,
+    getDuplicatePositionWarning,
+    handleAddSubstitute,
+    handleRemoveSubstitute,
+  } = useLineupEditor(players);
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
@@ -130,83 +125,6 @@ export default function GameCreatePage() {
       ...prev,
       score_team: String(totalTeam),
       score_opponent: String(totalOpponent),
-    }));
-  };
-
-  const updateLineup = (
-    index: number,
-    field: keyof LineupEntry,
-    value: string | number | boolean
-  ) => {
-    setLineup((prev) =>
-      prev.map((l, i) => (i === index ? { ...l, [field]: value } : l))
-    );
-  };
-
-  // 指定打順以外で使用済みの選手IDを除外した選手リストを返す
-  const getAvailablePlayers = (currentIndex: number) => {
-    const usedPlayerIds = lineup
-      .filter((_, i) => i !== currentIndex)
-      .map((l) => l.player_id)
-      .filter(Boolean);
-    const substitutePlayerIds = substitutes.map((s) => s.player_id).filter(Boolean);
-    const allUsed = [...usedPlayerIds, ...substitutePlayerIds];
-    return players.map((p) => ({
-      ...p,
-      disabled: allUsed.includes(p.id),
-    }));
-  };
-
-  // 守備位置の重複チェック（警告表示のみ）
-  const getDuplicatePositionWarning = (): string | null => {
-    const positions = lineup
-      .filter((l) => l.position && l.player_id)
-      .map((l) => l.position);
-    const duplicates = positions.filter((p, i) => positions.indexOf(p) !== i);
-    if (duplicates.length > 0) {
-      const labels = [...new Set(duplicates)]
-        .map((d) => POSITION_LABEL_MAP[d] ?? d)
-        .join(", ");
-      return `同じ守備位置が重複しています: ${labels}`;
-    }
-    return null;
-  };
-
-  // 控え選手の追加
-  const handleAddSubstitute = () => {
-    setSubstitutes((prev) => [
-      ...prev,
-      { batting_order: 0, player_id: "", position: "", is_starter: false },
-    ]);
-  };
-
-  // 控え選手の削除
-  const handleRemoveSubstitute = (index: number) => {
-    setSubstitutes((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // 控え選手の更新
-  const updateSubstitute = (
-    index: number,
-    field: keyof LineupEntry,
-    value: string | number | boolean
-  ) => {
-    setSubstitutes((prev) =>
-      prev.map((s, i) => (i === index ? { ...s, [field]: value } : s))
-    );
-  };
-
-  // 控え選手選択時に使用可能な選手
-  const getAvailableSubstitutePlayers = (currentIndex: number) => {
-    const starterIds = lineup.map((l) => l.player_id).filter(Boolean);
-    const substituteIds = substitutes
-      .filter((_, i) => i !== currentIndex)
-      .map((s) => s.player_id)
-      .filter(Boolean);
-    const allUsed = [...starterIds, ...substituteIds];
-    return players.map((p) => ({
-      ...p,
-      disabled: allUsed.includes(p.id),
     }));
   };
 
@@ -299,7 +217,7 @@ export default function GameCreatePage() {
     <div className="flex flex-col">
       {/* ヘッダー */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/games" className="p-1">
+        <Link href="/games" className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2">
           <svg
             className="h-5 w-5 text-gray-600"
             fill="none"
@@ -410,7 +328,7 @@ export default function GameCreatePage() {
                   <button
                     key={n}
                     onClick={() => handleInningsChange(n)}
-                    className={`min-h-[32px] rounded px-2 py-0.5 text-xs font-medium ${
+                    className={`min-h-[44px] rounded px-3 py-1 text-xs font-medium ${
                       innings === n
                         ? "bg-green-600 text-white"
                         : "bg-gray-100 text-gray-600"
@@ -447,12 +365,12 @@ export default function GameCreatePage() {
                       自チーム
                     </td>
                     {inningScores.map((is, i) => (
-                      <td key={is.inning} className="px-0.5 py-1">
+                      <td key={is.inning} className="px-0.5 py-2">
                         <input
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-1 text-center text-sm"
+                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_team}
                           onChange={(e) =>
                             updateInningScore(i, "score_team", e.target.value)
@@ -460,7 +378,7 @@ export default function GameCreatePage() {
                         />
                       </td>
                     ))}
-                    <td className="px-1 py-1 text-center text-sm font-bold text-gray-900">
+                    <td className="px-1 py-2 text-center text-sm font-bold text-gray-900">
                       {formData.score_team || "0"}
                     </td>
                   </tr>
@@ -469,12 +387,12 @@ export default function GameCreatePage() {
                       相手
                     </td>
                     {inningScores.map((is, i) => (
-                      <td key={is.inning} className="px-0.5 py-1">
+                      <td key={is.inning} className="px-0.5 py-2">
                         <input
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-1 text-center text-sm"
+                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_opponent}
                           onChange={(e) =>
                             updateInningScore(
@@ -507,6 +425,7 @@ export default function GameCreatePage() {
                 {positionWarning}
               </div>
             )}
+            <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-gray-200">
@@ -570,6 +489,7 @@ export default function GameCreatePage() {
                 })}
               </tbody>
             </table>
+            </div>
 
             {/* 控え選手 */}
             <div className="mt-4">

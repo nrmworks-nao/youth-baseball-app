@@ -6,6 +6,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
+import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import { supabase } from "@/lib/supabase/client";
 import type { PostPriority } from "@/types";
 
@@ -107,20 +108,14 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, eventsResult] = await Promise.all([
+      const [posts, count, events] = await Promise.all([
         getLatestPosts(currentTeam.id, 3),
         getUnreadCount(currentTeam.id, user.id),
-        supabase
-          .from('events')
-          .select('id, title, event_type, start_at, location, meeting_time, meeting_place')
-          .eq('team_id', currentTeam.id)
-          .gte('start_at', new Date().toISOString())
-          .order('start_at', { ascending: true })
-          .limit(3),
+        getUpcomingEventsWithMeeting(currentTeam.id, 3),
       ]);
-      setLatestPosts(posts as unknown as LatestPost[]);
+      setLatestPosts(posts as LatestPost[]);
       setUnreadCount(count);
-      setUpcomingEvents(eventsResult.data ?? []);
+      setUpcomingEvents(events);
     } catch {
       // ホーム画面ではエラーを静かに処理
     }

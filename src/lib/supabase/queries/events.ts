@@ -1,5 +1,15 @@
+import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
 import type { Event, EventAttendance, AttendanceStatus, EventType } from "@/types";
+
+/** RRULE 構文バリデーション */
+function validateRRule(rrule: string): void {
+  try {
+    RRule.fromString(`DTSTART:20260101T000000Z\nRRULE:${rrule}`);
+  } catch {
+    throw new Error("無効なRRULE形式です");
+  }
+}
 
 /** イベント一覧取得 */
 export async function getEvents(teamId: string) {
@@ -23,6 +33,27 @@ export async function getUpcomingEvents(teamId: string, limit = 3) {
     .limit(limit);
   if (error) throw error;
   return data as Event[];
+}
+
+/** ホーム画面用: 集合情報を含む直近のイベント取得 */
+export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
+  const { data, error } = await supabase
+    .from("events")
+    .select("id, title, event_type, start_at, location, meeting_time, meeting_place")
+    .eq("team_id", teamId)
+    .gte("start_at", new Date().toISOString())
+    .order("start_at", { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as Array<{
+    id: string;
+    title: string;
+    event_type: string;
+    start_at: string;
+    location: string | null;
+    meeting_time: string | null;
+    meeting_place: string | null;
+  }>;
 }
 
 /** イベント詳細取得 */
@@ -53,6 +84,9 @@ export async function createEvent(data: {
   recurrence_rule?: string;
   parent_event_id?: string;
 }) {
+  if (data.recurrence_rule) {
+    validateRRule(data.recurrence_rule);
+  }
   const { data: event, error } = await supabase
     .from("events")
     .insert(data)
@@ -79,6 +113,9 @@ export async function updateEvent(
     recurrence_rule?: string | null;
   }
 ) {
+  if (data.recurrence_rule) {
+    validateRRule(data.recurrence_rule);
+  }
   const { data: event, error } = await supabase
     .from("events")
     .update(data)
@@ -207,8 +244,19 @@ export async function getAttendances(eventId: string) {
   if (error) throw error;
   if (!attendances) return [];
 
+  type AttendanceRow = {
+    player_id: string | null;
+    user_id: string | null;
+    [key: string]: unknown;
+  };
+
+  type PlayerRow = { id: string; name: string; number: number | null; card_photo_url: string | null };
+  type UserRow = { id: string; display_name: string; avatar_url: string | null };
+
+  const typedAttendances = attendances as AttendanceRow[];
+
   // 2. 関連する players を取得
-  const playerIds = [...new Set(attendances.map((a: any) => a.player_id).filter(Boolean))];
+  const playerIds = [...new Set(typedAttendances.map((a) => a.player_id).filter((id): id is string => id !== null))];
   let playersMap: Record<string, { name: string; number: number | null; card_photo_url: string | null }> = {};
   if (playerIds.length > 0) {
     const { data: players } = await supabase
@@ -216,12 +264,14 @@ export async function getAttendances(eventId: string) {
       .select("id, name, number, card_photo_url")
       .in("id", playerIds);
     if (players) {
-      playersMap = Object.fromEntries(players.map((p: any) => [p.id, { name: p.name, number: p.number, card_photo_url: p.card_photo_url }]));
+      playersMap = Object.fromEntries(
+        (players as PlayerRow[]).map((p) => [p.id, { name: p.name, number: p.number, card_photo_url: p.card_photo_url }])
+      );
     }
   }
 
   // 3. 関連する users を取得
-  const userIds = [...new Set(attendances.map((a: any) => a.user_id).filter(Boolean))];
+  const userIds = [...new Set(typedAttendances.map((a) => a.user_id).filter((id): id is string => id !== null))];
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (userIds.length > 0) {
     const { data: users } = await supabase
@@ -229,12 +279,14 @@ export async function getAttendances(eventId: string) {
       .select("id, display_name, avatar_url")
       .in("id", userIds);
     if (users) {
-      usersMap = Object.fromEntries(users.map((u: any) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
+      usersMap = Object.fromEntries(
+        (users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }])
+      );
     }
   }
 
   // 4. マージ
-  return attendances.map((a: any) => ({
+  return typedAttendances.map((a) => ({
     ...a,
     players: a.player_id ? playersMap[a.player_id] || null : null,
     users: a.user_id ? usersMap[a.user_id] || null : null,
@@ -278,8 +330,12 @@ export async function getMyChildren(userId: string, teamId: string) {
   if (childError) throw childError;
   if (!childRows || childRows.length === 0) return [];
 
-  const playerIds = childRows.map((c: any) => c.player_id).filter(Boolean);
-  if (playerIds.length === 0) return childRows.map((c: any) => ({ ...c, players: null }));
+  type ChildRow = { player_id: string | null; [key: string]: unknown };
+  type PlayerBasic = { id: string; name: string; number: number | null };
+
+  const typedChildRows = childRows as ChildRow[];
+  const playerIds = typedChildRows.map((c) => c.player_id).filter((id): id is string => id !== null);
+  if (playerIds.length === 0) return typedChildRows.map((c) => ({ ...c, players: null }));
 
   const { data: players, error: playersError } = await supabase
     .from("players")
@@ -287,12 +343,12 @@ export async function getMyChildren(userId: string, teamId: string) {
     .in("id", playerIds);
   if (playersError) throw playersError;
 
-  const playersMap: Record<string, any> = {};
-  for (const p of players || []) {
+  const playersMap: Record<string, { id: string; name: string; number: number | null }> = {};
+  for (const p of (players as PlayerBasic[] | null) ?? []) {
     playersMap[p.id] = p;
   }
 
-  return childRows.map((c: any) => ({
+  return typedChildRows.map((c) => ({
     ...c,
     players: c.player_id ? playersMap[c.player_id] || null : null,
   }));

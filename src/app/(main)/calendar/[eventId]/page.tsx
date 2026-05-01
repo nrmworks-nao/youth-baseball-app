@@ -17,7 +17,8 @@ import {
   deleteEvent,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { parseRRule } from "@/lib/utils/recurrence";
+import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
+import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
@@ -41,42 +42,6 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
 };
 
 const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
-
-type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
-type RecurrenceEndType = "count" | "until";
-
-function buildRRule(
-  recurrenceType: RecurrenceType,
-  recurrenceDays: number[],
-  recurrenceEndType: RecurrenceEndType,
-  recurrenceCount: number,
-  recurrenceUntil: string
-): string | undefined {
-  if (recurrenceType === "none") return undefined;
-  const parts: string[] = [];
-  switch (recurrenceType) {
-    case "weekly":
-      parts.push("FREQ=WEEKLY;INTERVAL=1");
-      break;
-    case "biweekly":
-      parts.push("FREQ=WEEKLY;INTERVAL=2");
-      break;
-    case "monthly":
-      parts.push("FREQ=MONTHLY;INTERVAL=1");
-      break;
-  }
-  if (recurrenceType !== "monthly" && recurrenceDays.length > 0) {
-    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-    parts.push(`BYDAY=${recurrenceDays.map((d) => dayMap[d]).join(",")}`);
-  }
-  if (recurrenceEndType === "count") {
-    parts.push(`COUNT=${recurrenceCount}`);
-  } else if (recurrenceUntil) {
-    const untilDate = new Date(recurrenceUntil + "T23:59:59");
-    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
-  }
-  return parts.join(";");
-}
 
 function formatRRuleLabel(rruleStr: string): string {
   const parsed = parseRRule(rruleStr);
@@ -176,7 +141,13 @@ function EditEventModal({
     try {
       const startAt = `${date}T${startTime}:00`;
       const endAt = `${date}T${endTime}:00`;
-      const rrule = buildRRule(recurrenceType, recurrenceDays, recurrenceEndType, recurrenceCount, recurrenceUntil);
+      const rrule = buildRRule({
+        recurrenceType,
+        recurrenceDays,
+        recurrenceEndType,
+        recurrenceCount,
+        recurrenceUntil,
+      });
 
       await updateEvent(event.id, {
         title: title.trim(),
@@ -204,7 +175,11 @@ function EditEventModal({
       <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">イベント編集</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button
+            onClick={onClose}
+            aria-label="閉じる"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-gray-400 hover:text-gray-600"
+          >
             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
             </svg>
@@ -360,13 +335,13 @@ function EditEventModal({
             {(recurrenceType === "weekly" || recurrenceType === "biweekly") && (
               <div className="mt-3">
                 <label className="mb-2 block text-xs font-medium text-gray-600">曜日</label>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-7 gap-1">
                   {WEEKDAY_LABELS.map((label, idx) => (
                     <button
                       key={idx}
                       type="button"
                       className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full text-sm font-medium transition-colors",
+                        "flex h-10 w-10 items-center justify-center rounded-full text-sm font-medium transition-colors",
                         recurrenceDays.includes(idx)
                           ? "bg-green-600 text-white"
                           : "bg-gray-100 text-gray-600"
@@ -470,7 +445,7 @@ export default function EventDetailPage() {
   const router = useRouter();
   const eventId = params.eventId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { hasPermission, canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [event, setEvent] = useState<Event | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -537,9 +512,6 @@ export default function EventDetailPage() {
 
   const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
   const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
-
-  // hasPermission の型エラーを避けるための型チェック
-  void hasPermission;
 
   return (
     <div className="space-y-4 p-4">
