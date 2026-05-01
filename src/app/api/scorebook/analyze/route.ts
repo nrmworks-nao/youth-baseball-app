@@ -124,6 +124,12 @@ export async function POST(request: NextRequest) {
         );
         if (!pathMatch) throw new Error("無効なStorageパスです");
         const [, bucketName, storagePath] = pathMatch;
+
+        // storagePath の先頭セグメントが teamId と一致することを確認（チームをまたいだ画像送信を防止）
+        if (!storagePath.startsWith(teamId + "/")) {
+          throw new Error("画像URLがチームに属していません");
+        }
+
         const { data: signedData, error: signedError } = await supabase
           .storage.from(bucketName)
           .createSignedUrl(storagePath, 300);
