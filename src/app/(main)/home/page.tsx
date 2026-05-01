@@ -52,6 +52,13 @@ function formatDate(dateStr: string) {
   return `${month}/${day}（${weekday}）${hours}:${minutes}`;
 }
 
+function formatTimeOnly(dateStr: string) {
+  const date = new Date(dateStr);
+  const hours = date.getHours().toString().padStart(2, "0");
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
 function formatPostDate(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime();
   const minutes = Math.floor(diff / 60000);
@@ -90,6 +97,8 @@ export default function HomePage() {
     event_type: string;
     start_at: string;
     location: string | null;
+    meeting_time: string | null;
+    meeting_place: string | null;
   }[]>([]);
 
   const fetchData = useCallback(async () => {
@@ -103,7 +112,7 @@ export default function HomePage() {
         getUnreadCount(currentTeam.id, user.id),
         supabase
           .from('events')
-          .select('id, title, event_type, start_at, location')
+          .select('id, title, event_type, start_at, location, meeting_time, meeting_place')
           .eq('team_id', currentTeam.id)
           .gte('start_at', new Date().toISOString())
           .order('start_at', { ascending: true })
@@ -178,6 +187,12 @@ export default function HomePage() {
                     </p>
                     {event.location && (
                       <p className="text-xs text-gray-400">{event.location}</p>
+                    )}
+                    {event.meeting_time && (
+                      <p className="text-xs text-gray-400">
+                        集合 {formatTimeOnly(event.meeting_time)}
+                        {event.meeting_place && ` / ${event.meeting_place}`}
+                      </p>
                     )}
                   </div>
                 </Link>
