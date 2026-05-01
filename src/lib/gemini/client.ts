@@ -67,7 +67,8 @@ export async function fetchImageAsBase64(imageUrl: string): Promise<{
   if (!response.ok) {
     throw new Error(`画像の取得に失敗しました: ${imageUrl}`);
   }
-  const contentType = response.headers.get("content-type") || "image/jpeg";
+  const rawContentType = response.headers.get("content-type") || "image/jpeg";
+  const contentType = rawContentType.split(";")[0].trim();
   const arrayBuffer = await response.arrayBuffer();
   const base64 = Buffer.from(arrayBuffer).toString("base64");
   return { base64, mimeType: contentType };
