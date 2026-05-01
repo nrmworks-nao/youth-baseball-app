@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-05-01
+> 最終更新: 2026-05-02
 
 ---
 
@@ -57,6 +57,7 @@ youth-baseball-app/
 │   │   │   ├── auth/            # 認証 (line, email)
 │   │   │   ├── cron/            # CRONジョブ (monthly-review)
 │   │   │   ├── notifications/   # LINE通知送信
+│   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
 │   │   │   ├── teams/           # チーム操作 (create, join, leave, players)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
 │   │   │   └── webhooks/        # LINE Webhook受信
@@ -93,6 +94,9 @@ youth-baseball-app/
 │   │   │       ├── shop.ts
 │   │   │       ├── teams.ts
 │   │   │       └── users.ts
+│   │   ├── gemini/              # Gemini API クライアント・プロンプト
+│   │   │   ├── client.ts        # REST APIクライアント（callGemini・fetchImageAsBase64）
+│   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
 │   │   ├── utils/               # 汎用ユーティリティ
@@ -174,6 +178,29 @@ Vercel Cron → POST /api/cron/monthly-review
   → Authorization: Bearer {CRON_SECRET} 検証
   → サーバーサイド Supabase クライアント
   → 月次ふりかえりデータ自動生成
+```
+
+#### スコアブックAI解析（F-SCR-002）
+
+```
+クライアント（director/coach のみ）
+  → POST /api/scorebook/analyze
+    Bearer トークン（Supabase JWT）で認証
+    → 入力: { gameId, teamId, imageUrls（最大20枚） }
+    → UUID バリデーション
+    → Supabase Auth でトークン検証
+    → レート制限チェック（10回/時間/ユーザー、インメモリ）
+    → team_members で permission_group 検証（director/coach のみ許可）
+    → SSRF対策: imageUrls をホスト名・scorebooks バケット・teamId で検証
+    → Supabase Storage で署名付きURL生成（有効期間300秒）
+    → fetchImageAsBase64 で並列 base64 変換
+    → Gemini API（gemini-2.5-flash）へ送信
+      - responseMimeType: application/json
+      - responseSchema で構造化JSON強制
+      - temperature: 0.1（安定性重視）
+    → ScorebookAnalysisResult に JSON.parse
+    → { success, result, players } を返却
+  ← クライアント: 結果プレビュー表示 → 手動修正 → 確定で player_game_stats に保存
 ```
 
 ---
@@ -263,6 +290,9 @@ Vercel Cron → POST /api/cron/monthly-review
 | `20260402000002_add_inning_scores_column.sql` | inning_scores カラム追加 |
 | `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正 |
 | `20260403000002_add_shop_product_links_delete_policy.sql` | shop_product_links 削除ポリシー追加 |
+| `20260501000001_fix_events_rls.sql` | events テーブルRLSポリシー修正（captain + vice_president統一・WITH CHECK追加） |
+| `20260501000002_fix_event_attendances_rls.sql` | event_attendances テーブルRLSポリシー修正（captain追加・WITH CHECK・is_active統一） |
+| `20260502000001_fix_scorebooks_storage_policy.sql` | scorebooks Storageポリシーをdirectorとcoachに限定・team_id_from_path検証追加 |
 
 ---
 
@@ -303,6 +333,7 @@ Vercel Cron → POST /api/cron/monthly-review
 | `LINE_CHANNEL_SECRET` | LINE Webhook署名検証 | サーバーサイド |
 | `NEXT_PUBLIC_APP_URL` | アプリのベースURL（通知リンク生成用） | クライアント/サーバー共通 |
 | `CRON_SECRET` | CRONジョブ認証トークン | サーバーサイド |
+| `GEMINI_API_KEY` | Google Gemini API キー（スコアブックAI解析） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
 
 ### 7.4 子供データ保護
 
@@ -321,7 +352,7 @@ Vercel Cron → POST /api/cron/monthly-review
 | **LINE LIFF** | ソーシャルログイン | `@line/liff` SDK（クライアント側） |
 | **LINE Messaging API** | グループ通知・Webhook受信 | REST API（サーバーサイド）|
 | **Vercel** | ホスティング・CRON・自動デプロイ | GitHub連携 |
-| **Claude API (Anthropic)** | スコアブック画像AI解析 | 未実装（F-SCR-002） |
+| **Google Gemini API** | スコアブック画像AI解析（gemini-2.5-flash） | REST API直接呼び出し（`src/lib/gemini/client.ts`）、`GEMINI_API_KEY` 使用 |
 | **Google Maps** | イベント場所連携 | 未実装（F-CAL-001拡張） |
 | **楽天/Amazon/Yahoo等 EC** | アフィリエイトリンク | URLリンクのみ（APIなし） |
 

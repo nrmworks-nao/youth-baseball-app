@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- {F-SCR-002}: スコアブックAI解析機能を実装（Google Gemini API gemini-2.5-flash 使用）
+- {F-SCR-002}: スコアブック画像のAI解析UI（解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー）
+- {F-SCR-002}: `POST /api/scorebook/analyze` エンドポイント追加（director/coach限定、Bearer認証、レート制限10回/時間）
+- {F-SCR-002}: SSRF対策（Supabaseホスト名検証 + scorebooksバケット限定 + teamId検証）
+- {F-SCR-002}: 選手名自動マッチング（完全一致→姓一致→部分一致の優先順位）と打席集計
+- {F-SCR-002}: `src/lib/gemini/client.ts` 新規作成（callGemini・fetchImageAsBase64）
+- {F-SCR-002}: `src/lib/gemini/scorebook-prompt.ts` 新規作成（解析プロンプト・responseSchema定義）
+- {F-SCR-002}: `src/lib/utils/player-matching.ts` 新規作成（選手名マッチング・打席集計ユーティリティ）
+- {F-SCR-002}: `src/lib/utils/image-resize.ts` 新規作成（EXIF削除ユーティリティ、Canvas再描画方式）
+- {F-SCR-002}: `src/types/scorebook-analysis.ts` 新規作成（AI解析結果・選手マッチング・打席結果の型定義）
 - {F-CAL-001}: イベント登録に集合情報（集合時刻・集合場所・持ち物・出欠締切）フィールドを追加
 - {F-CAL-001}: イベント登録に繰り返し設定（毎週/隔週/毎月・曜日指定・繰り返し回数/終了日）を追加（`rrule` ライブラリ使用）
 - {F-CAL-001}: カレンダー表示で繰り返しイベントを展開表示（↺アイコン）
@@ -25,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - プロジェクトドキュメント初期作成（`docs/FEATURE_MAPPING.md`、`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`、`docs/CHANGELOG.md`）
 
 ### Fixed
+- {F-SCR-002}: `supabase/migrations/20260502000001_fix_scorebooks_storage_policy.sql` — scorebooks Storageポリシーを director/coach 限定に修正、team_id_from_path 検証を追加
 - `usePermission.ts`: `canCreateEvents` に `vice_president` を追加（フロントエンド権限とRLSポリシーの不一致を解消）
 - LINE Webhook 署名検証を必須化（`src/app/api/webhooks/line/route.ts`）
 - `events` テーブルの INSERT/UPDATE/DELETE RLS ポリシーを `captain` + `vice_president` に統一、UPDATE に WITH CHECK 追加（`supabase/migrations/20260501000001_fix_events_rls.sql`）

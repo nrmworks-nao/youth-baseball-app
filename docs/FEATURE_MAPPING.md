@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-01（F-CAL-001拡張・F-SCR-003実装・RLS修正）
+> 最終更新: 2026-05-02（F-SCR-002 スコアブックAI解析実装）
 > 仕様書バージョン: v3.0
 
 ---
@@ -23,7 +23,7 @@
 | 認証・チーム管理 | 7 | 2 | 0 | 0 | 9 | 78% |
 | カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
-| スコアブック | 2 | 1 | 0 | 0 | 3 | 67% |
+| スコアブック | 3 | 0 | 0 | 0 | 3 | 100% |
 | 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
 | ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
 | キッズ機能 | 7 | 2 | 0 | 0 | 9 | 78% |
@@ -32,7 +32,7 @@
 | チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
 | 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
 | ショップ | 3 | 0 | 0 | 3 | 6 | 50% |
-| **合計** | **42** | **11** | **0** | **3** | **56** | **75%** |
+| **合計** | **43** | **10** | **0** | **3** | **56** | **77%** |
 
 ---
 
@@ -74,7 +74,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用 |
-| F-SCR-002 | スコアブックAI解析 | 🔧 部分実装 | `src/app/(main)/games/[gameId]/scorebook/page.tsx` | UIに「AI解析（近日公開）」ボタンあり。Claude API連携は未実装（TODO: コメントあり） |
+| F-SCR-002 | スコアブックAI解析 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/app/api/scorebook/analyze/route.ts`、`src/lib/gemini/client.ts`、`src/lib/gemini/scorebook-prompt.ts`、`src/lib/utils/player-matching.ts`、`src/types/scorebook-analysis.ts` | Google Gemini API（gemini-2.5-flash、REST直接呼び出し）によるAI解析。解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー実装。選手名自動マッチング（完全一致→姓一致→部分一致）・打席集計対応。SSRF対策（ホスト名+バケット名+teamId検証）・レート制限（10回/時間）・director/coach限定権限 |
 | F-SCR-003 | 試合結果登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/edit/page.tsx`、`src/app/(main)/games/create/page.tsx`、`src/app/(main)/games/[gameId]/page.tsx`、`src/hooks/useLineupEditor.ts`、`src/lib/constants/baseball.ts` | スタメン（守備位置セレクト・選手重複防止・守備位置重複警告）・控え選手の追加/削除・打順管理・イニングスコア入力（スコアボード風UI）対応。試合保存時にラインナップ一括登録（deleteGameLineups→upsertGameLineup）。試合新規作成時のスタメン登録対応。試合詳細画面のスタメン・控え表示改善 |
 
 ### 3.5 選手成績・成長記録

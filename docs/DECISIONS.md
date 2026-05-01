@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-05-01
+> 最終更新: 2026-05-02
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -154,6 +154,33 @@ Supabase の PostgREST リレーション構文（`select("*, related_table(*)")
 - **メリット**: TypeScript の型安全性が維持できる。PostgREST のリレーション構文バグを回避できる。
 - **デメリット**: ラウンドトリップ数が増加してレスポンスが遅くなる可能性がある。コード量が増える。
 - **代替案**: PostgREST リレーション構文（型エラーリスクあり）、Supabase の RPC（ストアドプロシージャ）
+
+---
+
+## ADR-0008: スコアブックAI解析エンジンとして Google Gemini API を採用（Claude API から変更）
+
+- **ステータス**: Accepted
+- **日付**: 2026-05-02
+
+### コンテキスト
+
+仕様書（F-SCR-002）ではスコアブック解析AIエンジンとして Claude API（Anthropic）を想定していたが、実装にあたりエンジン選定を再検討した。スコアブック画像は最大20枚を一括送信するため、大量の画像をコンテキストに含められるマルチモーダル性能と、JSON Schema による構造化出力の強制（`responseSchema`）が必要だった。
+
+### 決定
+
+Claude API に代えて Google Gemini API（`gemini-2.5-flash`）を採用し、REST API を直接呼び出す方式とする。
+
+- エンドポイント: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`
+- 認証: `x-goog-api-key` ヘッダー（`GEMINI_API_KEY` 環境変数）
+- `generationConfig.responseSchema` で構造化JSON出力を強制
+- `temperature: 0.1`（解析結果の安定性重視）
+- SDK は使用せず、ネイティブ `fetch` による REST 直接呼び出し
+
+### 結果
+
+- **メリット**: `responseSchema` による構造化JSON出力の強制で後処理が安定する。大量の画像を1リクエストで処理できる（インライン base64 送信）。SDK依存がなく実行環境の制約が少ない。
+- **デメリット**: Gemini API の仕様変更を自前で追従する必要がある。Claude API との一貫性が失われる（他機能はAnthropicを使用する設計だった）。
+- **代替案**: Claude API（Anthropic）— 仕様書記載のエンジン。claude-3-7-sonnet 等のビジョンモデルで画像解析可能だが、responseSchema 相当の機能が当時は不安定だった。
 
 ---
 
