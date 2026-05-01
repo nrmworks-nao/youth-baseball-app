@@ -89,7 +89,7 @@ function AnalysisResultTable({
         <tbody>
           {matchedStats.map((ms, i) => (
             <tr
-              key={ms.batting_order}
+              key={`${ms.batting_order}-${ms.raw_name}`}
               className={cn(
                 "border-b",
                 ms.match_type === "unmatched" && "bg-yellow-50"
@@ -171,6 +171,9 @@ export default function ScorebookPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
 
+  // HEIC ファイル警告 state
+  const [heicWarning, setHeicWarning] = useState(false);
+
   // インラインUI用state（confirm/alert 置き換え）
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<ScorebookImage | null>(null);
   const [saveSuccessCount, setSaveSuccessCount] = useState<number | null>(null);
@@ -179,6 +182,10 @@ export default function ScorebookPage() {
   const [pendingUnmatchedCount, setPendingUnmatchedCount] = useState(0);
 
   const canManage = canManageScorebook();
+
+  // アンマウント時に最新の newImages にアクセスするための ref
+  const newImagesRef = useRef(newImages);
+  newImagesRef.current = newImages;
 
   useEffect(() => {
     const load = async () => {
@@ -209,12 +216,12 @@ export default function ScorebookPage() {
       });
   }, [currentTeam]);
 
-  // newImages の previewUrl をアンマウント時に一括 revoke
+  // newImages の previewUrl をアンマウント時に一括 revoke（ref 経由で最新値にアクセス）
   useEffect(() => {
     return () => {
-      newImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+      newImagesRef.current.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     };
-  }, [newImages]);
+  }, []);
 
   const totalImages = existingImages.length + newImages.length;
 
@@ -241,6 +248,17 @@ export default function ScorebookPage() {
       }
     }
 
+    // HEIC/HEIF ファイルが含まれる場合は EXIF 削除不可の警告を表示
+    const hasHeic = fileArray.some(
+      (file) =>
+        file.type === "image/heic" ||
+        file.type === "image/heif" ||
+        file.name.toLowerCase().endsWith(".heic")
+    );
+    if (hasHeic) {
+      setHeicWarning(true);
+    }
+
     const previews: PreviewImage[] = fileArray.map((file, i) => ({
       id: `new-${Date.now()}-${i}`,
       file,
@@ -258,7 +276,9 @@ export default function ScorebookPage() {
     setNewImages((prev) => {
       const target = prev.find((img) => img.id === id);
       if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((img) => img.id !== id);
+      const remaining = prev.filter((img) => img.id !== id);
+      if (remaining.length === 0) setHeicWarning(false);
+      return remaining;
     });
   };
 
@@ -567,6 +587,18 @@ export default function ScorebookPage() {
                 {error}
               </div>
             )}
+            {heicWarning && (
+              <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-700">
+                HEIC形式の画像はEXIF（位置情報等）の自動削除に対応していません。
+                必要に応じてJPEGに変換してからアップロードしてください。
+                <button
+                  className="ml-2 underline"
+                  onClick={() => setHeicWarning(false)}
+                >
+                  閉じる
+                </button>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -638,7 +670,15 @@ export default function ScorebookPage() {
                       src={img.image_url}
                       alt={`スコアブック ${img.sort_order + 1}`}
                       className="h-32 w-full cursor-pointer rounded-lg object-cover"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setSelectedImage(img.image_url)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedImage(img.image_url);
+                        }
+                      }}
                     />
                     {(canManage || img.uploaded_by === userId) && (
                       <button
@@ -669,9 +709,14 @@ export default function ScorebookPage() {
 
         {/* 削除確認ダイアログ */}
         {deleteConfirmTarget && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-confirm-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          >
             <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
-              <h3 className="mb-2 text-sm font-bold text-gray-900">画像を削除しますか？</h3>
+              <h3 id="delete-confirm-title" className="mb-2 text-sm font-bold text-gray-900">画像を削除しますか？</h3>
               <p className="mb-4 text-xs text-gray-500">この操作は元に戻せません。</p>
               <div className="flex gap-2">
                 <Button variant="outline" className="flex-1" onClick={() => setDeleteConfirmTarget(null)}>
@@ -688,6 +733,9 @@ export default function ScorebookPage() {
         {/* 画像拡大モーダル */}
         {selectedImage && (
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="スコアブック画像の拡大表示"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
             onClick={() => setSelectedImage(null)}
           >
@@ -697,6 +745,7 @@ export default function ScorebookPage() {
               className="max-h-[90vh] max-w-[90vw] object-contain"
             />
             <button
+              aria-label="閉じる"
               onClick={() => setSelectedImage(null)}
               className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/20 text-white"
             >
@@ -837,7 +886,7 @@ export default function ScorebookPage() {
                 )}
 
                 {/* アクションボタン */}
-                {!showUnmatchedConfirm && !saveSuccessCount && (
+                {!showUnmatchedConfirm && saveSuccessCount === null && (
                   <div className="flex gap-2">
                     <Button
                       variant="outline"
