@@ -125,6 +125,11 @@ export async function POST(request: NextRequest) {
         if (!pathMatch) throw new Error("無効なStorageパスです");
         const [, bucketName, storagePath] = pathMatch;
 
+        // scorebooks バケット以外（albums/avatars等の子供写真）は AI 解析に使用できない
+        if (bucketName !== "scorebooks") {
+          throw new Error("無効なStorageバケットです");
+        }
+
         // storagePath の先頭セグメントが teamId と一致することを確認（チームをまたいだ画像送信を防止）
         if (!storagePath.startsWith(teamId + "/")) {
           throw new Error("画像URLがチームに属していません");

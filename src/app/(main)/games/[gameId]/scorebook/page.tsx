@@ -313,7 +313,8 @@ export default function ScorebookPage() {
         });
       }
 
-      // リロード
+      // リロード（アップロード済み画像の ObjectURL を解放してからクリア）
+      newImagesRef.current.forEach((img) => URL.revokeObjectURL(img.previewUrl));
       const images = await getScorebookImages(gameId);
       setExistingImages(images);
       setNewImages([]);
