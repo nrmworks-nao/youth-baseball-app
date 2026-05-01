@@ -1,0 +1,337 @@
+# Youth Baseball Team Hub — アーキテクチャ設計書
+
+> 最終更新: 2026-05-01
+
+---
+
+## 1. 技術スタック概要
+
+| レイヤー | 技術 | バージョン | 備考 |
+|---------|------|-----------|------|
+| 言語/ランタイム | TypeScript / Node.js | TS strict mode | `any`型禁止 |
+| フロントエンド | Next.js | ^15 (App Router) | PWA対応 |
+| UI コンポーネント | Tailwind CSS + shadcn/ui | Tailwind 4系 | |
+| 状態管理 | React State + TanStack Query | — | サーバー状態はSupabase直接 |
+| フォーム | React Hook Form + Zod | — | |
+| グラフ | Recharts | ^3.8.1 | レーダーチャート・棒グラフ等 |
+| 認証・DB | Supabase | @supabase/supabase-js ^2.100.1 | PostgreSQL + Auth + Storage |
+| LINE連携 | LINE LIFF SDK | @line/liff ^2.28.0 | ソーシャルログイン + Messaging API |
+| ホスティング | Vercel | — | GitHub Flowで自動デプロイ |
+| ソース管理 | GitHub | — | GitHub Flow採用 |
+
+---
+
+## 2. ディレクトリ構成
+
+```
+youth-baseball-app/
+├── .claude/
+│   ├── agents/                  # サブエージェント定義（8体）
+│   └── agent-memory/            # エージェント永続メモリ
+├── src/
+│   ├── app/                     # Next.js App Router
+│   │   ├── (auth)/              # 認証系ページ
+│   │   │   ├── login/           # ログイン（LINE + メール/パスワード）
+│   │   │   ├── register/        # 新規登録
+│   │   │   ├── onboarding/      # チーム作成・参加
+│   │   │   └── invite/[code]/   # 招待リンクからの参加
+│   │   ├── (main)/              # 認証後メインエリア
+│   │   │   ├── home/            # ホーム画面
+│   │   │   ├── calendar/        # カレンダー・出欠管理
+│   │   │   ├── posts/           # 連絡掲示板
+│   │   │   ├── games/           # 試合記録・スコアブック
+│   │   │   ├── players/         # 選手成績・成長記録
+│   │   │   ├── ranking/         # ランキング
+│   │   │   ├── kids/            # キッズ機能
+│   │   │   ├── albums/          # アルバム
+│   │   │   ├── accounting/      # 会計管理
+│   │   │   ├── teams/           # チーム間連携
+│   │   │   ├── shop/            # ショップ
+│   │   │   ├── admin/shop/      # 商品管理（サイト管理者専用）
+│   │   │   ├── members/         # メンバー一覧
+│   │   │   ├── settings/        # チーム設定
+│   │   │   ├── mypage/          # マイページ
+│   │   │   ├── notifications/   # 通知一覧
+│   │   │   └── menu/            # メニュー
+│   │   ├── api/                 # API Routes
+│   │   │   ├── auth/            # 認証 (line, email)
+│   │   │   ├── cron/            # CRONジョブ (monthly-review)
+│   │   │   ├── notifications/   # LINE通知送信
+│   │   │   ├── teams/           # チーム操作 (create, join, leave, players)
+│   │   │   ├── users/           # ユーザー操作 (children, profile)
+│   │   │   └── webhooks/        # LINE Webhook受信
+│   │   └── page.tsx             # ルートリダイレクト
+│   ├── components/
+│   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
+│   │   └── features/            # 機能別コンポーネント
+│   │       ├── charts/          # グラフコンポーネント
+│   │       ├── kids/            # キッズ機能（PlayerCard等）
+│   │       ├── PlayerAvatar.tsx
+│   │       └── PlayerPhotoUpload.tsx
+│   ├── hooks/
+│   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
+│   │   └── usePermission.ts     # 権限チェックフック
+│   ├── lib/
+│   │   ├── supabase/
+│   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
+│   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
+│   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
+│   │   │   ├── badges.ts        # バッジ関連クエリ
+│   │   │   ├── milestones.ts    # マイルストーン関連クエリ
+│   │   │   ├── error-handler.ts # エラーハンドリング共通処理
+│   │   │   └── queries/         # ドメイン別クエリ関数
+│   │   │       ├── accounting.ts
+│   │   │       ├── albums.ts
+│   │   │       ├── events.ts
+│   │   │       ├── games.ts
+│   │   │       ├── inter-team.ts
+│   │   │       ├── kids.ts
+│   │   │       ├── members.ts
+│   │   │       ├── notifications.ts
+│   │   │       ├── players.ts
+│   │   │       ├── posts.ts
+│   │   │       ├── shop.ts
+│   │   │       ├── teams.ts
+│   │   │       └── users.ts
+│   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
+│   │   ├── notifications/       # 通知送信ユーティリティ
+│   │   ├── utils/               # 汎用ユーティリティ
+│   │   └── validations/         # バリデーションメッセージ
+│   └── types/                   # 型定義
+├── supabase/
+│   └── migrations/              # DBマイグレーション（フェーズ別）
+├── public/                      # 静的ファイル・PWAアセット
+├── docs/                        # プロジェクトドキュメント
+├── CLAUDE.md                    # Claude Code プロジェクト指示書
+└── README.md
+```
+
+---
+
+## 3. データフロー
+
+### 3.1 認証フロー
+
+#### LINE LIFF 認証
+
+```
+ブラウザ
+  → /login ページ（LINE LIFFログインボタン）
+  → LINE LIFF SDK 初期化・ログイン
+  → LIFF から idToken 取得
+  → POST /api/auth/line
+    → サーバーサイド: LINE API で idToken 検証
+    → Supabase Auth にユーザー作成 or ログイン
+    → users テーブルに line_user_id / display_name / avatar_url を保存
+  → セッション確立
+  → /onboarding または /(main)/home にリダイレクト
+```
+
+#### メール/パスワード認証
+
+```
+ブラウザ
+  → /login ページ（メール/パスワードフォーム）
+  → POST /api/auth/email
+    → Supabase Auth でログイン
+  → セッション確立
+  → /(main)/home にリダイレクト
+```
+
+#### 新規登録
+
+```
+ブラウザ
+  → /register ページ
+  → Supabase Auth でユーザー作成
+  → users テーブルに保存
+  → /onboarding にリダイレクト
+```
+
+### 3.2 データアクセスフロー
+
+#### クライアントコンポーネント（通常のデータ取得）
+
+```
+クライアントコンポーネント（"use client"）
+  → src/lib/supabase/client.ts（遅延初期化、ANON_KEY使用）
+  → src/lib/supabase/queries/*.ts（クエリ関数）
+  → Supabase PostgreSQL（RLSポリシー適用）
+```
+
+#### API Route（サーバーサイド処理）
+
+```
+クライアント → Next.js API Route (src/app/api/...)
+  → src/lib/supabase/server.ts（SERVICE_ROLE_KEY使用、RLSバイパス）
+  → Supabase PostgreSQL
+```
+
+#### CRON ジョブ
+
+```
+Vercel Cron → POST /api/cron/monthly-review
+  → Authorization: Bearer {CRON_SECRET} 検証
+  → サーバーサイド Supabase クライアント
+  → 月次ふりかえりデータ自動生成
+```
+
+---
+
+## 4. DBテーブル一覧
+
+マイグレーションファイルから抽出した全テーブルの一覧。
+
+| テーブル名 | 概要 | マイグレーションフェーズ |
+|-----------|------|----------------------|
+| `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
+| `teams` | チーム情報 | Phase 1 |
+| `team_members` | チームメンバー（permission_group + is_admin） | Phase 1 |
+| `players` | 選手情報 | Phase 1 |
+| `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
+| `events` | イベント・スケジュール | Phase 2 |
+| `event_attendances` | 出欠回答（選手・保護者） | Phase 2 |
+| `posts` | 連絡投稿 | Phase 2 |
+| `post_comments` | 連絡コメント | Phase 2 |
+| `post_reactions` | 連絡いいね | Phase 2 |
+| `post_read_status` | 連絡既読管理 | Phase 2 |
+| `games` | 試合記録 | Phase 3 |
+| `game_lineups` | 試合スタメン・打順 | Phase 3 |
+| `game_scorebook_images` | スコアブック画像 | Phase 3 |
+| `player_game_stats` | 選手の試合成績 | Phase 3 |
+| `player_measurements` | 身体測定記録 | Phase 3 |
+| `player_fitness_records` | 体力測定記録 | Phase 3 |
+| `badge_definitions` | バッジ定義（プリセット + カスタム） | Phase 4 |
+| `player_badges` | 選手のバッジ獲得記録 | Phase 4 |
+| `player_milestones` | 成長マイルストーン | Phase 4 |
+| `milestone_comments` | マイルストーンへのお祝いコメント | Phase 4 |
+| `monthly_reviews` | 月間ふりかえり | Phase 4 |
+| `player_goals` | マイ目標チャレンジ | Phase 4 |
+| `goal_comments` | 目標への応援コメント | Phase 4 |
+| `player_cards` | 選手カード情報 | Phase 4 |
+| `weekly_awards` | 週間MVP・表彰 | Phase 4 |
+| `team_challenges` | チームチャレンジ | Phase 4 |
+| `best_plays` | ベストプレー集 | Phase 4 |
+| `albums` | アルバム | Phase 5 |
+| `album_photos` | アルバム写真 | Phase 5 |
+| `photo_likes` | 写真いいね | Phase 5 |
+| `fee_settings` | 会費設定 | Phase 6 |
+| `invoices` | 請求 | Phase 6 |
+| `invoice_items` | 請求明細 | Phase 6 |
+| `payments` | 入金記録 | Phase 6 |
+| `ledger_entries` | 収支台帳 | Phase 6 |
+| `shop_categories` | 商品カテゴリ | Phase 7 |
+| `shop_products` | 商品 | Phase 7 |
+| `shop_product_images` | 商品画像 | Phase 7 |
+| `shop_product_links` | 商品購入リンク（EC連携） | Phase 7 |
+| `team_pinned_products` | チームおすすめ商品 | Phase 7 |
+| `team_profiles` | チーム公開プロフィール | Phase 8 |
+| `team_line_config` | LINE Messaging API 設定 | Phase 8 |
+| `inter_team_messages` | チーム間メッセージ | Phase 8 |
+| `match_requests` | 練習試合申し込み | Phase 8 |
+| `match_request_dates` | 練習試合候補日 | Phase 8 |
+| `head_to_head_records` | 対戦成績 | Phase 8 |
+| `notifications` | アプリ内通知 | Phase 8 |
+
+---
+
+## 5. マイグレーションファイル一覧
+
+| ファイル名 | 内容 |
+|-----------|------|
+| `20260330000001_phase1_auth_team_base.sql` | 認証・チーム基盤（users, teams, team_members, players, user_children） |
+| `20260330000002_phase2_calendar_posts.sql` | カレンダー・連絡（events, event_attendances, posts, post_*） |
+| `20260330000003_phase3_games_stats.sql` | 試合・成績（games, game_*, player_measurements, player_fitness_records） |
+| `20260330000004_phase4_kids_features.sql` | キッズ機能（badge_*, player_badges, milestones, reviews, goals, awards等） |
+| `20260330000005_phase5_albums.sql` | アルバム（albums, album_photos, photo_likes） |
+| `20260330000005b_storage_buckets.sql` | Supabase Storageバケット作成 |
+| `20260330000006_phase6_accounting.sql` | 会計（fee_settings, invoices, invoice_items, payments, ledger_entries） |
+| `20260330000007_phase7_shop.sql` | ショップ（shop_*, team_pinned_products） |
+| `20260330000008_phase8_inter_team_notifications.sql` | チーム間連携・通知（team_profiles, team_line_config, inter_team_*, notifications） |
+| `20260330100001_rls_policies_all_idempotent.sql` | 全テーブルのRLSポリシー（べき等） |
+| `20260331000001_invite_member_registration.sql` | 招待・メンバー登録フロー |
+| `20260331000002_rls_invite_member_registration.sql` | 招待・登録フロー用RLSポリシー |
+| `20260331000003_notification_settings.sql` | 通知設定カラム追加 |
+| `20260331000004_phase2_missing_columns.sql` | Phase 2 不足カラム追加 |
+| `20260331000005_phase4_schema_alignment.sql` | Phase 4 スキーマ修正 |
+| `20260331000006_seed_preset_badges.sql` | プリセットバッジの初期データ投入 |
+| `20260331000007_phase7_8_schema_additions.sql` | Phase 7/8 追加カラム |
+| `20260331000008_team_branding.sql` | チームブランディング（banner_url等） |
+| `20260331_fix_missing_columns.sql` | 不足カラム修正 |
+| `20260401000001_redesign_role_system.sql` | ロール設計の全面見直し（v3.0移行: permission_group 8役割 + is_admin） |
+| `20260402000001_fix_rls_role_names.sql` | RLSポリシーのロール名修正 |
+| `20260402000002_add_inning_scores_column.sql` | inning_scores カラム追加 |
+| `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正 |
+| `20260403000002_add_shop_product_links_delete_policy.sql` | shop_product_links 削除ポリシー追加 |
+
+---
+
+## 6. Supabase Storage バケット一覧
+
+| バケット名 | 用途 | アクセス制御 |
+|-----------|------|------------|
+| `team-assets` | チームロゴ・バナー・選手写真・商品画像 | チームメンバーのみ閲覧可 |
+| `albums` | アルバム写真 | チームメンバーのみ閲覧可 |
+| `scorebooks` | スコアブック画像 | チームメンバーのみ閲覧可 |
+
+---
+
+## 7. セキュリティアーキテクチャ
+
+### 7.1 認証・認可
+
+| レイヤー | 仕組み |
+|---------|-------|
+| 認証 | Supabase Auth（JWT）。クライアント側は `NEXT_PUBLIC_SUPABASE_ANON_KEY` を使用 |
+| 認可（DB） | PostgreSQL RLS（Row Level Security）。全テーブルに必須設定。`team_id` による行レベル分離 |
+| 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証 |
+| 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御 |
+
+### 7.2 マルチテナント設計
+
+- 全テーブルに `team_id` カラムを持ち、RLSポリシーで `team_id` が一致するレコードのみアクセス可能
+- 1ユーザー1チーム制限: `team_members` テーブルで制御
+- チーム間のデータ漏洩防止: `team_id` ベースのRLSが第一の防衛線
+
+### 7.3 環境変数管理
+
+| 変数名 | 用途 | 配置 |
+|-------|------|------|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase プロジェクト URL | クライアント/サーバー共通 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 匿名アクセスキー（RLS適用） | クライアント側 |
+| `SUPABASE_SERVICE_ROLE_KEY` | サービスロールキー（RLSバイパス） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
+| `LINE_CHANNEL_SECRET` | LINE Webhook署名検証 | サーバーサイド |
+| `NEXT_PUBLIC_APP_URL` | アプリのベースURL（通知リンク生成用） | クライアント/サーバー共通 |
+| `CRON_SECRET` | CRONジョブ認証トークン | サーバーサイド |
+
+### 7.4 子供データ保護
+
+- 選手（子供）の個人情報は `players` テーブルで管理
+- 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可
+- 写真バケット（`albums`, `team-assets`）はチームメンバー外アクセス不可
+- 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（実装予定）
+
+---
+
+## 8. 外部サービス連携
+
+| サービス | 用途 | 連携方式 |
+|---------|------|---------|
+| **Supabase** | PostgreSQL DB / Auth / Storage | `@supabase/supabase-js` SDK |
+| **LINE LIFF** | ソーシャルログイン | `@line/liff` SDK（クライアント側） |
+| **LINE Messaging API** | グループ通知・Webhook受信 | REST API（サーバーサイド）|
+| **Vercel** | ホスティング・CRON・自動デプロイ | GitHub連携 |
+| **Claude API (Anthropic)** | スコアブック画像AI解析 | 未実装（F-SCR-002） |
+| **Google Maps** | イベント場所連携 | 未実装（F-CAL-001拡張） |
+| **楽天/Amazon/Yahoo等 EC** | アフィリエイトリンク | URLリンクのみ（APIなし） |
+
+---
+
+## 9. Next.js App Router のルートグループ設計
+
+| グループ | パス | 用途 |
+|---------|------|------|
+| `(auth)` | `/login`, `/register`, `/onboarding`, `/invite/[code]` | 認証前ページ。ミドルウェアで未認証ユーザーをここにリダイレクト |
+| `(main)` | `/home`, `/calendar`, `/posts`, ... | 認証後ページ。未認証時は `/login` にリダイレクト |
+| なし | `/` | ルート（認証状態に応じてリダイレクト） |
+| `api` | `/api/*` | API Routes（サーバーサイド処理） |

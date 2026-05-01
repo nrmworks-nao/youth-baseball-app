@@ -1,0 +1,165 @@
+# Youth Baseball Team Hub — 機能実装マッピング
+
+> 最終更新: 2026-05-01
+> 仕様書バージョン: v3.0
+
+---
+
+## 判定基準
+
+| ステータス | 条件 |
+|----------|------|
+| ✅ 実装済 | ページ + Supabaseクエリ + API（必要な場合）が揃っている |
+| 🔧 部分実装 | ページはあるがデータ連携が不完全、または一部サブ機能が未実装 |
+| 📝 UIのみ | ページは存在するがバックエンドロジックが未接続 |
+| ❌ 未実装 | 該当するページ・ロジックがない |
+
+---
+
+## 進捗サマリー
+
+| カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | 合計 | 進捗率 |
+|---------|-------|---------|-------|-------|-----|-------|
+| 認証・チーム管理 | 5 | 2 | 0 | 0 | 7 | 71% |
+| カレンダー | 3 | 1 | 0 | 0 | 4 | 75% |
+| 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
+| スコアブック | 1 | 1 | 0 | 1 | 3 | 33% |
+| 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
+| ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
+| キッズ機能 | 6 | 2 | 0 | 1 | 9 | 67% |
+| アルバム | 2 | 1 | 0 | 0 | 3 | 67% |
+| 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
+| チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
+| 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
+| ショップ | 3 | 0 | 0 | 3 | 6 | 50% |
+| **合計** | **37** | **11** | **0** | **5** | **53** | **70%** |
+
+---
+
+## 詳細
+
+### 3.1 認証・チーム管理
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-AUTH-001 | ログイン（2方式） | ✅ 実装済 | `src/app/(auth)/login/page.tsx`、`src/app/api/auth/line/route.ts`、`src/app/api/auth/email/route.ts` | LINE LIFF + メール/パスワード両対応 |
+| F-AUTH-001b | 新規登録（メール/パスワード） | ✅ 実装済 | `src/app/(auth)/register/page.tsx` | Supabase Auth連携済み |
+| F-AUTH-001c | LINE連携（後からの紐づけ） | 🔧 部分実装 | `src/app/(main)/mypage/page.tsx` | マイページに連携UIあり、LIFF連携フロー要確認 |
+| F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
+| F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx` | QRコード生成対応、招待コード再生成対応 |
+| F-AUTH-004 | 保護者の参加フロー | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/join/route.ts` | 子供情報登録・既存選手との紐づけ対応 |
+| F-AUTH-005 | 保護者と選手の紐づけ（多対多） | 🔧 部分実装 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけ実装済み。保護者間の子供情報自動共有は未確認 |
+| F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx` | 8役割 + is_admin対応 |
+| F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可 |
+
+### 3.2 スケジュール・カレンダー
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-CAL-001 | イベント登録 | 🔧 部分実装 | `src/app/(main)/calendar/page.tsx`、`src/lib/supabase/queries/events.ts` | 基本登録・LINE通知送信済み。繰り返しイベント・集合時間/場所・持ち物フィールドは未実装 |
+| F-CAL-002 | カレンダー表示 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx` | 月表示・週表示・リスト表示切り替え、イベント種別ごとの色分け、過去イベントのグレーアウト対応 |
+| F-CAL-003 | 出欠管理（選手） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/lib/supabase/queries/events.ts` | 保護者による子供の出欠登録。出欠一覧表示対応 |
+| F-CAL-004 | 出欠管理（保護者） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/app/(main)/calendar/[eventId]/members/page.tsx` | 保護者自身の出欠登録、車出し可否・乗車人数対応 |
+
+### 3.3 連絡・コミュニケーション
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/create/page.tsx`、`src/lib/supabase/queries/posts.ts` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応 |
+| F-COM-002 | リアクション・コメント | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | いいね・コメント・未読バッジ表示対応 |
+| F-COM-003 | 既読管理 | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | 既読/未読管理、管理者向け既読者一覧表示対応 |
+
+### 3.4 スコアブック・試合記録
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用 |
+| F-SCR-002 | スコアブックAI解析 | 🔧 部分実装 | `src/app/(main)/games/[gameId]/scorebook/page.tsx` | UIに「AI解析（近日公開）」ボタンあり。Claude API連携は未実装（TODO: コメントあり） |
+| F-SCR-003 | 試合結果登録 | ❌ 未実装 | — | 試合作成ページ(`src/app/(main)/games/create/page.tsx`)はスコア・メンバー・打順の入力なし。スタメン・打順・投手成績の専用ページなし |
+
+### 3.5 選手成績・成長記録
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-STAT-001 | 身体測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/measurements/page.tsx`、`src/lib/supabase/queries/players.ts` | 身長・体重記録、推移グラフ表示対応 |
+| F-STAT-002 | 体力測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/fitness/page.tsx`、`src/lib/supabase/queries/players.ts` | ベースラン・遠投等の記録、推移グラフ表示対応 |
+| F-STAT-003 | 打撃成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx` | 試合ごとの手動入力・集計あり。スコアブックAI解析からの自動集計は未実装 |
+| F-STAT-004 | 守備・投手成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx` | 選手詳細ページに打撃成績表示あり。守備率・投手専用統計の集計・表示は簡易的 |
+| F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応 |
+
+### 3.6 ランキング
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-RANK-001 | チーム内ランキング | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/lib/supabase/queries/players.ts` | 打率・本塁打・打点・盗塁・OPS・遠投・ベースランのランキング表示対応 |
+| F-RANK-002 | ランキング表示設定 | 🔧 部分実装 | `src/app/(main)/ranking/page.tsx` | ユーザーによる表示指標の切り替えはUI上で対応。監督による非表示設定・週次通知は未実装 |
+
+### 3.7 キッズ機能
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-KIDS-001 | マイ選手カード | ✅ 実装済 | `src/app/(main)/kids/card/[playerId]/page.tsx`、`src/components/features/kids/PlayerCard.tsx` | プロ野球カード風デザイン、レーダーチャート、バッジ表示、カードランク対応 |
+| F-KIDS-002 | 成長タイムライン | ✅ 実装済 | `src/app/(main)/kids/timeline/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | マイルストーン表示、お祝いコメント投稿対応。自動検出は一部 |
+| F-KIDS-003 | 今月のふりかえり | 🔧 部分実装 | `src/app/(main)/kids/review/[playerId]/page.tsx`、`src/app/api/cron/monthly-review/route.ts` | 月次自動生成CRONあり、ポジティブメッセージ生成あり。練習参加率・バッジ獲得数の集計は簡易的 |
+| F-KIDS-004 | 今週のMVP・がんばったで賞 | ✅ 実装済 | `src/app/(main)/kids/awards/page.tsx`、`src/app/(main)/kids/awards/create/page.tsx`、`src/lib/supabase/queries/kids.ts` | 表彰作成・一覧・過去アーカイブ対応 |
+| F-KIDS-005 | バッジ・称号システム | ✅ 実装済 | `src/app/(main)/kids/badges/page.tsx`、`src/app/(main)/settings/badges/page.tsx`、`src/lib/supabase/queries/kids.ts`、`src/lib/supabase/badges.ts` | プリセットバッジ・カスタムバッジ作成・バッジ図鑑対応 |
+| F-KIDS-006 | マイ目標チャレンジ | ✅ 実装済 | `src/app/(main)/kids/goals/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | 目標設定・進捗追跡・応援コメント対応 |
+| F-KIDS-007 | チームチャレンジ | ✅ 実装済 | `src/app/(main)/kids/team-challenge/page.tsx`、`src/lib/supabase/queries/kids.ts` | チームチャレンジ作成・進捗バー表示対応 |
+| F-KIDS-008 | チームメンバー図鑑 | ✅ 実装済 | `src/app/(main)/kids/members/page.tsx` | 選手一覧・カード形式表示対応 |
+| F-KIDS-009 | ベストプレー集 | 🔧 部分実装 | `src/app/(main)/kids/best-plays/page.tsx`、`src/lib/supabase/queries/kids.ts` | ベストプレー一覧・手動登録対応。試合スコアからの自動ピックアップは未実装 |
+
+### 3.8 アルバム
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装 |
+| F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応 |
+| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除対応済み。不適切写真の報告フロー・ストレージ使用量表示は未実装 |
+
+### 3.9 会計・集金管理
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-ACC-001 | 会費設定・請求作成 | ✅ 実装済 | `src/app/(main)/accounting/fees/page.tsx`、`src/app/(main)/accounting/invoices/create/page.tsx`、`src/lib/supabase/queries/accounting.ts` | 会費設定・請求作成・明細管理対応 |
+| F-ACC-002 | 入金記録・消込 | ✅ 実装済 | `src/app/(main)/accounting/payments/page.tsx`、`src/lib/supabase/queries/accounting.ts` | 入金記録・請求ステータス更新対応 |
+| F-ACC-003 | 収支台帳 | ✅ 実装済 | `src/app/(main)/accounting/ledger/page.tsx`、`src/lib/supabase/queries/accounting.ts` | 入出金記録・月別サマリー・残高計算対応 |
+| F-ACC-004 | 支払い状況一覧・未納管理 | ✅ 実装済 | `src/app/(main)/accounting/status/page.tsx`、`src/app/(main)/mypage/payments/page.tsx`、`src/lib/supabase/queries/accounting.ts` | 月別マトリクス表示・未納者リスト・保護者自身の確認画面対応 |
+
+### 3.10 チーム間連携
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-INTER-001 | チーム公開プロフィール | ✅ 実装済 | `src/app/(main)/teams/[teamId]/profile/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | チーム情報の公開/非公開切り替え、ロゴ表示対応 |
+| F-INTER-002 | チーム検索 | ✅ 実装済 | `src/app/(main)/teams/search/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 地域・リーグ・キーワード検索、お気に入り機能対応 |
+| F-INTER-003 | チーム間メッセージ | ✅ 実装済 | `src/app/(main)/teams/messages/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | スレッド形式メッセージ・既読管理対応 |
+| F-INTER-004 | 練習試合・合同練習の申し込み | 🔧 部分実装 | `src/app/(main)/teams/matches/page.tsx`、`src/app/(main)/teams/matches/request/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 申し込み・承認・ステータス管理対応。確定後の両チームカレンダー自動登録は未実装 |
+| F-INTER-005 | 対戦成績の共有 | ✅ 実装済 | `src/app/(main)/teams/records/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 対戦成績一覧・勝敗記録対応 |
+
+### 3.11 通知・LINE連携
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応 |
+| F-NOTIF-002 | 個別LINE通知 | 🔧 部分実装 | `src/app/api/notifications/line/route.ts` | `target_user_ids`パラメータで個別送信対応。ユーザーごとのON/OFF設定は未実装 |
+| F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts` | 未読バッジ・通知一覧・既読管理・遷移リンク対応 |
+
+### 3.12 買い物（ショップ）・アフィリエイト
+
+| 機能ID | 機能名 | ステータス | 実装パス | 備考 |
+|--------|-------|----------|---------|------|
+| F-SHOP-001 | 商品管理（システム管理者専用） | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | 商品登録・編集・削除・画像管理・購入リンク管理対応 |
+| F-SHOP-002 | 商品一覧・詳細表示 | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx`、`src/lib/supabase/queries/shop.ts` | カテゴリ別フィルタ・商品詳細・EC購入リンク対応 |
+| F-SHOP-003 | チームおすすめ（ピン留め+コメント） | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | ピン留め・おすすめコメント・解除対応 |
+| F-SHOP-004 | おすすめ商品のお知らせ表示 | ❌ 未実装 | — | ホーム画面にお知らせ表示なし |
+| F-SHOP-005 | チーム備品・定期購入おすすめ | ❌ 未実装 | — | 定期購入バッジ等の機能なし |
+| F-SHOP-006 | 将来的なEC機能への拡張準備 | ❌ 未実装 | — | スコープ外（仕様書でも将来対応と明記） |
+
+---
+
+## 仕様書外の追加実装
+
+| 機能名 | 実装パス | 備考 |
+|-------|---------|------|
+| お気に入りチーム | `src/lib/supabase/queries/inter-team.ts`（`getFavoriteTeams`等） | チーム検索画面でのお気に入り登録・閲覧機能。仕様書 F-INTER-002 の拡張実装 |
+| チームメンバースタッフ詳細 | `src/app/(main)/members/staff/[memberId]/page.tsx` | スタッフ個別詳細画面 |
+| 月次ふりかえり自動生成 CRON | `src/app/api/cron/monthly-review/route.ts` | Vercel Cron で月初実行想定 |
