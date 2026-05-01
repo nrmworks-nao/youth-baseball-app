@@ -46,6 +46,12 @@ export async function createEvent(data: {
   start_at: string;
   end_at: string;
   created_by: string;
+  meeting_time?: string;
+  meeting_place?: string;
+  items_to_bring?: string;
+  rsvp_deadline?: string;
+  recurrence_rule?: string;
+  parent_event_id?: string;
 }) {
   const { data: event, error } = await supabase
     .from("events")
@@ -66,6 +72,11 @@ export async function updateEvent(
     location?: string;
     start_at: string;
     end_at: string;
+    meeting_time?: string | null;
+    meeting_place?: string | null;
+    items_to_bring?: string | null;
+    rsvp_deadline?: string | null;
+    recurrence_rule?: string | null;
   }
 ) {
   const { data: event, error } = await supabase
