@@ -9,8 +9,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- {F-CAL-001}: イベント登録に集合情報（集合時刻・集合場所・持ち物・出欠締切）フィールドを追加
+- {F-CAL-001}: イベント登録に繰り返し設定（毎週/隔週/毎月・曜日指定・繰り返し回数/終了日）を追加（`rrule` ライブラリ使用）
+- {F-CAL-001}: カレンダー表示で繰り返しイベントを展開表示（↺アイコン）
+- {F-CAL-001}: イベント詳細画面・ホーム画面の直近イベントカードに集合情報を表示
+- {F-SCR-003}: 試合編集画面のスタメン入力UI改善（守備位置セレクト・選手重複防止・守備位置重複警告）
+- {F-SCR-003}: 控え選手の追加・削除UI
+- {F-SCR-003}: イニングスコア入力UIをスコアボード風に改善
+- {F-SCR-003}: 試合新規作成画面でのスタメン登録対応
+- {F-SCR-003}: 試合詳細画面のスタメン・控え選手表示改善
+- `src/lib/constants/baseball.ts` 新規作成（POSITIONS定数・POSITION_LABEL_MAP・POSITION_SHORT_MAP）
+- `src/hooks/useLineupEditor.ts` 新規作成（スタメン管理共有フック）
+- `src/lib/utils/recurrence.ts` 新規作成（expandRecurringEvents・buildRRule・parseRRule・WEEKDAY_LABELS）
 - Claude Code サブエージェント開発体制（`CLAUDE.md`、`.claude/agents/` 8体、`docs/agents-guide.md`）
 - プロジェクトドキュメント初期作成（`docs/FEATURE_MAPPING.md`、`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`、`docs/CHANGELOG.md`）
+
+### Fixed
+- `usePermission.ts`: `canCreateEvents` に `vice_president` を追加（フロントエンド権限とRLSポリシーの不一致を解消）
+- LINE Webhook 署名検証を必須化（`src/app/api/webhooks/line/route.ts`）
+- `events` テーブルの INSERT/UPDATE/DELETE RLS ポリシーを `captain` + `vice_president` に統一、UPDATE に WITH CHECK 追加（`supabase/migrations/20260501000001_fix_events_rls.sql`）
+- `event_attendances` テーブルの INSERT/UPDATE RLS ポリシーに `captain` 追加・WITH CHECK 追加・`is_active = true` 条件を統一（`supabase/migrations/20260501000002_fix_event_attendances_rls.sql`）
 
 ---
 

@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-01
+> 最終更新: 2026-05-01（F-CAL-001拡張・F-SCR-003実装・RLS修正）
 > 仕様書バージョン: v3.0
 
 ---
@@ -20,19 +20,19 @@
 
 | カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | 合計 | 進捗率 |
 |---------|-------|---------|-------|-------|-----|-------|
-| 認証・チーム管理 | 5 | 2 | 0 | 0 | 7 | 71% |
-| カレンダー | 3 | 1 | 0 | 0 | 4 | 75% |
+| 認証・チーム管理 | 7 | 2 | 0 | 0 | 9 | 78% |
+| カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
-| スコアブック | 1 | 1 | 0 | 1 | 3 | 33% |
+| スコアブック | 2 | 1 | 0 | 0 | 3 | 67% |
 | 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
 | ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
-| キッズ機能 | 6 | 2 | 0 | 1 | 9 | 67% |
+| キッズ機能 | 7 | 2 | 0 | 0 | 9 | 78% |
 | アルバム | 2 | 1 | 0 | 0 | 3 | 67% |
 | 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
 | チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
 | 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
 | ショップ | 3 | 0 | 0 | 3 | 6 | 50% |
-| **合計** | **37** | **11** | **0** | **5** | **53** | **70%** |
+| **合計** | **42** | **11** | **0** | **3** | **56** | **75%** |
 
 ---
 
@@ -56,7 +56,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-CAL-001 | イベント登録 | 🔧 部分実装 | `src/app/(main)/calendar/page.tsx`、`src/lib/supabase/queries/events.ts` | 基本登録・LINE通知送信済み。繰り返しイベント・集合時間/場所・持ち物フィールドは未実装 |
+| F-CAL-001 | イベント登録 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx`、`src/app/(main)/calendar/[eventId]/page.tsx`、`src/lib/supabase/queries/events.ts`、`src/lib/utils/recurrence.ts` | 集合情報（集合時刻/場所/持ち物/出欠締切）・繰り返しイベント（毎週/隔週/毎月・曜日指定・回数/終了日）対応。rruleライブラリ使用。カレンダー表示での展開・↺アイコン表示・詳細画面/ホーム画面への集合情報表示対応 |
 | F-CAL-002 | カレンダー表示 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx` | 月表示・週表示・リスト表示切り替え、イベント種別ごとの色分け、過去イベントのグレーアウト対応 |
 | F-CAL-003 | 出欠管理（選手） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/lib/supabase/queries/events.ts` | 保護者による子供の出欠登録。出欠一覧表示対応 |
 | F-CAL-004 | 出欠管理（保護者） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/app/(main)/calendar/[eventId]/members/page.tsx` | 保護者自身の出欠登録、車出し可否・乗車人数対応 |
@@ -75,7 +75,7 @@
 |--------|-------|----------|---------|------|
 | F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用 |
 | F-SCR-002 | スコアブックAI解析 | 🔧 部分実装 | `src/app/(main)/games/[gameId]/scorebook/page.tsx` | UIに「AI解析（近日公開）」ボタンあり。Claude API連携は未実装（TODO: コメントあり） |
-| F-SCR-003 | 試合結果登録 | ❌ 未実装 | — | 試合作成ページ(`src/app/(main)/games/create/page.tsx`)はスコア・メンバー・打順の入力なし。スタメン・打順・投手成績の専用ページなし |
+| F-SCR-003 | 試合結果登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/edit/page.tsx`、`src/app/(main)/games/create/page.tsx`、`src/app/(main)/games/[gameId]/page.tsx`、`src/hooks/useLineupEditor.ts`、`src/lib/constants/baseball.ts` | スタメン（守備位置セレクト・選手重複防止・守備位置重複警告）・控え選手の追加/削除・打順管理・イニングスコア入力（スコアボード風UI）対応。試合保存時にラインナップ一括登録（deleteGameLineups→upsertGameLineup）。試合新規作成時のスタメン登録対応。試合詳細画面のスタメン・控え表示改善 |
 
 ### 3.5 選手成績・成長記録
 
