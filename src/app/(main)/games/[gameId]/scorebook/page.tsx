@@ -13,12 +13,43 @@ import { supabase } from "@/lib/supabase/client";
 import {
   getScorebookImages,
   deleteScorebookImage,
+  upsertPlayerGameStats,
 } from "@/lib/supabase/queries/games";
-import type { ScorebookImage } from "@/types";
+import { getPlayers } from "@/lib/supabase/queries/players";
+import { matchAnalyzedPlayers } from "@/lib/utils/player-matching";
+import { cn } from "@/lib/utils/cn";
+import type { ScorebookImage, Player } from "@/types";
+import type {
+  ScorebookAnalysisResult,
+  MatchedPlayerStats,
+} from "@/types/scorebook-analysis";
 
 const MAX_IMAGES = 20;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic"];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+
+const POSITION_SHORT_MAP: Record<string, string> = {
+  P: "投",
+  C: "捕",
+  "1B": "一",
+  "2B": "二",
+  "3B": "三",
+  SS: "遊",
+  LF: "左",
+  CF: "中",
+  RF: "右",
+};
+
+const STATS_FIELDS = [
+  "at_bats",
+  "hits",
+  "rbis",
+  "walks",
+  "strikeouts",
+  "stolen_bases",
+] as const;
+
+type StatsField = (typeof STATS_FIELDS)[number];
 
 interface PreviewImage {
   id: string;
@@ -26,12 +57,101 @@ interface PreviewImage {
   previewUrl: string;
 }
 
+function AnalysisResultTable({
+  matchedStats,
+  players,
+  onUpdateMatch,
+  onUpdateStats,
+}: {
+  matchedStats: MatchedPlayerStats[];
+  players: Player[];
+  onUpdateMatch: (index: number, playerId: string) => void;
+  onUpdateStats: (index: number, field: StatsField, value: number) => void;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b text-left text-gray-500">
+            <th className="px-1 py-1">打順</th>
+            <th className="px-1 py-1">AI読取</th>
+            <th className="px-1 py-1">選手</th>
+            <th className="px-1 py-1">守備</th>
+            <th className="px-1 py-1">打</th>
+            <th className="px-1 py-1">安</th>
+            <th className="px-1 py-1">点</th>
+            <th className="px-1 py-1">四</th>
+            <th className="px-1 py-1">三</th>
+            <th className="px-1 py-1">盗</th>
+          </tr>
+        </thead>
+        <tbody>
+          {matchedStats.map((ms, i) => (
+            <tr
+              key={i}
+              className={cn(
+                "border-b",
+                ms.match_type === "unmatched" && "bg-yellow-50"
+              )}
+            >
+              <td className="px-1 py-1 font-mono">{ms.batting_order}</td>
+              <td className="px-1 py-1 text-gray-400">{ms.raw_name}</td>
+              <td className="px-1 py-1">
+                {ms.match_type === "unmatched" ? (
+                  <select
+                    className="w-20 rounded border px-1 py-0.5 text-xs"
+                    value={ms.player_id}
+                    onChange={(e) => onUpdateMatch(i, e.target.value)}
+                  >
+                    <option value="">-- 選択 --</option>
+                    {players.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.number ? ` #${p.number}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="flex items-center gap-0.5">
+                    <span className="text-green-500">&#10003;</span>
+                    {ms.player_name}
+                  </span>
+                )}
+              </td>
+              <td className="px-1 py-1">
+                {POSITION_SHORT_MAP[ms.position] ?? ms.position}
+              </td>
+              {STATS_FIELDS.map((field) => (
+                <td key={field} className="px-1 py-1">
+                  <input
+                    type="number"
+                    className="w-8 rounded border px-0.5 py-0.5 text-center text-xs"
+                    value={ms.stats[field]}
+                    onChange={(e) =>
+                      onUpdateStats(i, field, parseInt(e.target.value) || 0)
+                    }
+                    min={0}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function ScorebookPage() {
   const params = useParams();
   const gameId = params.gameId as string;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canManageScorebook } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { currentTeam, currentMembership, isLoading: teamLoading } =
+    useCurrentTeam();
+  const { canManageScorebook } = usePermission(
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
   const [existingImages, setExistingImages] = useState<ScorebookImage[]>([]);
   const [newImages, setNewImages] = useState<PreviewImage[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -39,6 +159,15 @@ export default function ScorebookPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+
+  // AI解析用state
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisResult, setAnalysisResult] =
+    useState<ScorebookAnalysisResult | null>(null);
+  const [matchedStats, setMatchedStats] = useState<MatchedPlayerStats[]>([]);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [players, setPlayers] = useState<Player[]>([]);
 
   const canManage = canManageScorebook();
 
@@ -60,6 +189,16 @@ export default function ScorebookPage() {
     };
     load();
   }, [gameId]);
+
+  // 選手データを取得（currentTeam が確定してから）
+  useEffect(() => {
+    if (!currentTeam) return;
+    getPlayers(currentTeam.id)
+      .then(setPlayers)
+      .catch((err: unknown) => {
+        console.error("選手データの取得に失敗しました", err);
+      });
+  }, [currentTeam]);
 
   const totalImages = existingImages.length + newImages.length;
 
@@ -165,9 +304,160 @@ export default function ScorebookPage() {
     }
   };
 
-  const handleAiAnalyze = () => {
-    // TODO: AI解析APIを呼び出し（F-SCR-002）
-    alert("この機能は近日公開予定です");
+  const handleAiAnalyze = async () => {
+    if (existingImages.length === 0) {
+      setAnalysisError(
+        "解析する画像がありません。先にスコアブック画像をアップロードしてください。"
+      );
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setAnalysisError(null);
+    setAnalysisResult(null);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error("ログインセッションが無効です");
+      }
+
+      const response = await fetch("/api/scorebook/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          gameId,
+          teamId: currentTeam!.id,
+          imageUrls: existingImages.map((img) => img.image_url),
+        }),
+        signal: controller.signal,
+      });
+
+      const data = (await response.json()) as {
+        result?: ScorebookAnalysisResult;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(data.error ?? "AI解析に失敗しました");
+      }
+
+      if (!data.result) {
+        throw new Error("AI解析の結果が取得できませんでした");
+      }
+
+      setAnalysisResult(data.result);
+      const matched = matchAnalyzedPlayers(data.result.players, players);
+      setMatchedStats(matched);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setAnalysisError(
+          "AI解析がタイムアウトしました（60秒）。画像枚数を減らして再度お試しください。"
+        );
+      } else {
+        setAnalysisError(
+          err instanceof Error ? err.message : "AI解析中にエラーが発生しました"
+        );
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleUpdateMatch = (index: number, playerId: string) => {
+    setMatchedStats((prev) =>
+      prev.map((ms, i) => {
+        if (i !== index) return ms;
+        const player = players.find((p) => p.id === playerId);
+        return {
+          ...ms,
+          player_id: playerId,
+          player_name: player?.name ?? "",
+          match_type: playerId
+            ? ("manual" as const)
+            : ("unmatched" as const),
+        } satisfies MatchedPlayerStats;
+      })
+    );
+  };
+
+  const handleUpdateStats = (
+    index: number,
+    field: StatsField,
+    value: number
+  ) => {
+    setMatchedStats((prev) =>
+      prev.map((ms, i) => {
+        if (i !== index) return ms;
+        return { ...ms, stats: { ...ms.stats, [field]: value } };
+      })
+    );
+  };
+
+  const handleConfirmStats = async () => {
+    const unmatchedCount = matchedStats.filter(
+      (ms) => ms.match_type === "unmatched" || !ms.player_id
+    ).length;
+
+    if (unmatchedCount > 0) {
+      if (
+        !confirm(
+          `${unmatchedCount}人の選手がまだマッチングされていません。マッチング済みの選手のみ登録しますか？`
+        )
+      ) {
+        return;
+      }
+    }
+
+    setIsSaving(true);
+    try {
+      const statsToSave = matchedStats.filter((ms) => ms.player_id);
+
+      for (const ms of statsToSave) {
+        await upsertPlayerGameStats({
+          game_id: gameId,
+          team_id: currentTeam!.id,
+          player_id: ms.player_id,
+          at_bats: ms.stats.at_bats,
+          hits: ms.stats.hits,
+          doubles: ms.stats.doubles,
+          triples: ms.stats.triples,
+          home_runs: ms.stats.home_runs,
+          rbis: ms.stats.rbis,
+          walks: ms.stats.walks,
+          strikeouts: ms.stats.strikeouts,
+          stolen_bases: ms.stats.stolen_bases,
+          sacrifice_hits: ms.stats.sacrifice_hits,
+          putouts: ms.stats.putouts,
+          assists: ms.stats.assists,
+          errors: ms.stats.errors,
+          innings_pitched: ms.pitching?.innings_pitched ?? 0,
+          hits_allowed: ms.pitching?.hits_allowed ?? 0,
+          earned_runs: ms.pitching?.earned_runs ?? 0,
+          walks_allowed: ms.pitching?.walks_allowed ?? 0,
+          strikeouts_pitched: ms.pitching?.strikeouts_pitched ?? 0,
+        });
+      }
+
+      alert(`${statsToSave.length}人の成績を登録しました`);
+      setAnalysisResult(null);
+      setMatchedStats([]);
+    } catch (err) {
+      alert(
+        `成績の登録に失敗しました: ${err instanceof Error ? err.message : "不明なエラー"}`
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
@@ -381,24 +671,111 @@ export default function ScorebookPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">AI解析</CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="rounded-lg bg-gray-50 p-4 text-center">
-              <div className="mb-1 text-sm font-medium text-gray-500">
-                準備中
-              </div>
-              <div className="text-xs text-gray-400">
-                AI解析機能は現在準備中です。
-                <br />
-                今後のアップデートをお待ちください。
-              </div>
+          <CardContent className="space-y-3">
+            {/* 解析ボタン（解析中でないとき表示） */}
+            {!isAnalyzing && !analysisResult && (
               <Button
-                variant="outline"
-                className="mt-3"
+                className="w-full"
                 onClick={handleAiAnalyze}
+                disabled={existingImages.length === 0}
               >
-                AI解析（近日公開）
+                AI解析を実行
               </Button>
-            </div>
+            )}
+
+            {existingImages.length === 0 && !isAnalyzing && !analysisResult && (
+              <p className="text-center text-xs text-gray-400">
+                スコアブック画像をアップロードしてから解析してください
+              </p>
+            )}
+
+            {/* エラー表示 */}
+            {analysisError && (
+              <div className="rounded-lg bg-red-50 p-3 text-xs text-red-600">
+                {analysisError}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-full"
+                  onClick={handleAiAnalyze}
+                >
+                  再試行
+                </Button>
+              </div>
+            )}
+
+            {/* 解析中のプログレス表示 */}
+            {isAnalyzing && (
+              <div className="rounded-lg bg-blue-50 p-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+                  <span className="text-sm font-medium text-blue-700">
+                    スコアブックを解析中...
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-blue-100">
+                  <div
+                    className="h-full animate-pulse rounded-full bg-blue-500"
+                    style={{ width: "60%" }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-blue-500">
+                  画像の読み取りと解析には最大60秒かかります
+                </p>
+              </div>
+            )}
+
+            {/* 解析結果表示 */}
+            {analysisResult && matchedStats.length > 0 && (
+              <div className="space-y-3">
+                {/* 信頼度と注意事項 */}
+                <div className="rounded-lg bg-green-50 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-green-700">
+                      解析完了
+                    </span>
+                    <span className="text-xs text-green-600">
+                      信頼度: {Math.round(analysisResult.confidence * 100)}%
+                    </span>
+                  </div>
+                  {analysisResult.notes && (
+                    <p className="mt-1 text-xs text-green-600">
+                      {analysisResult.notes}
+                    </p>
+                  )}
+                </div>
+
+                {/* 解析結果テーブル */}
+                <AnalysisResultTable
+                  matchedStats={matchedStats}
+                  players={players}
+                  onUpdateMatch={handleUpdateMatch}
+                  onUpdateStats={handleUpdateStats}
+                />
+
+                {/* アクションボタン */}
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => {
+                      setAnalysisResult(null);
+                      setMatchedStats([]);
+                      setAnalysisError(null);
+                    }}
+                  >
+                    キャンセル
+                  </Button>
+                  <Button
+                    className="flex-1"
+                    onClick={handleConfirmStats}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? "保存中..." : "成績を確定する"}
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
