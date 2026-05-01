@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
+import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import type { Game, GameLineup, PlayerGameStats, GameType, GameResult, InningScore } from "@/types";
 
 const GAME_TYPE_LABEL: Record<GameType, string> = {
@@ -216,14 +217,11 @@ export default function GameDetailPage() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-200">
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
+                    <th className="w-8 px-2 py-1.5 text-center font-medium text-gray-500">
                       打順
                     </th>
                     <th className="px-2 py-1.5 text-left font-medium text-gray-500">
-                      守備
-                    </th>
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
-                      背番号
+                      守備位置
                     </th>
                     <th className="px-2 py-1.5 text-left font-medium text-gray-500">
                       選手名
@@ -233,23 +231,34 @@ export default function GameDetailPage() {
                 <tbody>
                   {starters.map((p) => {
                     const playerData = (p as unknown as { players: { id: string; name: string; number: number; position: string } }).players;
+                    const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
+                    const posLabel = p.position ? (POSITION_LABEL_MAP[p.position] ?? p.position) : null;
                     return (
                       <tr key={p.id} className="border-b border-gray-50">
-                        <td className="px-2 py-1.5 font-bold text-gray-700">
-                          {p.batting_order ?? "-"}
+                        <td className="px-2 py-2 text-center">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-green-600 text-xs font-bold text-white">
+                            {p.batting_order ?? "-"}
+                          </span>
                         </td>
-                        <td className="px-2 py-1.5">
-                          {p.position && (
-                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-[10px] font-bold text-green-700">
-                              {p.position}
-                            </span>
+                        <td className="px-2 py-2">
+                          {posShort ? (
+                            <div className="flex items-center gap-1">
+                              <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-green-100 px-1 text-[10px] font-bold text-green-700">
+                                {posShort}
+                              </span>
+                              <span className="text-xs text-gray-600">{posLabel}</span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400">-</span>
                           )}
                         </td>
-                        <td className="px-2 py-1.5 text-gray-600">
-                          #{playerData?.number ?? "-"}
-                        </td>
-                        <td className="px-2 py-1.5 font-medium text-gray-900">
-                          {playerData?.name ?? "不明"}
+                        <td className="px-2 py-2">
+                          <span className="font-medium text-gray-900">
+                            {playerData?.name ?? "不明"}
+                          </span>
+                          <span className="ml-1 text-gray-400">
+                            #{playerData?.number ?? "-"}
+                          </span>
                         </td>
                       </tr>
                     );
@@ -260,50 +269,37 @@ export default function GameDetailPage() {
           </Card>
         )}
 
-        {/* 途中出場 */}
+        {/* 控え・途中出場 */}
         {substitutes.length > 0 && (
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm">途中出場</CardTitle>
+              <CardTitle className="text-sm">控え・途中出場</CardTitle>
             </CardHeader>
-            <CardContent className="px-2 pb-4">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-gray-200">
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
-                      守備
-                    </th>
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
-                      背番号
-                    </th>
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
-                      選手名
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {substitutes.map((p) => {
-                    const playerData = (p as unknown as { players: { id: string; name: string; number: number; position: string } }).players;
-                    return (
-                      <tr key={p.id} className="border-b border-gray-50">
-                        <td className="px-2 py-1.5">
-                          {p.position && (
-                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-[10px] font-bold text-gray-700">
-                              {p.position}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-2 py-1.5 text-gray-600">
-                          #{playerData?.number ?? "-"}
-                        </td>
-                        <td className="px-2 py-1.5 font-medium text-gray-900">
-                          {playerData?.name ?? "不明"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <CardContent className="px-3 pb-4">
+              <div className="flex flex-wrap gap-2">
+                {substitutes.map((p) => {
+                  const playerData = (p as unknown as { players: { id: string; name: string; number: number; position: string } }).players;
+                  const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-3 py-1"
+                    >
+                      {posShort && (
+                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gray-200 px-1 text-[9px] font-bold text-gray-600">
+                          {posShort}
+                        </span>
+                      )}
+                      <span className="text-xs font-medium text-gray-800">
+                        {playerData?.name ?? "不明"}
+                      </span>
+                      <span className="text-[10px] text-gray-400">
+                        #{playerData?.number ?? "-"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </CardContent>
           </Card>
         )}
