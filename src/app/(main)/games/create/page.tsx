@@ -15,21 +15,11 @@ import { usePermission } from "@/hooks/usePermission";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { createGame, upsertGameLineup } from "@/lib/supabase/queries/games";
+import {
+  POSITIONS,
+  POSITION_LABEL_MAP,
+} from "@/lib/constants/baseball";
 import type { Player, GameType, InningScore } from "@/types";
-
-const POSITIONS = [
-  "投",
-  "捕",
-  "一",
-  "二",
-  "三",
-  "遊",
-  "左",
-  "中",
-  "右",
-  "DH",
-  "控え",
-];
 
 interface LineupEntry {
   batting_order: number;
@@ -78,6 +68,7 @@ export default function GameCreatePage() {
       is_starter: true,
     }))
   );
+  const [substitutes, setSubstitutes] = useState<LineupEntry[]>([]);
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
@@ -152,6 +143,73 @@ export default function GameCreatePage() {
     );
   };
 
+  // 指定打順以外で使用済みの選手IDを除外した選手リストを返す
+  const getAvailablePlayers = (currentIndex: number) => {
+    const usedPlayerIds = lineup
+      .filter((_, i) => i !== currentIndex)
+      .map((l) => l.player_id)
+      .filter(Boolean);
+    const substitutePlayerIds = substitutes.map((s) => s.player_id).filter(Boolean);
+    const allUsed = [...usedPlayerIds, ...substitutePlayerIds];
+    return players.map((p) => ({
+      ...p,
+      disabled: allUsed.includes(p.id),
+    }));
+  };
+
+  // 守備位置の重複チェック（警告表示のみ）
+  const getDuplicatePositionWarning = (): string | null => {
+    const positions = lineup
+      .filter((l) => l.position && l.player_id)
+      .map((l) => l.position);
+    const duplicates = positions.filter((p, i) => positions.indexOf(p) !== i);
+    if (duplicates.length > 0) {
+      const labels = [...new Set(duplicates)]
+        .map((d) => POSITION_LABEL_MAP[d] ?? d)
+        .join(", ");
+      return `同じ守備位置が重複しています: ${labels}`;
+    }
+    return null;
+  };
+
+  // 控え選手の追加
+  const handleAddSubstitute = () => {
+    setSubstitutes((prev) => [
+      ...prev,
+      { batting_order: 0, player_id: "", position: "", is_starter: false },
+    ]);
+  };
+
+  // 控え選手の削除
+  const handleRemoveSubstitute = (index: number) => {
+    setSubstitutes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  // 控え選手の更新
+  const updateSubstitute = (
+    index: number,
+    field: keyof LineupEntry,
+    value: string | number | boolean
+  ) => {
+    setSubstitutes((prev) =>
+      prev.map((s, i) => (i === index ? { ...s, [field]: value } : s))
+    );
+  };
+
+  // 控え選手選択時に使用可能な選手
+  const getAvailableSubstitutePlayers = (currentIndex: number) => {
+    const starterIds = lineup.map((l) => l.player_id).filter(Boolean);
+    const substituteIds = substitutes
+      .filter((_, i) => i !== currentIndex)
+      .map((s) => s.player_id)
+      .filter(Boolean);
+    const allUsed = [...starterIds, ...substituteIds];
+    return players.map((p) => ({
+      ...p,
+      disabled: allUsed.includes(p.id),
+    }));
+  };
+
   const handleSubmit = async () => {
     if (!currentTeam) return;
     if (!formData.opponent_name || !formData.game_date) {
@@ -197,7 +255,7 @@ export default function GameCreatePage() {
         created_by: user.id,
       });
 
-      // ラインナップ登録
+      // 先発選手を登録
       const lineupEntries = lineup.filter((l) => l.player_id);
       for (const entry of lineupEntries) {
         await upsertGameLineup({
@@ -206,19 +264,33 @@ export default function GameCreatePage() {
           player_id: entry.player_id,
           batting_order: entry.batting_order,
           position: entry.position || undefined,
-          is_starter: entry.is_starter,
+          is_starter: true,
+        });
+      }
+
+      // 控え選手を登録
+      const substituteEntries = substitutes.filter((s) => s.player_id);
+      for (const entry of substituteEntries) {
+        await upsertGameLineup({
+          game_id: game.id,
+          team_id: currentTeam.id,
+          player_id: entry.player_id,
+          batting_order: undefined,
+          position: entry.position || undefined,
+          is_starter: false,
         });
       }
 
       router.push(`/games/${game.id}`);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "不明なエラー";
-      console.error("試合登録エラー:", err);
       setError(`試合の登録に失敗しました: ${message}`);
     } finally {
       setIsSaving(false);
     }
   };
+
+  const positionWarning = getDuplicatePositionWarning();
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (!canManageScorebook()) return <ErrorDisplay message="試合登録の権限がありません" />;
@@ -338,7 +410,7 @@ export default function GameCreatePage() {
                   <button
                     key={n}
                     onClick={() => handleInningsChange(n)}
-                    className={`rounded px-2 py-0.5 text-xs font-medium ${
+                    className={`min-h-[32px] rounded px-2 py-0.5 text-xs font-medium ${
                       innings === n
                         ? "bg-green-600 text-white"
                         : "bg-gray-100 text-gray-600"
@@ -379,6 +451,7 @@ export default function GameCreatePage() {
                         <input
                           type="number"
                           min="0"
+                          max="99"
                           className="w-12 rounded border border-gray-200 px-1 py-1 text-center text-sm"
                           value={is.score_team}
                           onChange={(e) =>
@@ -400,6 +473,7 @@ export default function GameCreatePage() {
                         <input
                           type="number"
                           min="0"
+                          max="99"
                           className="w-12 rounded border border-gray-200 px-1 py-1 text-center text-sm"
                           value={is.score_opponent}
                           onChange={(e) =>
@@ -425,65 +499,154 @@ export default function GameCreatePage() {
         {/* スタメン・打順 */}
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">先発メンバー・打順</CardTitle>
+            <CardTitle className="text-sm">スタメン登録</CardTitle>
           </CardHeader>
           <CardContent className="px-2 pb-4">
+            {positionWarning && (
+              <div className="mb-2 rounded-md bg-yellow-50 px-3 py-2 text-xs text-yellow-700">
+                {positionWarning}
+              </div>
+            )}
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-gray-200">
-                  <th className="w-10 px-1 py-1.5 text-center font-medium text-gray-500">
+                  <th className="w-8 px-1 py-1.5 text-center font-medium text-gray-500">
                     打順
                   </th>
                   <th className="px-1 py-1.5 text-left font-medium text-gray-500">
                     選手
                   </th>
-                  <th className="w-20 px-1 py-1.5 text-left font-medium text-gray-500">
-                    守備
+                  <th className="w-24 px-1 py-1.5 text-left font-medium text-gray-500">
+                    守備位置
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {lineup.map((entry, i) => (
-                  <tr key={i} className="border-b border-gray-50">
-                    <td className="px-1 py-1.5 text-center font-bold text-gray-700">
-                      {entry.batting_order}
-                    </td>
-                    <td className="px-1 py-1.5">
-                      <select
-                        className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                        value={entry.player_id}
-                        onChange={(e) =>
-                          updateLineup(i, "player_id", e.target.value)
-                        }
-                      >
-                        <option value="">選手を選択</option>
-                        {players.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            #{p.number} {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-1 py-1.5">
-                      <select
-                        className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                        value={entry.position}
-                        onChange={(e) =>
-                          updateLineup(i, "position", e.target.value)
-                        }
-                      >
-                        <option value="">守備</option>
-                        {POSITIONS.map((pos) => (
-                          <option key={pos} value={pos}>
-                            {pos}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {lineup.map((entry, i) => {
+                  const available = getAvailablePlayers(i);
+                  return (
+                    <tr key={i} className="border-b border-gray-50">
+                      <td className="px-1 py-1.5 text-center font-bold text-gray-700">
+                        {entry.batting_order}
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <select
+                          className="w-full min-h-[44px] rounded border border-gray-200 px-2 py-1 text-xs"
+                          value={entry.player_id}
+                          onChange={(e) =>
+                            updateLineup(i, "player_id", e.target.value)
+                          }
+                        >
+                          <option value="">選手を選択</option>
+                          {available.map((p) => (
+                            <option
+                              key={p.id}
+                              value={p.id}
+                              disabled={p.disabled}
+                            >
+                              #{p.number} {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <select
+                          className="w-full min-h-[44px] rounded border border-gray-200 px-2 py-1 text-xs"
+                          value={entry.position}
+                          onChange={(e) =>
+                            updateLineup(i, "position", e.target.value)
+                          }
+                        >
+                          <option value="">守備</option>
+                          {POSITIONS.map((pos) => (
+                            <option key={pos.value} value={pos.value}>
+                              {pos.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+
+            {/* 控え選手 */}
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-medium text-gray-600">控え選手</span>
+                <button
+                  onClick={handleAddSubstitute}
+                  className="min-h-[44px] rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  + 控え選手を追加
+                </button>
+              </div>
+              {substitutes.length === 0 && (
+                <p className="text-xs text-gray-400">控え選手はいません</p>
+              )}
+              {substitutes.map((sub, i) => {
+                const available = getAvailableSubstitutePlayers(i);
+                return (
+                  <div
+                    key={i}
+                    className="mb-2 flex items-center gap-2"
+                  >
+                    <select
+                      className="flex-1 min-h-[44px] rounded border border-gray-200 px-2 py-1 text-xs"
+                      value={sub.player_id}
+                      onChange={(e) =>
+                        updateSubstitute(i, "player_id", e.target.value)
+                      }
+                    >
+                      <option value="">選手を選択</option>
+                      {available.map((p) => (
+                        <option
+                          key={p.id}
+                          value={p.id}
+                          disabled={p.disabled}
+                        >
+                          #{p.number} {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="w-28 min-h-[44px] rounded border border-gray-200 px-2 py-1 text-xs"
+                      value={sub.position}
+                      onChange={(e) =>
+                        updateSubstitute(i, "position", e.target.value)
+                      }
+                    >
+                      <option value="">守備</option>
+                      {POSITIONS.map((pos) => (
+                        <option key={pos.value} value={pos.value}>
+                          {pos.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => handleRemoveSubstitute(i)}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md bg-red-50 text-red-600 hover:bg-red-100"
+                      aria-label="削除"
+                    >
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={2}
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6 18 18 6M6 6l12 12"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </CardContent>
         </Card>
 
