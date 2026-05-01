@@ -17,6 +17,7 @@ import {
 } from "@/lib/supabase/queries/games";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { matchAnalyzedPlayers } from "@/lib/utils/player-matching";
+import { stripExif } from "@/lib/utils/image-resize";
 import { cn } from "@/lib/utils/cn";
 import type { ScorebookImage, Player } from "@/types";
 import type {
@@ -73,22 +74,22 @@ function AnalysisResultTable({
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b text-left text-gray-500">
-            <th className="px-1 py-1">打順</th>
-            <th className="px-1 py-1">AI読取</th>
-            <th className="px-1 py-1">選手</th>
-            <th className="px-1 py-1">守備</th>
-            <th className="px-1 py-1">打</th>
-            <th className="px-1 py-1">安</th>
-            <th className="px-1 py-1">点</th>
-            <th className="px-1 py-1">四</th>
-            <th className="px-1 py-1">三</th>
-            <th className="px-1 py-1">盗</th>
+            <th scope="col" className="px-1 py-1">打順</th>
+            <th scope="col" className="px-1 py-1">AI読取</th>
+            <th scope="col" className="px-1 py-1">選手</th>
+            <th scope="col" className="px-1 py-1">守備</th>
+            <th scope="col" className="px-1 py-1">打</th>
+            <th scope="col" className="px-1 py-1">安</th>
+            <th scope="col" className="px-1 py-1">点</th>
+            <th scope="col" className="px-1 py-1">四</th>
+            <th scope="col" className="px-1 py-1">三</th>
+            <th scope="col" className="px-1 py-1">盗</th>
           </tr>
         </thead>
         <tbody>
           {matchedStats.map((ms, i) => (
             <tr
-              key={i}
+              key={ms.batting_order}
               className={cn(
                 "border-b",
                 ms.match_type === "unmatched" && "bg-yellow-50"
@@ -99,7 +100,7 @@ function AnalysisResultTable({
               <td className="px-1 py-1">
                 {ms.match_type === "unmatched" ? (
                   <select
-                    className="w-20 rounded border px-1 py-0.5 text-xs"
+                    className="min-h-[36px] w-20 rounded border px-1 text-xs"
                     value={ms.player_id}
                     onChange={(e) => onUpdateMatch(i, e.target.value)}
                   >
@@ -125,7 +126,8 @@ function AnalysisResultTable({
                 <td key={field} className="px-1 py-1">
                   <input
                     type="number"
-                    className="w-8 rounded border px-0.5 py-0.5 text-center text-xs"
+                    inputMode="numeric"
+                    className="min-h-[36px] w-8 rounded border px-0.5 text-center text-xs"
                     value={ms.stats[field]}
                     onChange={(e) =>
                       onUpdateStats(i, field, parseInt(e.target.value) || 0)
@@ -169,6 +171,13 @@ export default function ScorebookPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
 
+  // インラインUI用state（confirm/alert 置き換え）
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<ScorebookImage | null>(null);
+  const [saveSuccessCount, setSaveSuccessCount] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [showUnmatchedConfirm, setShowUnmatchedConfirm] = useState(false);
+  const [pendingUnmatchedCount, setPendingUnmatchedCount] = useState(0);
+
   const canManage = canManageScorebook();
 
   useEffect(() => {
@@ -195,10 +204,17 @@ export default function ScorebookPage() {
     if (!currentTeam) return;
     getPlayers(currentTeam.id)
       .then(setPlayers)
-      .catch((err: unknown) => {
-        console.error("選手データの取得に失敗しました", err);
+      .catch(() => {
+        setError("選手データの取得に失敗しました");
       });
   }, [currentTeam]);
+
+  // newImages の previewUrl をアンマウント時に一括 revoke
+  useEffect(() => {
+    return () => {
+      newImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+    };
+  }, [newImages]);
 
   const totalImages = existingImages.length + newImages.length;
 
@@ -257,9 +273,10 @@ export default function ScorebookPage() {
         const ext = img.file.name.split(".").pop() || "jpg";
         const filePath = `${currentTeam.id}/${gameId}/${Date.now()}-${i}.${ext}`;
 
+        const strippedBlob = await stripExif(img.file);
         const { error: uploadError } = await supabase.storage
           .from("scorebooks")
-          .upload(filePath, img.file);
+          .upload(filePath, strippedBlob);
 
         if (uploadError) throw uploadError;
 
@@ -288,8 +305,13 @@ export default function ScorebookPage() {
   };
 
   const handleDeleteImage = async (image: ScorebookImage) => {
-    if (!confirm("この画像を削除しますか？")) return;
+    setDeleteConfirmTarget(image);
+  };
 
+  const confirmDeleteImage = async () => {
+    if (!deleteConfirmTarget) return;
+    const image = deleteConfirmTarget;
+    setDeleteConfirmTarget(null);
     try {
       // Storage上のファイルも削除
       const urlParts = image.image_url.split("/scorebooks/");
@@ -403,22 +425,10 @@ export default function ScorebookPage() {
     );
   };
 
-  const handleConfirmStats = async () => {
-    const unmatchedCount = matchedStats.filter(
-      (ms) => ms.match_type === "unmatched" || !ms.player_id
-    ).length;
-
-    if (unmatchedCount > 0) {
-      if (
-        !confirm(
-          `${unmatchedCount}人の選手がまだマッチングされていません。マッチング済みの選手のみ登録しますか？`
-        )
-      ) {
-        return;
-      }
-    }
-
+  const doSaveStats = async () => {
+    setShowUnmatchedConfirm(false);
     setIsSaving(true);
+    setSaveError(null);
     try {
       const statsToSave = matchedStats.filter((ms) => ms.player_id);
 
@@ -448,16 +458,30 @@ export default function ScorebookPage() {
         });
       }
 
-      alert(`${statsToSave.length}人の成績を登録しました`);
+      setSaveSuccessCount(statsToSave.length);
       setAnalysisResult(null);
       setMatchedStats([]);
     } catch (err) {
-      alert(
+      setSaveError(
         `成績の登録に失敗しました: ${err instanceof Error ? err.message : "不明なエラー"}`
       );
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleConfirmStats = async () => {
+    const unmatchedCount = matchedStats.filter(
+      (ms) => ms.match_type === "unmatched" || !ms.player_id
+    ).length;
+
+    if (unmatchedCount > 0) {
+      setPendingUnmatchedCount(unmatchedCount);
+      setShowUnmatchedConfirm(true);
+      return;
+    }
+
+    await doSaveStats();
   };
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
@@ -467,7 +491,7 @@ export default function ScorebookPage() {
     <div className="flex flex-col">
       {/* ヘッダー */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href={`/games/${gameId}`} className="p-1">
+        <Link href={`/games/${gameId}`} className="flex h-10 w-10 items-center justify-center rounded-full">
           <svg
             className="h-5 w-5 text-gray-600"
             fill="none"
@@ -498,7 +522,16 @@ export default function ScorebookPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div
+              role="button"
+              tabIndex={0}
+              aria-label="スコアブック画像を選択（JPEG/PNG/HEIC、最大10MB）"
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
               className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 py-8 transition-colors hover:border-green-400 hover:bg-green-50"
             >
               <svg
@@ -556,7 +589,7 @@ export default function ScorebookPage() {
                     />
                     <button
                       onClick={() => removeNewImage(img.id)}
-                      className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white"
+                      className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white"
                     >
                       <svg
                         className="h-4 w-4"
@@ -610,7 +643,7 @@ export default function ScorebookPage() {
                     {(canManage || img.uploaded_by === userId) && (
                       <button
                         onClick={() => handleDeleteImage(img)}
-                        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-red-500/80 text-white"
+                        className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-red-500/80 text-white"
                       >
                         <svg
                           className="h-4 w-4"
@@ -632,6 +665,24 @@ export default function ScorebookPage() {
               </div>
             </CardContent>
           </Card>
+        )}
+
+        {/* 削除確認ダイアログ */}
+        {deleteConfirmTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+            <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+              <h3 className="mb-2 text-sm font-bold text-gray-900">画像を削除しますか？</h3>
+              <p className="mb-4 text-xs text-gray-500">この操作は元に戻せません。</p>
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={() => setDeleteConfirmTarget(null)}>
+                  キャンセル
+                </Button>
+                <Button className="flex-1 bg-red-500 hover:bg-red-600" onClick={confirmDeleteImage}>
+                  削除
+                </Button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* 画像拡大モーダル */}
@@ -677,7 +728,7 @@ export default function ScorebookPage() {
               <Button
                 className="w-full"
                 onClick={handleAiAnalyze}
-                disabled={existingImages.length === 0}
+                disabled={existingImages.length === 0 || uploading}
               >
                 AI解析を実行
               </Button>
@@ -714,10 +765,7 @@ export default function ScorebookPage() {
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-blue-100">
-                  <div
-                    className="h-full animate-pulse rounded-full bg-blue-500"
-                    style={{ width: "60%" }}
-                  />
+                  <div className="h-full w-[60%] animate-pulse rounded-full bg-blue-500" />
                 </div>
                 <p className="mt-2 text-xs text-blue-500">
                   画像の読み取りと解析には最大60秒かかります
@@ -753,27 +801,64 @@ export default function ScorebookPage() {
                   onUpdateStats={handleUpdateStats}
                 />
 
+                {/* 未マッチ選手確認ダイアログ */}
+                {showUnmatchedConfirm && (
+                  <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3">
+                    <p className="mb-2 text-xs font-medium text-yellow-800">
+                      {pendingUnmatchedCount}人の選手がまだマッチングされていません。
+                    </p>
+                    <p className="mb-3 text-xs text-yellow-700">マッチング済みの選手のみ登録しますか？</p>
+                    <div className="flex gap-2">
+                      <Button variant="outline" size="sm" className="flex-1" onClick={() => setShowUnmatchedConfirm(false)}>
+                        戻る
+                      </Button>
+                      <Button size="sm" className="flex-1" onClick={doSaveStats}>
+                        マッチング済みのみ登録
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 登録成功通知 */}
+                {saveSuccessCount !== null && (
+                  <div className="rounded-lg bg-green-50 p-3 text-xs text-green-700">
+                    {saveSuccessCount}人の成績を登録しました
+                    <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => setSaveSuccessCount(null)}>
+                      閉じる
+                    </Button>
+                  </div>
+                )}
+
+                {/* 登録エラー */}
+                {saveError && (
+                  <div className="rounded-lg bg-red-50 p-3 text-xs text-red-600">
+                    {saveError}
+                  </div>
+                )}
+
                 {/* アクションボタン */}
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => {
-                      setAnalysisResult(null);
-                      setMatchedStats([]);
-                      setAnalysisError(null);
-                    }}
-                  >
-                    キャンセル
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    onClick={handleConfirmStats}
-                    disabled={isSaving}
-                  >
-                    {isSaving ? "保存中..." : "成績を確定する"}
-                  </Button>
-                </div>
+                {!showUnmatchedConfirm && !saveSuccessCount && (
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => {
+                        setAnalysisResult(null);
+                        setMatchedStats([]);
+                        setAnalysisError(null);
+                      }}
+                    >
+                      キャンセル
+                    </Button>
+                    <Button
+                      className="flex-1"
+                      onClick={handleConfirmStats}
+                      disabled={isSaving}
+                    >
+                      {isSaving ? "保存中..." : "成績を確定する"}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>
