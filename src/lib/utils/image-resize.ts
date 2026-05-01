@@ -10,6 +10,7 @@ export async function stripExif(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new window.Image();
     img.onload = () => {
+      URL.revokeObjectURL(img.src);
       const { width, height } = img;
       // リサイズが必要な場合は長辺2048pxに収める
       const scale = Math.min(1, MAX_DIMENSION / Math.max(width, height));
@@ -34,7 +35,10 @@ export async function stripExif(file: File): Promise<Blob> {
         0.85
       );
     };
-    img.onerror = () => reject(new Error("Image load failed"));
+    img.onerror = () => {
+      URL.revokeObjectURL(img.src);
+      reject(new Error("Image load failed"));
+    };
     img.src = URL.createObjectURL(file);
   });
 }
