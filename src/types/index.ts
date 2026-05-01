@@ -148,6 +148,10 @@ export interface Event {
   is_all_day: boolean;
   recurrence_rule?: string;
   parent_event_id?: string;
+  meeting_time?: string;
+  meeting_place?: string;
+  items_to_bring?: string;
+  rsvp_deadline?: string;
   created_by: string;
   created_at: string;
   updated_at: string;
