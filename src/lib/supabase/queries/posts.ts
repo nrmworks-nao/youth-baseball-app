@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Post, PostComment, PostPriority, PostCategory } from "@/types";
+import type { Post, PostComment, PostPriority, PostCategory, LatestPost } from "@/types";
 
 /** 投稿一覧取得（分割クエリ：リレーション構文回避） */
 export async function getPosts(teamId: string) {
@@ -60,7 +60,7 @@ export async function getPosts(teamId: string) {
 }
 
 /** 直近の投稿取得（分割クエリ：ホーム画面用） */
-export async function getLatestPosts(teamId: string, limit = 3) {
+export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestPost[]> {
   // 1. posts を取得（新着順、件数制限）
   const { data: posts, error } = await supabase
     .from("posts")
@@ -85,8 +85,12 @@ export async function getLatestPosts(teamId: string, limit = 3) {
   }
 
   // 3. マージ
-  return posts.map((p: any) => ({
-    ...p,
+  return posts.map((p: any): LatestPost => ({
+    id: p.id as string,
+    title: p.title as string,
+    priority: p.priority as PostPriority,
+    category: p.category as string,
+    created_at: p.created_at as string,
     users: usersMap[p.author_id] || null,
   }));
 }

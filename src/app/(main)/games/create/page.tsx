@@ -13,7 +13,6 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useLineupEditor } from "@/hooks/useLineupEditor";
-import type { LineupEntry } from "@/hooks/useLineupEditor";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { createGame, upsertGameLineup } from "@/lib/supabase/queries/games";
@@ -370,7 +369,7 @@ export default function GameCreatePage() {
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
+                          className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_team}
                           onChange={(e) =>
                             updateInningScore(i, "score_team", e.target.value)
@@ -392,7 +391,7 @@ export default function GameCreatePage() {
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
+                          className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_opponent}
                           onChange={(e) =>
                             updateInningScore(

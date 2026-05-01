@@ -231,6 +231,16 @@ export interface PostReadStatus {
   read_at: string;
 }
 
+// ホーム画面用の最新投稿（getLatestPosts の戻り値型）
+export interface LatestPost {
+  id: string;
+  title: string;
+  priority: PostPriority;
+  category: string;
+  created_at: string;
+  users: { display_name: string; avatar_url: string | null } | null;
+}
+
 // チームチャレンジ
 export interface TeamChallenge {
   id: string;

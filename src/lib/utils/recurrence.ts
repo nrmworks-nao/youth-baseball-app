@@ -1,6 +1,9 @@
 import { RRule } from "rrule";
 import type { Event } from "@/types";
 
+// 曜日ラベル（共通定数）
+export const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
 // 繰り返し種別
 export type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
 

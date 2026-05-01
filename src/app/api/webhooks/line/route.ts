@@ -10,16 +10,17 @@ export async function POST(request: NextRequest) {
   const body = await request.text();
   const signature = request.headers.get("x-line-signature");
 
-  // 署名検証（チャネルシークレットが設定されている場合）
+  // 署名検証
   const channelSecret = process.env.LINE_CHANNEL_SECRET;
-  if (channelSecret && signature) {
-    const hash = crypto
-      .createHmac("SHA256", channelSecret)
-      .update(body)
-      .digest("base64");
-    if (hash !== signature) {
-      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-    }
+  if (!channelSecret) {
+    return NextResponse.json({ error: "LINE_CHANNEL_SECRET not configured" }, { status: 500 });
+  }
+  const hash = crypto
+    .createHmac("SHA256", channelSecret)
+    .update(body)
+    .digest("base64");
+  if (!signature || hash !== signature) {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 
   const events = JSON.parse(body).events;
@@ -60,7 +61,6 @@ export async function POST(request: NextRequest) {
           } else {
             // line_idで見つからない場合、line_user_idで直接設定
             // ユーザーが後でLIFFログインした時に紐づけされる
-            console.log(`LINE follow: user not found for lineUserId=${lineUserId}`);
           }
         }
         break;

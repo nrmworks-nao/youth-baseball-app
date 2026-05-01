@@ -8,7 +8,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import { supabase } from "@/lib/supabase/client";
-import type { PostPriority } from "@/types";
+import type { PostPriority, LatestPost } from "@/types";
 
 const TEAM_CHALLENGE = {
   title: "チーム全員で100本ノック達成！",
@@ -32,15 +32,6 @@ const PRIORITY_CONFIG: Record<
   important: { label: "重要", variant: "important" },
   urgent: { label: "緊急", variant: "urgent" },
 };
-
-interface LatestPost {
-  id: string;
-  title: string;
-  priority: PostPriority;
-  category: string;
-  created_at: string;
-  users: { display_name: string; avatar_url: string | null } | null;
-}
 
 function formatDate(dateStr: string) {
   const date = new Date(dateStr);
@@ -113,7 +104,7 @@ export default function HomePage() {
         getUnreadCount(currentTeam.id, user.id),
         getUpcomingEventsWithMeeting(currentTeam.id, 3),
       ]);
-      setLatestPosts(posts as LatestPost[]);
+      setLatestPosts(posts);
       setUnreadCount(count);
       setUpcomingEvents(events);
     } catch {

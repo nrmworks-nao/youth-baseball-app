@@ -14,13 +14,12 @@ import { getEvents, createEvent, getEventAttendanceCounts } from "@/lib/supabase
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
-import { expandRecurringEvents, buildRRule } from "@/lib/utils/recurrence";
+import { expandRecurringEvents, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
 type ViewMode = "month" | "list";
 
-const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 const EVENT_TYPE_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
   practice: { bg: "bg-blue-100", text: "text-blue-700", dot: "bg-blue-500" },
@@ -47,7 +46,7 @@ function formatTime(dateStr: string) {
 
 function formatDateFull(dateStr: string) {
   const d = new Date(dateStr);
-  return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAYS[d.getDay()]}）`;
+  return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY_LABELS[d.getDay()]}）`;
 }
 
 function getDaysInMonth(year: number, month: number) {
@@ -158,7 +157,7 @@ export default function CalendarPage() {
             <button
               key={mode}
               className={cn(
-                "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                "min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors",
                 viewMode === mode
                   ? "bg-white text-gray-900 shadow-sm"
                   : "text-gray-500"
@@ -205,7 +204,7 @@ export default function CalendarPage() {
       {viewMode === "month" && (
         <div className="bg-white px-2 pb-4">
           <div className="grid grid-cols-7 text-center">
-            {WEEKDAYS.map((day, i) => (
+            {WEEKDAY_LABELS.map((day, i) => (
               <div
                 key={day}
                 className={cn(
@@ -596,7 +595,7 @@ function CreateEventModal({
               <div className="mt-3">
                 <label className="mb-2 block text-xs font-medium text-gray-600">曜日</label>
                 <div className="grid grid-cols-7 gap-1">
-                  {WEEKDAYS.map((label, idx) => (
+                  {WEEKDAY_LABELS.map((label, idx) => (
                     <button
                       key={idx}
                       type="button"

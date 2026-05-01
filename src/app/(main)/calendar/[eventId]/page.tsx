@@ -17,14 +17,13 @@ import {
   deleteEvent,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
+import { parseRRule, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
   const d = new Date(dateStr);
-  const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${weekdays[d.getDay()]}）${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEKDAY_LABELS[d.getDay()]}）${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
 function formatTimeOnly(dateStr: string) {
@@ -41,7 +40,6 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   other: "その他",
 };
 
-const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 
 function formatRRuleLabel(rruleStr: string): string {
   const parsed = parseRRule(rruleStr);
@@ -519,7 +517,7 @@ export default function EventDetailPage() {
       <div className="flex items-center justify-between">
         <Link
           href="/calendar"
-          className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 p-2 text-sm text-gray-500 hover:text-gray-700"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />

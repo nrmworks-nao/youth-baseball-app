@@ -438,7 +438,7 @@ export default function GameEditPage() {
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
+                          className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_team}
                           onChange={(e) =>
                             updateInningScore(i, "score_team", e.target.value)
@@ -460,7 +460,7 @@ export default function GameEditPage() {
                           type="number"
                           min="0"
                           max="99"
-                          className="w-12 rounded border border-gray-200 px-1 py-2 text-center text-sm"
+                          className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
                           value={is.score_opponent}
                           onChange={(e) =>
                             updateInningScore(i, "score_opponent", e.target.value)
