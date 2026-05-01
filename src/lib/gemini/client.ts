@@ -55,6 +55,7 @@ export async function callGemini(request: GeminiRequest): Promise<GeminiResponse
     const errorBody = await response.text();
     throw new Error(`Gemini API error (${response.status}): ${errorBody}`);
   }
+  // 呼び出し側（route.ts）で candidates の存在を確認するため、ランタイム検証は委譲
   return response.json() as Promise<GeminiResponse>;
 }
 

@@ -78,7 +78,7 @@ export function aggregateAtBats(atBats: PlayerAtBat[]): MatchedPlayerStats["stat
  * スコアブック上の選手名とチーム登録選手を照合する
  * 優先順:
  * 1. 完全一致
- * 2. 姓のみ一致（名前の最初の2文字以上の先頭一致）
+ * 2. 姓の完全一致（スペースまたは文字列末尾で区切られる姓が一致）
  * 3. 部分一致（含む）
  */
 export function matchPlayerByName(
@@ -93,13 +93,20 @@ export function matchPlayerByName(
   const exactMatch = players.find((p) => p.name === normalizedRaw);
   if (exactMatch) return exactMatch;
 
-  // 2. 姓のみ一致（rawNameの先頭2文字以上が登録名の先頭に一致）
+  // 2. 姓の完全一致
+  // rawName が登録名の姓（スペース前の部分）と完全一致する場合のみマッチ
+  // 例: rawName="田中" → 登録名="田中 太郎" の姓部分と一致
+  // 過剰マッチを避けるため先頭2文字の部分一致は使用しない
   if (normalizedRaw.length >= 2) {
-    const prefixMatch = players.find((p) =>
-      p.name.startsWith(normalizedRaw.slice(0, 2)) ||
-      normalizedRaw.startsWith(p.name.slice(0, 2))
-    );
-    if (prefixMatch) return prefixMatch;
+    const lastNameMatch = players.find((p) => {
+      const registeredLastName = p.name.split(/\s/)[0];
+      return (
+        registeredLastName === normalizedRaw ||
+        p.name.startsWith(normalizedRaw + " ") ||
+        p.name === normalizedRaw
+      );
+    });
+    if (lastNameMatch) return lastNameMatch;
   }
 
   // 3. 部分一致（含む）
@@ -113,13 +120,21 @@ export function matchPlayerByName(
 
 /**
  * AI解析結果の選手リストをチーム登録選手と照合し、MatchedPlayerStats の配列を返す
+ * 同姓選手が複数いる場合の重複マッチングを防ぐため、使用済み player_id を追跡する
  */
 export function matchAnalyzedPlayers(
   analyzedPlayers: AnalyzedPlayerStats[],
   teamPlayers: Player[]
 ): MatchedPlayerStats[] {
+  const usedPlayerIds = new Set<string>();
+
   return analyzedPlayers.map((analyzed) => {
-    const matched = matchPlayerByName(analyzed.raw_name, teamPlayers);
+    // 未使用の選手のみを対象にマッチング
+    const availablePlayers = teamPlayers.filter((p) => !usedPlayerIds.has(p.id));
+    const matched = matchPlayerByName(analyzed.raw_name, availablePlayers);
+    if (matched) {
+      usedPlayerIds.add(matched.id);
+    }
     const stats = aggregateAtBats(analyzed.at_bats);
 
     if (matched) {

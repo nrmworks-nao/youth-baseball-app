@@ -11,6 +11,12 @@ function getServiceSupabase() {
   );
 }
 
+// インメモリレート制限（1ユーザーあたり1時間に10回まで）
+// ※ Vercel の複数インスタンスには対応しないが、基本的な保護として機能する
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_MAX = 10;
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as {
@@ -25,6 +31,12 @@ export async function POST(request: NextRequest) {
     }
     if (imageUrls.length > 20) {
       return NextResponse.json({ error: "画像は最大20枚までです" }, { status: 400 });
+    }
+
+    // UUID バリデーション
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(gameId) || !uuidRegex.test(teamId)) {
+      return NextResponse.json({ error: "不正なIDです" }, { status: 400 });
     }
 
     // 認証チェック
@@ -43,9 +55,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }
 
+    // レート制限チェック
+    const now = Date.now();
+    const rateEntry = rateLimitMap.get(user.id);
+    if (rateEntry && now < rateEntry.resetAt) {
+      if (rateEntry.count >= RATE_LIMIT_MAX) {
+        return NextResponse.json(
+          { error: "AI解析の呼び出し回数が上限に達しました。1時間後に再試行してください。" },
+          { status: 429 }
+        );
+      }
+      rateEntry.count++;
+    } else {
+      rateLimitMap.set(user.id, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    }
+
     const supabase = getServiceSupabase();
 
-    // 権限チェック: director, captain, vice_president, coach のいずれか
+    // 権限チェック: director, coach のいずれか（canManageScorebook と一致）
     const { data: membership } = await supabase
       .from("team_members")
       .select("permission_group")
@@ -54,7 +81,7 @@ export async function POST(request: NextRequest) {
       .eq("is_active", true)
       .single();
 
-    const allowedGroups = ["director", "captain", "vice_president", "coach"];
+    const allowedGroups = ["director", "coach"];
     if (!membership || !allowedGroups.includes(membership.permission_group)) {
       return NextResponse.json({ error: "スコアブック解析の権限がありません" }, { status: 403 });
     }
@@ -68,20 +95,60 @@ export async function POST(request: NextRequest) {
       .order("number", { ascending: true });
 
     const playerNames = (players ?? []).map(
-      (p: { id: string; name: string; number: number | null }) =>
-        `${p.name}${p.number ? `(#${p.number})` : ""}`
+      (p) => `${p.name}${p.number ? `(#${p.number})` : ""}`
     );
 
-    // 画像をbase64に変換
-    const imageParts: { inline_data: { mime_type: string; data: string } }[] = [];
+    // SSRF 対策: imageUrls を Supabase Storage ホスト名に限定
+    const supabaseHostname = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname;
     for (const url of imageUrls) {
       try {
-        const { base64, mimeType } = await fetchImageAsBase64(url);
-        imageParts.push({ inline_data: { mime_type: mimeType, data: base64 } });
-      } catch (err) {
-        console.error(`[Scorebook AI] 画像取得失敗: ${url}`, err);
+        const parsed = new URL(url);
+        if (
+          parsed.protocol !== "https:" ||
+          parsed.hostname !== supabaseHostname ||
+          !parsed.pathname.startsWith("/storage/v1/object/")
+        ) {
+          return NextResponse.json({ error: "無効な画像URLです" }, { status: 400 });
+        }
+      } catch {
+        return NextResponse.json({ error: "無効な画像URLです" }, { status: 400 });
       }
     }
+
+    // Storage パスを抽出して署名付きURLを並列生成 → base64 変換
+    const fetchResults = await Promise.allSettled(
+      imageUrls.map(async (url) => {
+        const parsed = new URL(url);
+        const pathMatch = parsed.pathname.match(
+          /^\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/(.+)$/
+        );
+        if (!pathMatch) throw new Error("無効なStorageパスです");
+        const [, bucketName, storagePath] = pathMatch;
+        const { data: signedData, error: signedError } = await supabase
+          .storage.from(bucketName)
+          .createSignedUrl(storagePath, 300);
+        if (signedError || !signedData?.signedUrl) {
+          throw new Error("署名付きURLの生成に失敗しました");
+        }
+        return fetchImageAsBase64(signedData.signedUrl);
+      })
+    );
+
+    const imageParts = fetchResults
+      .filter(
+        (r): r is PromiseFulfilledResult<{ base64: string; mimeType: string }> =>
+          r.status === "fulfilled"
+      )
+      .map(({ value }) => ({
+        inline_data: { mime_type: value.mimeType, data: value.base64 },
+      }));
+
+    // 失敗した画像はエラーログのみ
+    fetchResults.forEach((r, i) => {
+      if (r.status === "rejected") {
+        console.error(`[Scorebook AI] 画像取得失敗: ${imageUrls[i]}`, r.reason);
+      }
+    });
 
     if (imageParts.length === 0) {
       return NextResponse.json({ error: "解析可能な画像がありません" }, { status: 400 });
@@ -108,17 +175,11 @@ export async function POST(request: NextRequest) {
     try {
       analysisResult = JSON.parse(rawText) as ScorebookAnalysisResult;
     } catch {
+      // rawText はサーバーログのみに出力し、クライアントには返さない
+      console.error("[Scorebook AI] JSON parse error. rawText:", rawText);
       return NextResponse.json(
-        { error: "AI解析結果のパースに失敗しました", rawText },
+        { error: "AI解析結果のパースに失敗しました" },
         { status: 500 }
-      );
-    }
-
-    if (geminiResponse.usageMetadata) {
-      console.log(
-        `[Scorebook AI] gameId=${gameId} tokens: prompt=${geminiResponse.usageMetadata.promptTokenCount}, ` +
-        `response=${geminiResponse.usageMetadata.candidatesTokenCount}, ` +
-        `total=${geminiResponse.usageMetadata.totalTokenCount}`
       );
     }
 
@@ -126,7 +187,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("[Scorebook AI] Error:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "AI解析中にエラーが発生しました" },
+      { error: "AI解析中にエラーが発生しました" },
       { status: 500 }
     );
   }
