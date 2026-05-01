@@ -14,11 +14,13 @@ import { getEvents, createEvent, getEventAttendanceCounts } from "@/lib/supabase
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
+import { expandRecurringEvents } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
 type ViewMode = "month" | "week" | "list";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 
 const EVENT_TYPE_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
   practice: { bg: "bg-blue-100", text: "text-blue-700", dot: "bg-blue-500" },
@@ -70,6 +72,42 @@ function EventTypeBadge({ type }: { type: string }) {
   );
 }
 
+type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
+type RecurrenceEndType = "count" | "until";
+
+function buildRRule(
+  recurrenceType: RecurrenceType,
+  recurrenceDays: number[],
+  recurrenceEndType: RecurrenceEndType,
+  recurrenceCount: number,
+  recurrenceUntil: string
+): string | undefined {
+  if (recurrenceType === "none") return undefined;
+  const parts: string[] = [];
+  switch (recurrenceType) {
+    case "weekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=1");
+      break;
+    case "biweekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=2");
+      break;
+    case "monthly":
+      parts.push("FREQ=MONTHLY;INTERVAL=1");
+      break;
+  }
+  if (recurrenceType !== "monthly" && recurrenceDays.length > 0) {
+    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    parts.push(`BYDAY=${recurrenceDays.map((d) => dayMap[d]).join(",")}`);
+  }
+  if (recurrenceEndType === "count") {
+    parts.push(`COUNT=${recurrenceCount}`);
+  } else if (recurrenceUntil) {
+    const untilDate = new Date(recurrenceUntil + "T23:59:59");
+    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
+  }
+  return parts.join(";");
+}
+
 export default function CalendarPage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canCreateEvent } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
@@ -116,7 +154,12 @@ export default function CalendarPage() {
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfMonth(year, month);
 
-  const monthEvents = events.filter((e) => {
+  // 繰り返しイベントを展開して表示月のイベントを抽出
+  const rangeStart = new Date(year, month - 1, 1);
+  const rangeEnd = new Date(year, month + 2, 0);
+  const expandedEvents = expandRecurringEvents(events, rangeStart, rangeEnd);
+
+  const monthEvents = expandedEvents.filter((e) => {
     const d = new Date(e.start_at);
     return d.getFullYear() === year && d.getMonth() === month;
   });
@@ -223,17 +266,22 @@ export default function CalendarPage() {
                   {dayEvents.slice(0, 2).map((event) => {
                     const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
                     const past = isPastEvent(event.start_at);
-                    const counts = attendanceCounts[event.id];
+                    const baseId = event.parent_event_id ?? event.id;
+                    const counts = attendanceCounts[baseId];
+                    const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
                     return (
                       <Link
                         key={event.id}
-                        href={`/calendar/${event.id}`}
+                        href={`/calendar/${baseId}`}
                         className={cn(
                           "mt-0.5 block rounded px-1 text-[10px] leading-4",
                           past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`
                         )}
                       >
-                        <span className="block truncate">{event.title}</span>
+                        <span className="block truncate">
+                          {isRecurring && <span className="mr-0.5 opacity-70">↺</span>}
+                          {event.title}
+                        </span>
                         {counts && counts.players > 0 && (
                           <span className="block leading-4 opacity-75">部員{counts.players}</span>
                         )}
@@ -262,9 +310,11 @@ export default function CalendarPage() {
             monthEvents.map((event) => {
               const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
               const past = isPastEvent(event.start_at);
-              const counts = attendanceCounts[event.id];
+              const baseId = event.parent_event_id ?? event.id;
+              const counts = attendanceCounts[baseId];
+              const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
               return (
-                <Link key={event.id} href={`/calendar/${event.id}`}>
+                <Link key={event.id} href={`/calendar/${baseId}`}>
                   <Card className={cn("p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}>
                     <div className="flex items-start gap-3">
                       <div className={cn("mt-0.5 h-2 w-2 flex-shrink-0 rounded-full", colors.dot)} />
@@ -272,6 +322,7 @@ export default function CalendarPage() {
                         <div className="flex items-center gap-2">
                           <EventTypeBadge type={event.event_type} />
                           <span className="truncate text-sm font-medium text-gray-900">
+                            {isRecurring && <span className="mr-0.5 text-gray-400">↺</span>}
                             {event.title}
                           </span>
                         </div>
@@ -281,6 +332,12 @@ export default function CalendarPage() {
                         </p>
                         {event.location && (
                           <p className="text-xs text-gray-400">{event.location}</p>
+                        )}
+                        {event.meeting_time && (
+                          <p className="text-xs text-gray-400">
+                            集合 {formatTime(event.meeting_time)}
+                            {event.meeting_place && ` / ${event.meeting_place}`}
+                          </p>
                         )}
                         {counts && (counts.players > 0 || counts.parents > 0) && (
                           <p className="mt-0.5 text-xs text-gray-500">
@@ -326,8 +383,29 @@ function CreateEventModal({
   const [endTime, setEndTime] = useState("12:00");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+
+  // 集合情報
+  const [meetingTime, setMeetingTime] = useState("");
+  const [meetingPlace, setMeetingPlace] = useState("");
+  const [itemsToBring, setItemsToBring] = useState("");
+  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState("");
+  const [rsvpDeadlineTime, setRsvpDeadlineTime] = useState("18:00");
+
+  // 繰り返し設定
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>("none");
+  const [recurrenceDays, setRecurrenceDays] = useState<number[]>([]);
+  const [recurrenceEndType, setRecurrenceEndType] = useState<RecurrenceEndType>("count");
+  const [recurrenceCount, setRecurrenceCount] = useState(10);
+  const [recurrenceUntil, setRecurrenceUntil] = useState("");
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const toggleRecurrenceDay = (day: number) => {
+    setRecurrenceDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  };
 
   const handleSubmit = async () => {
     if (!title.trim() || !date) return;
@@ -339,6 +417,7 @@ function CreateEventModal({
 
       const startAt = `${date}T${startTime}:00`;
       const endAt = `${date}T${endTime}:00`;
+      const rrule = buildRRule(recurrenceType, recurrenceDays, recurrenceEndType, recurrenceCount, recurrenceUntil);
 
       await createEvent({
         team_id: teamId,
@@ -349,6 +428,11 @@ function CreateEventModal({
         start_at: startAt,
         end_at: endAt,
         created_by: user.id,
+        meeting_time: meetingTime ? `${date}T${meetingTime}:00` : undefined,
+        meeting_place: meetingPlace.trim() || undefined,
+        items_to_bring: itemsToBring.trim() || undefined,
+        rsvp_deadline: rsvpDeadlineDate ? `${rsvpDeadlineDate}T${rsvpDeadlineTime}:00` : undefined,
+        recurrence_rule: rrule,
       });
 
       // LINE通知 + アプリ内通知（非同期・失敗許容）
@@ -370,7 +454,7 @@ function CreateEventModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center">
-      <div className="w-full max-w-lg rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+      <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">イベント作成</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -404,7 +488,7 @@ function CreateEventModal({
                 <button
                   key={opt.value}
                   className={cn(
-                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    "min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium transition-colors",
                     eventType === opt.value
                       ? "bg-green-600 text-white"
                       : "bg-gray-100 text-gray-600"
@@ -456,6 +540,149 @@ function CreateEventModal({
               value={location}
               onChange={(e) => setLocation(e.target.value)}
             />
+          </div>
+
+          {/* 集合情報 */}
+          <div className="border-t border-gray-100 pt-4">
+            <p className="mb-3 text-sm font-semibold text-gray-700">集合情報（任意）</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">集合時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={meetingTime}
+                  onChange={(e) => setMeetingTime(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">集合場所</label>
+                <input
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  placeholder="例: 東門駐車場"
+                  value={meetingPlace}
+                  onChange={(e) => setMeetingPlace(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-medium text-gray-600">持ち物</label>
+              <input
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                placeholder="例: グローブ、バット、お弁当"
+                value={itemsToBring}
+                onChange={(e) => setItemsToBring(e.target.value)}
+              />
+            </div>
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-medium text-gray-600">出欠締切</label>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="date"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={rsvpDeadlineDate}
+                  onChange={(e) => setRsvpDeadlineDate(e.target.value)}
+                />
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={rsvpDeadlineTime}
+                  onChange={(e) => setRsvpDeadlineTime(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 繰り返し設定 */}
+          <div className="border-t border-gray-100 pt-4">
+            <p className="mb-3 text-sm font-semibold text-gray-700">繰り返し設定</p>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-600">繰り返し</label>
+              <select
+                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                value={recurrenceType}
+                onChange={(e) => setRecurrenceType(e.target.value as RecurrenceType)}
+              >
+                <option value="none">なし</option>
+                <option value="weekly">毎週</option>
+                <option value="biweekly">隔週</option>
+                <option value="monthly">毎月</option>
+              </select>
+            </div>
+
+            {(recurrenceType === "weekly" || recurrenceType === "biweekly") && (
+              <div className="mt-3">
+                <label className="mb-2 block text-xs font-medium text-gray-600">曜日</label>
+                <div className="flex gap-2">
+                  {WEEKDAY_LABELS.map((label, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={cn(
+                        "flex h-11 w-11 items-center justify-center rounded-full text-sm font-medium transition-colors",
+                        recurrenceDays.includes(idx)
+                          ? "bg-green-600 text-white"
+                          : "bg-gray-100 text-gray-600"
+                      )}
+                      onClick={() => toggleRecurrenceDay(idx)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {recurrenceType !== "none" && (
+              <div className="mt-3 space-y-2">
+                <label className="block text-xs font-medium text-gray-600">終了</label>
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="recurrenceEndCreate"
+                      value="count"
+                      checked={recurrenceEndType === "count"}
+                      onChange={() => setRecurrenceEndType("count")}
+                      className="h-4 w-4"
+                    />
+                    <span className="text-sm text-gray-700">回数指定</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="recurrenceEndCreate"
+                      value="until"
+                      checked={recurrenceEndType === "until"}
+                      onChange={() => setRecurrenceEndType("until")}
+                      className="h-4 w-4"
+                    />
+                    <span className="text-sm text-gray-700">終了日指定</span>
+                  </label>
+                </div>
+                {recurrenceEndType === "count" && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="52"
+                      className="w-20 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                      value={recurrenceCount}
+                      onChange={(e) => setRecurrenceCount(Number(e.target.value))}
+                    />
+                    <span className="text-sm text-gray-700">回</span>
+                  </div>
+                )}
+                {recurrenceEndType === "until" && (
+                  <input
+                    type="date"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                    value={recurrenceUntil}
+                    onChange={(e) => setRecurrenceUntil(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
           </div>
 
           <div>

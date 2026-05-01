@@ -17,12 +17,18 @@ import {
   deleteEvent,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { parseRRule } from "@/lib/utils/recurrence";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
   const d = new Date(dateStr);
   const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${weekdays[d.getDay()]}）${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+}
+
+function formatTimeOnly(dateStr: string) {
+  const d = new Date(dateStr);
+  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
@@ -33,6 +39,57 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   meeting: "会議",
   other: "その他",
 };
+
+const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
+
+type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
+type RecurrenceEndType = "count" | "until";
+
+function buildRRule(
+  recurrenceType: RecurrenceType,
+  recurrenceDays: number[],
+  recurrenceEndType: RecurrenceEndType,
+  recurrenceCount: number,
+  recurrenceUntil: string
+): string | undefined {
+  if (recurrenceType === "none") return undefined;
+  const parts: string[] = [];
+  switch (recurrenceType) {
+    case "weekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=1");
+      break;
+    case "biweekly":
+      parts.push("FREQ=WEEKLY;INTERVAL=2");
+      break;
+    case "monthly":
+      parts.push("FREQ=MONTHLY;INTERVAL=1");
+      break;
+  }
+  if (recurrenceType !== "monthly" && recurrenceDays.length > 0) {
+    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    parts.push(`BYDAY=${recurrenceDays.map((d) => dayMap[d]).join(",")}`);
+  }
+  if (recurrenceEndType === "count") {
+    parts.push(`COUNT=${recurrenceCount}`);
+  } else if (recurrenceUntil) {
+    const untilDate = new Date(recurrenceUntil + "T23:59:59");
+    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
+  }
+  return parts.join(";");
+}
+
+function formatRRuleLabel(rruleStr: string): string {
+  const parsed = parseRRule(rruleStr);
+  if (!parsed) return rruleStr;
+  const typeLabel =
+    parsed.type === "weekly" ? "毎週" :
+    parsed.type === "biweekly" ? "隔週" : "毎月";
+  if (parsed.type !== "monthly" && parsed.days.length > 0) {
+    const dayLabels = parsed.days.map((d) => WEEKDAY_LABELS[d]).join("・");
+    return `${typeLabel}${dayLabels}曜日`;
+  }
+  return typeLabel;
+}
 
 function EditEventModal({
   event,
@@ -59,8 +116,58 @@ function EditEventModal({
   );
   const [location, setLocation] = useState(event.location || "");
   const [description, setDescription] = useState(event.description || "");
+
+  // 集合情報
+  const [meetingTime, setMeetingTime] = useState(
+    event.meeting_time ? formatTimeOnly(event.meeting_time) : ""
+  );
+  const [meetingPlace, setMeetingPlace] = useState(event.meeting_place || "");
+  const [itemsToBring, setItemsToBring] = useState(event.items_to_bring || "");
+  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState(() => {
+    if (!event.rsvp_deadline) return "";
+    const d = new Date(event.rsvp_deadline);
+    return `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, "0")}-${d.getDate().toString().padStart(2, "0")}`;
+  });
+  const [rsvpDeadlineTime, setRsvpDeadlineTime] = useState(() => {
+    if (!event.rsvp_deadline) return "18:00";
+    return formatTimeOnly(event.rsvp_deadline);
+  });
+
+  // 繰り返し設定（初期値をRRULEから復元）
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>(() => {
+    if (!event.recurrence_rule) return "none";
+    const parsed = parseRRule(event.recurrence_rule);
+    return parsed?.type ?? "none";
+  });
+  const [recurrenceDays, setRecurrenceDays] = useState<number[]>(() => {
+    if (!event.recurrence_rule) return [];
+    const parsed = parseRRule(event.recurrence_rule);
+    return parsed?.days ?? [];
+  });
+  const [recurrenceEndType, setRecurrenceEndType] = useState<RecurrenceEndType>(() => {
+    if (!event.recurrence_rule) return "count";
+    const parsed = parseRRule(event.recurrence_rule);
+    return parsed?.endType ?? "count";
+  });
+  const [recurrenceCount, setRecurrenceCount] = useState(() => {
+    if (!event.recurrence_rule) return 10;
+    const parsed = parseRRule(event.recurrence_rule);
+    return parsed?.count ?? 10;
+  });
+  const [recurrenceUntil, setRecurrenceUntil] = useState(() => {
+    if (!event.recurrence_rule) return "";
+    const parsed = parseRRule(event.recurrence_rule);
+    return parsed?.until ?? "";
+  });
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const toggleRecurrenceDay = (day: number) => {
+    setRecurrenceDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  };
 
   const handleSubmit = async () => {
     if (!title.trim() || !date) return;
@@ -69,6 +176,7 @@ function EditEventModal({
     try {
       const startAt = `${date}T${startTime}:00`;
       const endAt = `${date}T${endTime}:00`;
+      const rrule = buildRRule(recurrenceType, recurrenceDays, recurrenceEndType, recurrenceCount, recurrenceUntil);
 
       await updateEvent(event.id, {
         title: title.trim(),
@@ -77,6 +185,11 @@ function EditEventModal({
         location: location.trim() || undefined,
         start_at: startAt,
         end_at: endAt,
+        meeting_time: meetingTime ? `${date}T${meetingTime}:00` : null,
+        meeting_place: meetingPlace.trim() || null,
+        items_to_bring: itemsToBring.trim() || null,
+        rsvp_deadline: rsvpDeadlineDate ? `${rsvpDeadlineDate}T${rsvpDeadlineTime}:00` : null,
+        recurrence_rule: rrule ?? null,
       });
 
       onUpdated();
@@ -88,7 +201,7 @@ function EditEventModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center">
-      <div className="w-full max-w-lg rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+      <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">イベント編集</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -122,7 +235,7 @@ function EditEventModal({
                 <button
                   key={opt.value}
                   className={cn(
-                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    "min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium transition-colors",
                     eventType === opt.value
                       ? "bg-green-600 text-white"
                       : "bg-gray-100 text-gray-600"
@@ -174,6 +287,149 @@ function EditEventModal({
               value={location}
               onChange={(e) => setLocation(e.target.value)}
             />
+          </div>
+
+          {/* 集合情報 */}
+          <div className="border-t border-gray-100 pt-4">
+            <p className="mb-3 text-sm font-semibold text-gray-700">集合情報（任意）</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">集合時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={meetingTime}
+                  onChange={(e) => setMeetingTime(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">集合場所</label>
+                <input
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  placeholder="例: 東門駐車場"
+                  value={meetingPlace}
+                  onChange={(e) => setMeetingPlace(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-medium text-gray-600">持ち物</label>
+              <input
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                placeholder="例: グローブ、バット、お弁当"
+                value={itemsToBring}
+                onChange={(e) => setItemsToBring(e.target.value)}
+              />
+            </div>
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-medium text-gray-600">出欠締切</label>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="date"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={rsvpDeadlineDate}
+                  onChange={(e) => setRsvpDeadlineDate(e.target.value)}
+                />
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={rsvpDeadlineTime}
+                  onChange={(e) => setRsvpDeadlineTime(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 繰り返し設定 */}
+          <div className="border-t border-gray-100 pt-4">
+            <p className="mb-3 text-sm font-semibold text-gray-700">繰り返し設定</p>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-600">繰り返し</label>
+              <select
+                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                value={recurrenceType}
+                onChange={(e) => setRecurrenceType(e.target.value as RecurrenceType)}
+              >
+                <option value="none">なし</option>
+                <option value="weekly">毎週</option>
+                <option value="biweekly">隔週</option>
+                <option value="monthly">毎月</option>
+              </select>
+            </div>
+
+            {(recurrenceType === "weekly" || recurrenceType === "biweekly") && (
+              <div className="mt-3">
+                <label className="mb-2 block text-xs font-medium text-gray-600">曜日</label>
+                <div className="flex gap-2">
+                  {WEEKDAY_LABELS.map((label, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={cn(
+                        "flex h-11 w-11 items-center justify-center rounded-full text-sm font-medium transition-colors",
+                        recurrenceDays.includes(idx)
+                          ? "bg-green-600 text-white"
+                          : "bg-gray-100 text-gray-600"
+                      )}
+                      onClick={() => toggleRecurrenceDay(idx)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {recurrenceType !== "none" && (
+              <div className="mt-3 space-y-2">
+                <label className="block text-xs font-medium text-gray-600">終了</label>
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="recurrenceEndEdit"
+                      value="count"
+                      checked={recurrenceEndType === "count"}
+                      onChange={() => setRecurrenceEndType("count")}
+                      className="h-4 w-4"
+                    />
+                    <span className="text-sm text-gray-700">回数指定</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="recurrenceEndEdit"
+                      value="until"
+                      checked={recurrenceEndType === "until"}
+                      onChange={() => setRecurrenceEndType("until")}
+                      className="h-4 w-4"
+                    />
+                    <span className="text-sm text-gray-700">終了日指定</span>
+                  </label>
+                </div>
+                {recurrenceEndType === "count" && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="52"
+                      className="w-20 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                      value={recurrenceCount}
+                      onChange={(e) => setRecurrenceCount(Number(e.target.value))}
+                    />
+                    <span className="text-sm text-gray-700">回</span>
+                  </div>
+                )}
+                {recurrenceEndType === "until" && (
+                  <input
+                    type="date"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                    value={recurrenceUntil}
+                    onChange={(e) => setRecurrenceUntil(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
           </div>
 
           <div>
@@ -280,6 +536,10 @@ export default function EventDetailPage() {
   }
 
   const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
+  const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
+
+  // hasPermission の型エラーを避けるための型チェック
+  void hasPermission;
 
   return (
     <div className="space-y-4 p-4">
@@ -323,6 +583,9 @@ export default function EventDetailPage() {
             ) : (
               <Badge>{typeLabel}</Badge>
             )}
+            {(event.recurrence_rule || event.parent_event_id) && (
+              <span className="text-xs text-gray-400">↺ 繰り返し</span>
+            )}
             <h1 className="text-lg font-bold text-gray-900">{event.title}</h1>
           </div>
 
@@ -365,6 +628,66 @@ export default function EventDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* 集合情報カード */}
+      {(event.meeting_time || event.meeting_place || event.items_to_bring || event.rsvp_deadline || event.recurrence_rule) && (
+        <Card>
+          <CardContent className="pt-4">
+            <h2 className="mb-3 text-sm font-semibold text-gray-700">集合情報</h2>
+            <div className="space-y-2">
+              {event.meeting_time && (
+                <div className="flex items-center gap-2 text-sm">
+                  <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                  </svg>
+                  <span className="text-gray-500">集合時間</span>
+                  <span className="font-medium text-gray-900">{formatTimeOnly(event.meeting_time)}</span>
+                </div>
+              )}
+              {event.meeting_place && (
+                <div className="flex items-center gap-2 text-sm">
+                  <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
+                  </svg>
+                  <span className="text-gray-500">集合場所</span>
+                  <span className="font-medium text-gray-900">{event.meeting_place}</span>
+                </div>
+              )}
+              {event.items_to_bring && (
+                <div className="flex items-start gap-2 text-sm">
+                  <svg className="mt-0.5 h-4 w-4 flex-shrink-0 text-green-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007Z" />
+                  </svg>
+                  <span className="text-gray-500 flex-shrink-0">持ち物</span>
+                  <span className="font-medium text-gray-900">{event.items_to_bring}</span>
+                </div>
+              )}
+              {event.rsvp_deadline && (
+                <div className="flex items-center gap-2 text-sm">
+                  <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
+                  </svg>
+                  <span className="text-gray-500">出欠締切</span>
+                  <span className="font-medium text-gray-900">{formatDateTime(event.rsvp_deadline)}</span>
+                  {isRsvpPast && (
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
+                      締切済み
+                    </span>
+                  )}
+                </div>
+              )}
+              {event.recurrence_rule && (
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-base text-green-500">↺</span>
+                  <span className="text-gray-500">繰り返し</span>
+                  <span className="font-medium text-gray-900">{formatRRuleLabel(event.recurrence_rule)}</span>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* ナビゲーションボタン */}
       <div className="grid grid-cols-2 gap-3">
