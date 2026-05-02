@@ -292,7 +292,7 @@ export default function ProductDetailPage() {
               ) : (
                 <a
                   key={link.id}
-                  href={link.url}
+                  href={/^https?:\/\//i.test(link.url) ? link.url : "#"}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block"
