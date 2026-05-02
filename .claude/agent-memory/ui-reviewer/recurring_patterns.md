@@ -335,6 +335,19 @@ type: feedback
 
 ### 判定: APPROVE_WITH_WARNINGS（W-01〜W-03 が解消されれば純粋 APPROVE）
 
+## 2026-05-02: 6adbb79 Warning修正コミット（invite/shop/posts）— APPROVE
+
+### W-01（invite/[code]/page.tsx blob URL unoptimized）修正確認
+- 行 688-694: `unoptimized` 付与 → 解消。width={64}/height={64} と w-16 h-16（64px）も一致。
+
+### W-02（shop/[productId]/page.tsx サムネイル width/height 不一致）修正確認
+- 行 330-335: width={80}/height={80} に変更 → className の h-20 w-20（80px）と一致 → 解消
+
+### W-03（posts/[postId]/page.tsx max-w-full なし）修正確認
+- 行 253: className に max-w-full 追加 → 解消
+
+### 判定: 純粋 APPROVE（全Warning解消、新規 Blocker/Critical/Warning 0件）
+
 ## 2026-05-02: バグ修正・パフォーマンス最適化コミット群（修正コミット）— APPROVE
 
 ### W-01（カテゴリフィルタ aria-label）修正確認
@@ -355,3 +368,49 @@ type: feedback
 - キッズ機能ネガティブ表現: 0件
 
 ### 判定: 純粋 APPROVE（全Warning解消、新規問題なし）
+
+## 2026-05-02: 6adbb79（ESLint警告59件解消・next/image一括移行）— APPROVE_WITH_WARNINGS
+
+### 変更の概要
+- 全ページの `<img>` タグを `<Image />` from next/image に一括変換
+- PlayerAvatar.tsx・PlayerCard.tsx・kids/best-plays・members・shop・scorebook・posts・settings・mypage・home・teams・invite など35ファイル
+- 未使用import・変数・useCallback 削除
+- exhaustive-deps: setLineup/setSubstitutes を依存配列に追加
+
+### 確認済みの正常パターン
+- PlayerAvatar: sizePx マップが sizeClasses (Tailwind) と完全一致（sm:32px, md:48px, lg:64px, xl:96px）→ CLS なし
+- PlayerCard: 2サイズ（56px / 96px）でコンテナ h-14 w-14 / h-24 w-24 と一致 → CLS なし
+- layout.tsx バナー: `<div className="relative h-20 overflow-hidden">` + fill → position:relative + 親サイズ確定 → OK
+- settings/page.tsx バナー: `<div className="relative h-[120px]">` + Card overflow-hidden + fill → OK
+- scorebook previewUrl: unoptimized 付与 → blob URL に対して適切
+- posts/create・posts/edit: imageUrls は createObjectURL → unoptimized 付与 → OK
+- scorebook existingImages: Supabase Storage URL → remotePatterns 対象 → unoptimized 不要でOK
+- admin/shop existingImages: loading="lazy" 削除されたが Image デフォルトが lazy → OK
+- キッズ機能ネガティブ表現: 「失敗しました」はエラーハンドラのsetError文（技術的文字列）→ 画面表示上は ErrorDisplay コンポーネントで包まれており問題なし
+
+### 発見したWarning
+
+#### W-01: invite/[code]/page.tsx の photoPreview に unoptimized がない（blob URL）
+- `invite/[code]/page.tsx` 行689: `<Image src={player.photoPreview} width={64} height={64} />` に `unoptimized` がない
+- `player.photoPreview` は `URL.createObjectURL(file)`（行719）で生成されるblob URL
+- next/image の最適化パイプライン（/_next/image?url=...）に blob: URLを渡すと "Invalid src" エラーが発生する
+- **修正方法**: `unoptimized` prop を追加する（scorebook/posts と同様のパターン）
+
+#### W-02: shop/[productId]/page.tsx のサムネイル width/height とクラスの不一致（CLS リスク）
+- 行330: `width={96} height={96}` だが className は `h-20 w-20 sm:h-24 sm:w-24`
+- モバイル（sm未満）では表示サイズ 80px に対して width/height=96 → 16px 分の潜在的CLSリスク
+- **修正方法**: width={80} height={80} にするか、className を `h-24 w-24` に統一する（sm分岐なしで96pxにするほうがシンプル）
+
+#### W-03: posts/[postId]/page.tsx の Image に width が固定（横スクロールリスク）
+- 行247: `<Image width={400} height={192} className="max-h-48 rounded-lg object-cover" />`
+- flex-wrap gap-2 コンテナ内。width={400} で next/image がブラウザに 400px 幅を期待する
+- モバイル（375px）の Card 内 p-4（16px×2）= コンテンツ幅 343px → 400px > 343px → 右端切れの可能性
+- className に `max-w-full` がないため、実際にはブラウザが縮小するが img タグと異なり Image は srcset を生成するため、レイアウト上の width hint が 400px のまま
+- **修正方法**: `className` に `max-w-full` を追加するか、fill + 親要素 relative を使う。あるいは width={300} 程度に縮小する
+
+### パターン15: next/image の blob URL（createObjectURL）に unoptimized がない
+- `URL.createObjectURL(file)` 生成のプレビュー Image には必ず `unoptimized` を付与する
+- **Why:** /_next/image?url=blob:... は Invalid src エラーになる（scorebook・posts で既に対応済みだが invite で漏れ）
+- **How to apply:** createObjectURL や photoPreview など動的blob URLを src に渡す Image には unoptimized を必ずチェック
+
+### 判定: APPROVE_WITH_WARNINGS（W-01〜W-03 が解消されれば純粋 APPROVE）

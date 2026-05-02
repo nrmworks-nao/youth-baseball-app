@@ -11,3 +11,4 @@
 - [パターン: ESLint 環境障害](pattern_eslint_env_failure.md) — eslint-config-next の ESM インポートパスに .js 拡張子がなくモジュール解決失敗。環境全体の既知障害（b8b1833 時点）
 - [パターン: useCurrentTeam は Context 非使用・各呼び出しが独立フェッチ](pattern_use_current_team_independent_fetch.md) — useCurrentTeam は React Context / Provider を使わず各コンポーネントで独立してフェッチする設計。複数箇所での呼び出しは複数回クエリを発行する
 - [パターン: INTER_TEAM_PERMISSION_GROUPS と MANAGEMENT_TIER_GROUPS の同値定数共存](pattern_dual_same_value_constants.md) — 意味的分離のため同一内容の定数を2つ定義する意図的設計（b8b1833 確定）
+- [パターン: blob URL に unoptimized が必要](pattern_blob_url_unoptimized.md) — next/image で blob: URL を src に使う場合は unoptimized 必須（6adbb79 で invite/[code]/page.tsx の漏れを検出）

@@ -11,5 +11,5 @@
 - [storage_policy_team_id_regression.md](storage_policy_team_id_regression.md) — Storage INSERTポリシー修正時に team_id_from_path チェックを落とすリグレッション（F-SCR-002/2回目で発見）
 - [notification_api_no_auth.md](notification_api_no_auth.md) — /api/notifications/line 全Warning解消済み（1b6c31a）。W-A: target_user_ids team membership 検証追加、W-B: err.message漏洩を固定メッセージに変更
 - [pin_product_permission_mismatch.md](pin_product_permission_mismatch.md) — canPinProduct=director/coach に修正済み（3482d5c）。RLS team_pinned_products_insert=director/coach と整合
-- [line_auth_error_leakage.md](line_auth_error_leakage.md) — api/auth/line/route.ts で signInError.message がクライアント漏洩（既存・未修正）。次回レビュー時に確認
+- [line_auth_error_leakage.md](line_auth_error_leakage.md) — 全API Routeの err.message 漏洩が cafbf16 で解消済み。再発時は catch ブロックを確認
 - [postcss_build_vuln_residual.md](postcss_build_vuln_residual.md) — next/node_modules/postcss@8.4.31 の XSS 脆弱性が残存（ビルド時のみ影響・低リスク）。next アップグレード時に再確認

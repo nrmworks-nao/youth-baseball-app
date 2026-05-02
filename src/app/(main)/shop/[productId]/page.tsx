@@ -330,8 +330,8 @@ export default function ProductDetailPage() {
                     <Image
                       src={img.image_url!}
                       alt={product.name}
-                      width={96}
-                      height={96}
+                      width={80}
+                      height={80}
                       className="h-20 w-20 sm:h-24 sm:w-24 rounded-lg object-cover"
                     />
                   </button>

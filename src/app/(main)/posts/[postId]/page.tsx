@@ -250,7 +250,7 @@ export default function PostDetailPage() {
                     alt=""
                     width={400}
                     height={192}
-                    className="max-h-48 rounded-lg object-cover"
+                    className="max-h-48 max-w-full rounded-lg object-cover"
                   />
                 ))}
               </div>

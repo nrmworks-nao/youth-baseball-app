@@ -18,12 +18,14 @@ type: project
 
 **How to apply:** 今後 catch (err) ブロックで err.message をレスポンスに含める実装が現れたら必ず指摘する（再発パターン）。
 
-## 残存する別ファイルの err.message 漏洩（今回スコープ外・既存問題）
+## 2026-05-02: 残存5ファイルの err.message 漏洩 → 解決済み（cafbf16）
 
-以下は今回の修正スコープ外だが同パターンが存在する。今後これらのファイルが変更されたとき確認すること。
+以下の5ファイルの catch ブロックが固定メッセージに修正された。
 
-- `src/app/api/users/profile/route.ts` line 82
-- `src/app/api/teams/players/route.ts` line 52
-- `src/app/api/teams/leave/route.ts` line 85
-- `src/app/api/teams/create/route.ts` line 106
-- `src/app/api/auth/email/route.ts` line 87
+- `src/app/api/users/profile/route.ts` → "プロフィール更新中にエラーが発生しました"
+- `src/app/api/teams/players/route.ts` → "選手データの処理中にエラーが発生しました"
+- `src/app/api/teams/leave/route.ts` → "チーム退会処理中にエラーが発生しました"
+- `src/app/api/teams/create/route.ts` → "チーム作成中にエラーが発生しました"
+- `src/app/api/auth/email/route.ts` → "認証処理中にエラーが発生しました"
+
+全 API Route での `err.message` クライアント漏洩は解消済み（grep 確認済み）。
