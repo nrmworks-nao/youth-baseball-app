@@ -296,6 +296,11 @@ export interface Game {
   result?: GameResult;
   score_team?: number;
   score_opponent?: number;
+  status?: "scheduled" | "in_progress" | "completed" | "cancelled";
+  total_innings?: number;
+  is_home?: boolean;
+  is_public?: boolean;
+  share_token?: string;
   notes?: string;
   created_by: string;
   created_at: string;
