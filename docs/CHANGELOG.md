@@ -95,6 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 通知APIに認証チェックを追加（JWT検証 + team membership確認）（`src/app/api/notifications/line/route.ts`）
 - `shop_products` UPDATE RLSポリシーに `WITH CHECK` を追加（`supabase/migrations/20260502000004_fix_shop_products_update_policy.sql`）
 - `canPinProduct` 権限グループを `["director", "coach"]` に修正（`src/hooks/usePermission.ts`）— RLSポリシーとの整合性確保
+- `notifications/page.tsx`: `isSafeLink()` 検証関数を追加し、通知リンク href に `javascript:` プロトコルおよびプロトコル相対URL（`//evil.com` 形式）によるオープンリダイレクト攻撃を防止（相対パスまたは `https?://` のみ許可、不正値は `/home` にフォールバック）
 
 ---
 
