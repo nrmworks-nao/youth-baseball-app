@@ -36,6 +36,16 @@ const NOTIFICATION_LINKS: Record<string, string> = {
   general: "/home",
 };
 
+function isSafeLink(url: string): boolean {
+  if (url.startsWith("/")) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 function timeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime();
   const minutes = Math.floor(diff / 60000);
@@ -129,7 +139,8 @@ export default function NotificationsPage() {
         <div className="divide-y divide-gray-100">
           {notifications.map((notification) => {
             const typeConfig = TYPE_ICONS[notification.notification_type] ?? TYPE_ICONS.general;
-            const link = notification.link ?? NOTIFICATION_LINKS[notification.notification_type] ?? "/home";
+            const rawLink = notification.link ?? NOTIFICATION_LINKS[notification.notification_type] ?? "/home";
+            const link = isSafeLink(rawLink) ? rawLink : "/home";
             return (
               <Link
                 key={notification.id}
