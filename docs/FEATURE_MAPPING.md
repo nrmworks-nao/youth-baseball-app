@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-02（F-NOTIF-001〜003, F-SHOP-004/005 実装）
+> 最終更新: 2026-05-02（F-ALB-001〜003 有効化・強化、F-INTER-001〜005 ナビゲーション整備）
 > 仕様書バージョン: v3.0
 
 ---
@@ -112,9 +112,9 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装 |
-| F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応 |
-| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除対応済み。不適切写真の報告フロー・ストレージ使用量表示は未実装 |
+| F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装。EXIF メタデータ自動除去（Canvas 再描画方式）。アップロード権限チェック（`canManageAlbums`）。ObjectURL のメモリリーク対策（cleanup）実装 |
+| F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応。ARIA 属性（`role="button"`, `aria-label`）完備。`ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化 |
+| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除対応済み（`canDeleteAnyPhoto()` フック経由に統一）。不適切写真の報告フロー・ストレージ使用量表示は未実装 |
 
 ### 3.9 会計・集金管理
 
@@ -131,9 +131,9 @@
 |--------|-------|----------|---------|------|
 | F-INTER-001 | チーム公開プロフィール | ✅ 実装済 | `src/app/(main)/teams/[teamId]/profile/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | チーム情報の公開/非公開切り替え、ロゴ表示対応 |
 | F-INTER-002 | チーム検索 | ✅ 実装済 | `src/app/(main)/teams/search/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 地域・リーグ・キーワード検索、お気に入り機能対応 |
-| F-INTER-003 | チーム間メッセージ | ✅ 実装済 | `src/app/(main)/teams/messages/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | スレッド形式メッセージ・既読管理対応 |
-| F-INTER-004 | 練習試合・合同練習の申し込み | 🔧 部分実装 | `src/app/(main)/teams/matches/page.tsx`、`src/app/(main)/teams/matches/request/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 申し込み・承認・ステータス管理対応。確定後の両チームカレンダー自動登録は未実装 |
-| F-INTER-005 | 対戦成績の共有 | ✅ 実装済 | `src/app/(main)/teams/records/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 対戦成績一覧・勝敗記録対応 |
+| F-INTER-003 | チーム間メッセージ | ✅ 実装済 | `src/app/(main)/teams/messages/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | スレッド形式メッセージ・既読管理対応。メニュー画面・サイドバーへのナビゲーション追加済み（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用） |
+| F-INTER-004 | 練習試合・合同練習の申し込み | 🔧 部分実装 | `src/app/(main)/teams/matches/page.tsx`、`src/app/(main)/teams/matches/request/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 申し込み・承認・ステータス管理対応。メニュー画面・サイドバーへのナビゲーション追加済み。確定後の両チームカレンダー自動登録は未実装 |
+| F-INTER-005 | 対戦成績の共有 | ✅ 実装済 | `src/app/(main)/teams/records/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 対戦成績一覧・勝敗記録対応。メニュー画面・サイドバーへのナビゲーション追加済み（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用） |
 
 ### 3.11 通知・LINE連携
 

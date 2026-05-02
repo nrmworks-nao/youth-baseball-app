@@ -9,6 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- {F-ALB-001}: アルバム写真アップロード時の EXIF メタデータ自動除去を追加（Canvas 再描画方式、位置情報漏洩防止）
+- {F-ALB-001}: アップロード時の権限チェック（`canManageAlbums`）を追加
+- {F-ALB-001}: ObjectURL のメモリリーク対策（コンポーネントアンマウント時の cleanup）を実装
+- {F-ALB-002}: アルバム一覧・写真グリッド表示を正式有効化（`ALBUM_ENABLED` フィーチャーフラグ削除）
+- {F-ALB-002}: ライトボックスに ARIA 属性（`role="button"`, `aria-label`）を追加（アクセシビリティ対応）
+- {F-ALB-003}: 写真削除権限を `canDeleteAnyPhoto()` フック経由に統一（権限チェックロジックの集約）
+- {F-INTER-003}: チーム間メッセージへのナビゲーションをメニュー画面・サイドバーに追加
+- {F-INTER-004}: 練習試合申し込みへのナビゲーションをメニュー画面・サイドバーに追加
+- {F-INTER-005}: 対戦成績へのナビゲーションをメニュー画面・サイドバーに追加
+- `usePermission.ts`: `INTER_TEAM_PERMISSION_GROUPS` 定数（`director`, `president`, `vice_president`）をエクスポート
+- `usePermission.ts`: `MANAGEMENT_TIER_GROUPS` 定数をエクスポートし重複配列リテラルを集約（DRY化）
+- `usePermission.ts`: `canDeleteAnyPhoto()` 関数を追加（写真削除権限チェックの一元管理）
+
+### Changed
+- {F-INTER-001〜005}: サイドバー・メニューのチーム間連携ナビゲーションに `INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリングを適用（`director`/`president`/`vice_president` のみ表示）
+- `useCurrentUserDisplay` を `currentMembership` 引数で受け取る形に変更し、内部の重複する `useCurrentTeam()` 呼び出しを削除（W-1 対応）
+- `useCurrentTeam` の重複クエリを解消し、`MainLayout` から `currentMembership` を一元管理する形に統一
+
 - {F-NOTIF-001}: LINEグループ通知連携（投稿・イベント・請求作成・入金確認・表彰作成時に自動通知）
 - {F-NOTIF-002}: 個別LINE通知（`target_user_ids` パラメータで特定ユーザーへの通知送信。入金確認時の対象保護者への通知対応）
 - {F-NOTIF-003}: アプリ内通知（通知一覧 `src/app/(main)/notifications/page.tsx`・未読バッジ・既読処理・全既読・遷移リンク対応）
