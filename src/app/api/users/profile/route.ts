@@ -79,7 +79,7 @@ export async function PUT(req: Request) {
   } catch (err) {
     console.error("プロフィール更新APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "プロフィール更新中にエラーが発生しました" },
       { status: 500 }
     );
   }

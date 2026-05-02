@@ -103,7 +103,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("チーム作成APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "チーム作成中にエラーが発生しました" },
       { status: 500 }
     );
   }

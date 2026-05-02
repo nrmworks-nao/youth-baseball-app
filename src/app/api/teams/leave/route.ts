@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("チーム退会APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "チーム退会処理中にエラーが発生しました" },
       { status: 500 }
     );
   }

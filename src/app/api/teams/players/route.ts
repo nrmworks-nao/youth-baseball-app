@@ -49,7 +49,7 @@ export async function GET(req: Request) {
   } catch (err) {
     console.error("選手一覧APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "選手データの処理中にエラーが発生しました" },
       { status: 500 }
     );
   }

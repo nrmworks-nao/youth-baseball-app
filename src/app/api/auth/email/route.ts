@@ -84,7 +84,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("メール認証APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "認証処理中にエラーが発生しました" },
       { status: 500 }
     );
   }
