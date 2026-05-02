@@ -72,6 +72,11 @@ export default function SettingsPage() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  const [publicSettings, setPublicSettings] = useState({
+    public_page_enabled: false,
+    show_player_names: true,
+    show_player_stats: true,
+  });
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -114,6 +119,11 @@ export default function SettingsPage() {
         setRegion(teamData.region || "");
         setLeague(teamData.league || "");
         setRequireApproval(teamData.require_approval);
+        setPublicSettings({
+          public_page_enabled: teamData.public_page_enabled ?? false,
+          show_player_names: teamData.show_player_names ?? true,
+          show_player_stats: teamData.show_player_stats ?? true,
+        });
         setIsLoading(false);
       } catch {
         setError("データの取得に失敗しました");
@@ -145,6 +155,36 @@ export default function SettingsPage() {
       await updateRequireApproval(team.id, newVal);
     } catch {
       setRequireApproval(!newVal);
+    }
+  };
+
+  const handleTogglePublicPage = async () => {
+    if (!team) return;
+    const newValue = !publicSettings.public_page_enabled;
+    try {
+      await supabase
+        .from("teams")
+        .update({ public_page_enabled: newValue })
+        .eq("id", team.id);
+      setPublicSettings((prev) => ({ ...prev, public_page_enabled: newValue }));
+    } catch {
+      // エラー表示は省略
+    }
+  };
+
+  const handleToggleSetting = async (
+    key: "show_player_names" | "show_player_stats"
+  ) => {
+    if (!team) return;
+    const newValue = !publicSettings[key];
+    try {
+      await supabase
+        .from("teams")
+        .update({ [key]: newValue })
+        .eq("id", team.id);
+      setPublicSettings((prev) => ({ ...prev, [key]: newValue }));
+    } catch {
+      // エラー表示は省略
     }
   };
 
@@ -211,6 +251,10 @@ export default function SettingsPage() {
   const inviteUrl = team?.invite_code
     ? `${getAppUrl()}/invite/${team.invite_code}`
     : null;
+  const publicPageUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/public/teams/${team?.id ?? ""}`
+      : "";
 
   const teamInitial = team?.name?.charAt(0) || "T";
 
@@ -438,6 +482,99 @@ export default function SettingsPage() {
                       : "リンクを再生成"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 公開ページ設定 */}
+        {canManage && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">公開ページ設定</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* 公開ページ有効/無効 */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-900">公開ページ</p>
+                  <p className="text-xs text-gray-500">チームの試合結果を外部公開します</p>
+                </div>
+                <button
+                  onClick={handleTogglePublicPage}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                    publicSettings.public_page_enabled ? "bg-green-500" : "bg-gray-300"
+                  }`}
+                  aria-pressed={publicSettings.public_page_enabled}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      publicSettings.public_page_enabled ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {publicSettings.public_page_enabled && (
+                <>
+                  {/* 公開URL */}
+                  <div>
+                    <p className="mb-1 text-xs font-medium text-gray-700">公開URL</p>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700 border border-gray-200 break-all">
+                        {publicPageUrl}
+                      </code>
+                      <button
+                        onClick={() => navigator.clipboard.writeText(publicPageUrl)}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border border-gray-200 text-xs text-gray-600 hover:bg-gray-50"
+                      >
+                        コピー
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 選手名表示 */}
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">選手名を表示</p>
+                      <p className="text-xs text-gray-500">公開ページに選手名を表示します</p>
+                    </div>
+                    <button
+                      onClick={() => handleToggleSetting("show_player_names")}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        publicSettings.show_player_names ? "bg-green-500" : "bg-gray-300"
+                      }`}
+                      aria-pressed={publicSettings.show_player_names}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          publicSettings.show_player_names ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* 個人成績表示 */}
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">個人成績を表示</p>
+                      <p className="text-xs text-gray-500">打率・防御率などの個人成績を公開します</p>
+                    </div>
+                    <button
+                      onClick={() => handleToggleSetting("show_player_stats")}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        publicSettings.show_player_stats ? "bg-green-500" : "bg-gray-300"
+                      }`}
+                      aria-pressed={publicSettings.show_player_stats}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          publicSettings.show_player_stats ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         )}
