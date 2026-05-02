@@ -1,25 +1,28 @@
 ---
-name: 実装状況スナップショット（2026-05-02 更新）
-description: 2026-05-02時点での機能実装状況の概要。F-NOTIF-001〜003, F-SHOP-004/005 実装後の最新状態
+name: 実装状況スナップショット（2026-05-02 最終更新）
+description: 2026-05-02時点での機能実装状況の概要。F-ALB-001〜003 有効化・強化、F-INTER-001〜005 ナビゲーション整備後の最終状態
 type: project
 ---
 
-## 2026-05-02時点の実装状況（F-NOTIF-001〜003, F-SHOP-004/005 実装後）
+## 2026-05-02時点の実装状況（F-ALB-001〜003 有効化・F-INTER ナビ整備後）
 
-**全体進捗: 45/56機能が実装済（80%）**
+**全体進捗: 45/56機能が実装済（80%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
 ※ F-AUTH-001b・001c を含む56機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
+※ 仕様書ベースの機能IDは54個（F-AUTH-001/001b/001c + 残り51）。F-SHOP-006 除く53機能が実装対象
 
-### 今回完了した機能
-- F-SCR-002: 🔧部分実装 → ✅実装済（Google Gemini API gemini-2.5-flash によるAI解析フル実装）
-- F-NOTIF-001: ❌未実装 → ✅実装済（LINEグループ通知連携。投稿・イベント・請求・表彰・ショップピン留め時に自動通知）
-- F-NOTIF-003: ❌未実装 → ✅実装済（アプリ内通知。未読バッジ・一覧・既読管理）
-- F-SHOP-004: ❌未実装 → ✅実装済（ダッシュボードにピン留め商品セクション表示・最新3件）
-- F-SHOP-005: ❌未実装 → ✅実装済（is_team_supply カラム・チーム備品トグルUI・バッジ表示）
+### 今回の強化内容（ステータス変更なし、品質補強）
+- F-ALB-001: EXIF メタデータ自動除去（Canvas 再描画方式）追加、ObjectURL cleanup 実装
+- F-ALB-002: `ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化、ARIA 属性完備
+- F-ALB-003: `canDeleteAnyPhoto()` フック経由に写真削除権限を統一
+- F-INTER-003/004/005: メニュー画面・サイドバーへのナビゲーション追加（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用）
+- usePermission.ts: `INTER_TEAM_PERMISSION_GROUPS`・`MANAGEMENT_TIER_GROUPS` 定数エクスポート（DRY化）
 
-### セキュリティ修正（今回）
-- 通知APIに認証チェック追加（JWT検証 + team membership確認）
-- shop_products UPDATE RLSポリシーに WITH CHECK 追加（`20260502000004_fix_shop_products_update_policy.sql`）
-- canPinProduct 権限グループを `["director", "coach"]` に修正（RLS整合）
+### 前回完了した機能（参考）
+- F-SCR-002: ✅実装済（Google Gemini API gemini-2.5-flash によるAI解析）
+- F-NOTIF-001: ✅実装済（LINEグループ通知連携）
+- F-NOTIF-003: ✅実装済（アプリ内通知）
+- F-SHOP-004: ✅実装済（ダッシュボードにピン留め商品セクション）
+- F-SHOP-005: ✅実装済（is_team_supply カラム・チーム備品トグル・バッジ）
 
 ### 未実装機能（❌）
 - F-SHOP-006: 将来的なEC機能への拡張準備（仕様書でもスコープ外明記）
@@ -36,6 +39,10 @@ type: project
 - F-INTER-004: 練習試合確定後の両チームカレンダー自動登録なし
 - F-NOTIF-002: 個別通知 `target_user_ids` は実装済。ユーザーごとのON/OFF設定は未実装
 
-**Why:** F-NOTIF-001〜003, F-SHOP-004/005 実装完了後の最新スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。
+### 追加された ADR
+- ADR-0009: 権限定数の集約パターン（usePermission.ts エクスポート方式）
+- ADR-0010: アルバムフィーチャーフラグ廃止による正式有効化
+
+**Why:** F-ALB-001〜003 有効化・強化と F-INTER-001〜005 ナビ整備後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE 後の最終状態。
 
 **How to apply:** 新機能を実装するたびにFEATURE_MAPPINGを更新し、このスナップショットも合わせて更新する。
