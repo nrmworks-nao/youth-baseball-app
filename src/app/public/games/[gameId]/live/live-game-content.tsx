@@ -1,0 +1,318 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Card, CardContent } from "@/components/ui/card";
+
+// ============================================================
+// 型定義
+// ============================================================
+
+interface PlayerRow {
+  id: string;
+  name: string;
+  number: number;
+}
+
+interface PlayRow {
+  id?: string;
+  inning: number;
+  inning_half: string;
+  play_number: number;
+  batter_id: string;
+  play_result: string;
+  rbis: number;
+  runners_before: {
+    first: string | null;
+    second: string | null;
+    third: string | null;
+  };
+}
+
+interface LineupRow {
+  player_id: string;
+  batting_order: number | null;
+  players: PlayerRow | null;
+}
+
+interface PublicGameData {
+  game: {
+    id: string;
+    opponent_name: string;
+    game_date: string;
+    score_team: number | null;
+    score_opponent: number | null;
+    status: string | null;
+    inning_scores: Array<{
+      inning: number;
+      score_team: number;
+      score_opponent: number;
+    }> | null;
+    total_innings: number | null;
+    is_home: boolean | null;
+    team_id: string;
+  };
+  team: {
+    id: string;
+    name: string;
+    region: string | null;
+    logo_url: string | null;
+  } | null;
+  lineups: LineupRow[];
+  plays: PlayRow[];
+}
+
+// ============================================================
+// ヘルパー
+// ============================================================
+
+const INNING_HALF_LABEL: Record<string, string> = { top: "表", bottom: "裏" };
+
+const PLAY_RESULT_LABELS: Record<string, string> = {
+  single: "安打",
+  double: "二塁打",
+  triple: "三塁打",
+  homerun: "本塁打",
+  groundout: "ゴロアウト",
+  flyout: "フライアウト",
+  lineout: "ライナーアウト",
+  popout: "ポップアウト",
+  strikeout_swinging: "空振り三振",
+  strikeout_looking: "見逃し三振",
+  walk: "四球",
+  intentional_walk: "敬遠",
+  hit_by_pitch: "死球",
+  sacrifice_bunt: "犠打",
+  sacrifice_fly: "犠飛",
+  fielders_choice: "野選",
+  error: "エラー",
+  double_play: "併殺打",
+  dropped_third: "振り逃げ",
+  stolen_base: "盗塁",
+  caught_stealing: "盗塁死",
+};
+
+function getCurrentInningLabel(
+  inningScores: PublicGameData["game"]["inning_scores"],
+  game: PublicGameData["game"]
+): string {
+  if (!inningScores || inningScores.length === 0) return "";
+  const lastInning = inningScores[inningScores.length - 1];
+  return `${lastInning.inning}回`;
+}
+
+function getCurrentBatter(
+  plays: PlayRow[],
+  lineups: LineupRow[]
+): string {
+  if (plays.length === 0) return "---";
+  const lastPlay = plays[plays.length - 1];
+  const lineup = lineups.find((l) => l.player_id === lastPlay.batter_id);
+  const playerName = lineup?.players?.name ?? "不明";
+  const playerNumber = lineup?.players?.number;
+  return playerNumber !== undefined ? `#${playerNumber} ${playerName}` : playerName;
+}
+
+function getRunnerDesc(runners: PlayRow["runners_before"]): string {
+  const parts: string[] = [];
+  if (runners.first) parts.push("1塁");
+  if (runners.second) parts.push("2塁");
+  if (runners.third) parts.push("3塁");
+  if (parts.length === 0) return "走者なし";
+  return parts.join("・") + " (走者あり)";
+}
+
+// ============================================================
+// コンポーネント
+// ============================================================
+
+interface LiveGameContentProps {
+  gameId: string;
+}
+
+export default function LiveGameContent({ gameId }: LiveGameContentProps) {
+  const router = useRouter();
+  const [data, setData] = useState<PublicGameData | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const fetchData = async () => {
+    try {
+      const res = await fetch(`/api/public/games/${gameId}`, { cache: "no-store" });
+      if (!res.ok) {
+        setFetchError("試合データが見つかりません");
+        return;
+      }
+      const json = (await res.json()) as PublicGameData;
+      setData(json);
+      setLastUpdated(new Date());
+
+      // 試合終了なら結果ページへ遷移
+      if (json.game.status === "completed") {
+        router.push(`/public/games/${gameId}`);
+      }
+    } catch {
+      setFetchError("データの取得に失敗しました");
+    }
+  };
+
+  useEffect(() => {
+    void fetchData();
+    const interval = setInterval(() => void fetchData(), 30000);
+    return () => clearInterval(interval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameId]);
+
+  if (fetchError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <p className="text-sm text-gray-500">{fetchError}</p>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <p className="text-sm text-gray-500">読み込み中...</p>
+      </div>
+    );
+  }
+
+  const { game, team, lineups, plays } = data;
+  const inningScores = game.inning_scores ?? [];
+  const recentPlays = plays.slice(-5).reverse();
+  const currentBatter = getCurrentBatter(plays, lineups);
+  const lastPlay = plays[plays.length - 1];
+  const runnerDesc = lastPlay ? getRunnerDesc(lastPlay.runners_before) : "---";
+  const currentInningLabel = getCurrentInningLabel(inningScores, game);
+  const teamName = team?.name ?? "自チーム";
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* ヘッダー */}
+      <div className="bg-green-700 px-4 py-4 text-white">
+        <div className="mx-auto max-w-md">
+          <p className="text-xs opacity-80">試合速報</p>
+          <h1 className="mt-0.5 text-base font-bold">
+            {teamName} vs {game.opponent_name}
+          </h1>
+          <div className="mt-2 flex items-center gap-3">
+            <span className="rounded-full bg-green-600 px-2 py-0.5 text-xs font-medium">
+              {currentInningLabel}
+            </span>
+            <span className="text-2xl font-bold">
+              {game.score_team ?? 0} - {game.score_opponent ?? 0}
+            </span>
+            <span className="text-xs opacity-80">試合中</span>
+          </div>
+          {lastUpdated && (
+            <p className="mt-1 text-[10px] opacity-60">
+              更新: {lastUpdated.toLocaleTimeString("ja-JP")} / 30秒ごとに自動更新
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4 p-4">
+        {/* イニングスコアボード */}
+        {inningScores.length > 0 && (
+          <Card>
+            <CardContent className="px-2 py-3">
+              <div className="overflow-x-auto">
+                <table className="w-full text-center text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200">
+                      <th className="px-2 py-1 text-left text-gray-500"></th>
+                      {inningScores.map((s) => (
+                        <th key={s.inning} className="min-w-[22px] px-1 py-1 text-gray-500">
+                          {s.inning}
+                        </th>
+                      ))}
+                      <th className="px-1 py-1 font-bold text-gray-700">計</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b border-gray-100">
+                      <td className="px-2 py-1 text-left font-medium text-gray-700">自</td>
+                      {inningScores.map((s) => (
+                        <td key={s.inning} className="px-1 py-1">
+                          {s.score_team}
+                        </td>
+                      ))}
+                      <td className="px-1 py-1 font-bold">
+                        {game.score_team ?? inningScores.reduce((sum, s) => sum + s.score_team, 0)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-2 py-1 text-left font-medium text-gray-700">相</td>
+                      {inningScores.map((s) => (
+                        <td key={s.inning} className="px-1 py-1">
+                          {s.score_opponent}
+                        </td>
+                      ))}
+                      <td className="px-1 py-1 font-bold">
+                        {game.score_opponent ?? inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 現在の状況 */}
+        <Card>
+          <CardContent className="p-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">現在の打者</span>
+                <span className="font-medium text-gray-900">{currentBatter}</span>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">走者</span>
+                <span className="text-gray-700">{runnerDesc}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 直近のプレー */}
+        {recentPlays.length > 0 && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="mb-2 text-xs font-medium text-gray-500">直近のプレー</p>
+              <div className="space-y-1.5">
+                {recentPlays.map((play, idx) => {
+                  const lineup = lineups.find((l) => l.player_id === play.batter_id);
+                  const name = lineup?.players?.name ?? "不明";
+                  const resultLabel = PLAY_RESULT_LABELS[play.play_result] ?? play.play_result;
+                  const halfLabel = INNING_HALF_LABEL[play.inning_half] ?? play.inning_half;
+
+                  return (
+                    <div key={play.id ?? idx} className="flex items-start gap-2 text-xs">
+                      <span className="min-w-[44px] text-gray-400">
+                        {play.inning}回{halfLabel}
+                      </span>
+                      <span className="text-gray-700">
+                        {name} → {resultLabel}
+                        {play.rbis > 0 && (
+                          <span className="ml-1 text-green-600">({play.rbis}点)</span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <p className="text-center text-[10px] text-gray-400">
+          このページは試合終了後に自動で結果ページへ移動します
+        </p>
+      </div>
+    </div>
+  );
+}
