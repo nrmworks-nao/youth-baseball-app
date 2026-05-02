@@ -155,6 +155,8 @@ export default function SettingsPage() {
       await updateRequireApproval(team.id, newVal);
     } catch {
       setRequireApproval(!newVal);
+      setSaveMessage("保存に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
     }
   };
 
@@ -203,7 +205,8 @@ export default function SettingsPage() {
         invite_expires_at: null,
       });
     } catch {
-      // エラー処理
+      setSaveMessage("招待コードの生成に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
     }
     setIsGenerating(false);
   };
@@ -275,6 +278,17 @@ export default function SettingsPage() {
       </div>
 
       <div className="space-y-4 p-3 sm:p-4 max-w-2xl w-full mx-auto">
+        {/* 保存メッセージ（成功・失敗を問わずトップに表示） */}
+        {saveMessage && (
+          <p
+            className={`text-center text-sm ${
+              saveMessage.includes("失敗") ? "text-red-600" : "text-green-600"
+            }`}
+          >
+            {saveMessage}
+          </p>
+        )}
+
         {/* バナー画像 */}
         <Card className="overflow-hidden">
           <div className="relative h-[120px]">
@@ -382,11 +396,6 @@ export default function SettingsPage() {
                 >
                   {isSaving ? "保存中..." : "保存"}
                 </Button>
-              )}
-              {saveMessage && (
-                <p className="text-center text-sm text-green-600">
-                  {saveMessage}
-                </p>
               )}
             </div>
           </CardContent>
