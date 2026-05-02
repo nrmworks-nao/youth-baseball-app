@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-05-02
+> 最終更新: 2026-05-02（F-SCR-004/005 スコアブック入力・試合共有）
 
 ---
 
@@ -40,6 +40,8 @@ youth-baseball-app/
 │   │   │   ├── calendar/        # カレンダー・出欠管理
 │   │   │   ├── posts/           # 連絡掲示板
 │   │   │   ├── games/           # 試合記録・スコアブック
+│   │   │   │   ├── [gameId]/live/       # ライブスコアブック入力（F-SCR-004）
+│   │   │   │   └── [gameId]/scoresheet/ # スコアシート表示（F-SCR-004）
 │   │   │   ├── players/         # 選手成績・成長記録
 │   │   │   ├── ranking/         # ランキング
 │   │   │   ├── kids/            # キッズ機能
@@ -49,14 +51,21 @@ youth-baseball-app/
 │   │   │   ├── shop/            # ショップ
 │   │   │   ├── admin/shop/      # 商品管理（サイト管理者専用）
 │   │   │   ├── members/         # メンバー一覧
-│   │   │   ├── settings/        # チーム設定
+│   │   │   ├── settings/        # チーム設定（公開ページ設定含む）
 │   │   │   ├── mypage/          # マイページ
 │   │   │   ├── notifications/   # 通知一覧
 │   │   │   └── menu/            # メニュー
+│   │   ├── public/              # 認証不要の公開ページ（F-SCR-005）
+│   │   │   ├── games/[gameId]/live/  # 試合速報（30秒ポーリング・OGP対応）
+│   │   │   ├── games/[gameId]/      # 試合結果公開（LINE共有・OGP対応）
+│   │   │   └── teams/[teamId]/      # チーム公開ページ（戦績・試合一覧）
 │   │   ├── api/                 # API Routes
 │   │   │   ├── auth/            # 認証 (line, email)
 │   │   │   ├── cron/            # CRONジョブ (monthly-review)
 │   │   │   ├── notifications/   # LINE通知送信
+│   │   │   ├── public/          # 認証不要公開API（F-SCR-005）
+│   │   │   │   ├── games/[gameId]/  # 公開試合データ（anon key + is_public=true）
+│   │   │   │   └── teams/[teamId]/  # 公開チームデータ
 │   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
 │   │   │   ├── teams/           # チーム操作 (create, join, leave, players)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
@@ -97,6 +106,9 @@ youth-baseball-app/
 │   │   ├── gemini/              # Gemini API クライアント・プロンプト
 │   │   │   ├── client.ts        # REST APIクライアント（callGemini・fetchImageAsBase64）
 │   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
+│   │   ├── scorebook/           # スコアブックゲームエンジン（F-SCR-004）
+│   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数）
+│   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
 │   │   ├── utils/               # 汎用ユーティリティ
@@ -203,6 +215,40 @@ Vercel Cron → POST /api/cron/monthly-review
   ← クライアント: 結果プレビュー表示 → 手動修正 → 確定で player_game_stats に保存
 ```
 
+#### リアルタイムスコアブック入力（F-SCR-004）
+
+```
+クライアント（director/coach のみ、/games/[gameId]/live）
+  → src/lib/scorebook/game-engine.ts（純粋関数・React非依存）
+    → createInitialState / recordPitch / recordAtBatResult / recordStolenBase
+    → recordSubstitution / advanceInning / undoLastPlay / rebuildStateFromPlays
+  → src/lib/supabase/queries/scorebook-live.ts
+    → savePlayByPlay: game_play_by_play テーブルへプレー記録
+    → saveSubstitution: game_substitutions テーブルへ交代記録
+    → updateGameStatus: games テーブルの status 更新
+  ← 中断・再開時: rebuildStateFromPlays でDB上のプレーバイプレーから状態を復元
+  → 試合終了時: finalizeGameStats → player_game_stats テーブルへ成績保存
+```
+
+#### 試合速報・結果共有（F-SCR-005）
+
+```
+外部ユーザー（認証不要）
+  → /public/games/[gameId]/live（試合速報ページ・Server Component + OGP）
+    → live-game-content.tsx（Client、30秒ポーリング）
+    → GET /api/public/games/[gameId]
+      → Supabase anon key（RLSポリシーで is_public=true かつ status チェック）
+    → イニングスコア・リアルタイム更新表示
+  → /public/games/[gameId]（試合結果公開ページ・OGP・LINE共有）
+  → /public/teams/[teamId]（チーム公開ページ・戦績・試合一覧）
+    → GET /api/public/teams/[teamId]
+      → teams.public_page_enabled = true かつ show_player_names/show_player_stats 設定を参照
+
+チームメンバー（認証済み）
+  → /games/[gameId] の「共有」ボタン
+  → is_public = true に設定 → 公開URL（/public/games/[gameId]）をコピー or LINE共有
+```
+
 #### LINE通知・アプリ内通知（F-NOTIF-001〜003）
 
 ```
@@ -234,7 +280,7 @@ LINE Webhook（Botグループ参加時）
 | テーブル名 | 概要 | マイグレーションフェーズ |
 |-----------|------|----------------------|
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
-| `teams` | チーム情報 | Phase 1 |
+| `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats カラム追加） | Phase 1 |
 | `team_members` | チームメンバー（permission_group + is_admin） | Phase 1 |
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
@@ -244,9 +290,11 @@ LINE Webhook（Botグループ参加時）
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録 | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token カラム追加） | Phase 3 |
 | `game_lineups` | 試合スタメン・打順 | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
+| `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等） | Phase 3 追加 |
+| `game_substitutions` | 選手交代記録 | Phase 3 追加 |
 | `player_game_stats` | 選手の試合成績 | Phase 3 |
 | `player_measurements` | 身体測定記録 | Phase 3 |
 | `player_fitness_records` | 体力測定記録 | Phase 3 |
@@ -317,6 +365,8 @@ LINE Webhook（Botグループ参加時）
 | `20260502000001_fix_scorebooks_storage_policy.sql` | scorebooks Storageポリシーをdirectorとcoachに限定・team_id_from_path検証追加 |
 | `20260502000003_shop_team_supply.sql` | `shop_products` テーブルに `is_team_supply` カラム追加（チーム備品フラグ） |
 | `20260502000004_fix_shop_products_update_policy.sql` | `shop_products` UPDATE RLSポリシーに `WITH CHECK` 追加 |
+| `20260502000005_scorebook_live_tables.sql` | `game_play_by_play` / `game_substitutions` テーブル追加。`games` テーブルに status/total_innings/is_home/is_public/share_token カラム追加。`teams` テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加。RLS設定済み |
+| `20260502000006_fix_public_rls_status_check.sql` | 公開RLS子テーブルに `status` 制限追加（公開条件の厳格化） |
 
 ---
 
@@ -388,5 +438,7 @@ LINE Webhook（Botグループ参加時）
 |---------|------|------|
 | `(auth)` | `/login`, `/register`, `/onboarding`, `/invite/[code]` | 認証前ページ。ミドルウェアで未認証ユーザーをここにリダイレクト |
 | `(main)` | `/home`, `/calendar`, `/posts`, ... | 認証後ページ。未認証時は `/login` にリダイレクト |
+| なし（`public`） | `/public/games/*`, `/public/teams/*` | 認証不要の公開ページ（F-SCR-005）。`middleware.ts` の `PUBLIC_PATHS` に `/public/` を追加して認証除外 |
 | なし | `/` | ルート（認証状態に応じてリダイレクト） |
 | `api` | `/api/*` | API Routes（サーバーサイド処理） |
+| `api/public` | `/api/public/*` | 認証不要の公開API（F-SCR-005）。anon key + RLSポリシーで `is_public=true` のデータのみ返却 |

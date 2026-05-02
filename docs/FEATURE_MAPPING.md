@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-02（F-ALB-001〜003 有効化・強化、F-INTER-001〜005 ナビゲーション整備）
+> 最終更新: 2026-05-02（F-SCR-004 リアルタイムスコアブック入力、F-SCR-005 試合速報・結果共有 実装完了）
 > 仕様書バージョン: v3.0
 
 ---
@@ -23,7 +23,7 @@
 | 認証・チーム管理 | 7 | 2 | 0 | 0 | 9 | 78% |
 | カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
-| スコアブック | 3 | 0 | 0 | 0 | 3 | 100% |
+| スコアブック | 5 | 0 | 0 | 0 | 5 | 100% |
 | 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
 | ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
 | キッズ機能 | 7 | 2 | 0 | 0 | 9 | 78% |
@@ -32,7 +32,7 @@
 | チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
 | 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
 | ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
-| **合計** | **45** | **10** | **0** | **1** | **56** | **80%** |
+| **合計** | **47** | **10** | **0** | **1** | **58** | **81%** |
 
 ---
 
@@ -76,6 +76,8 @@
 | F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用 |
 | F-SCR-002 | スコアブックAI解析 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/app/api/scorebook/analyze/route.ts`、`src/lib/gemini/client.ts`、`src/lib/gemini/scorebook-prompt.ts`、`src/lib/utils/player-matching.ts`、`src/types/scorebook-analysis.ts` | Google Gemini API（gemini-2.5-flash、REST直接呼び出し）によるAI解析。解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー実装。選手名自動マッチング（完全一致→姓一致→部分一致）・打席集計対応。SSRF対策（ホスト名+バケット名+teamId検証）・レート制限（10回/時間）・director/coach限定権限 |
 | F-SCR-003 | 試合結果登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/edit/page.tsx`、`src/app/(main)/games/create/page.tsx`、`src/app/(main)/games/[gameId]/page.tsx`、`src/hooks/useLineupEditor.ts`、`src/lib/constants/baseball.ts` | スタメン（守備位置セレクト・選手重複防止・守備位置重複警告）・控え選手の追加/削除・打順管理・イニングスコア入力（スコアボード風UI）対応。試合保存時にラインナップ一括登録（deleteGameLineups→upsertGameLineup）。試合新規作成時のスタメン登録対応。試合詳細画面のスタメン・控え表示改善 |
+| F-SCR-004 | リアルタイムスコアブック入力 | ✅ 実装済 | `src/app/(main)/games/[gameId]/live/page.tsx`、`src/app/(main)/games/[gameId]/scoresheet/page.tsx`、`src/lib/scorebook/game-engine.ts`、`src/lib/scorebook/stats-calculator.ts`、`src/lib/supabase/queries/scorebook-live.ts`、`src/types/scorebook.ts`、`supabase/migrations/20260502000005_scorebook_live_tables.sql`、`supabase/migrations/20260502000006_fix_public_rls_status_check.sql` | 投球カウント（B/S/F）・打席結果（安打/アウト/四死球/その他）・走者進塁モーダル・守備経過入力モーダル・盗塁・選手交代・Undo対応。ゲームエンジン（React非依存の純粋関数）で状態管理。試合中断・再開対応（プレーバイプレーDBから状態復元）。試合終了時の成績自動集計（打撃・投手・守備）。スコアシート表示画面（イニングスコア・打撃成績・投手成績・プレーバイプレー詳細）。スマホ縦画面最適化 |
+| F-SCR-005 | 試合速報・結果共有 | ✅ 実装済 | `src/app/public/games/[gameId]/live/page.tsx`、`src/app/public/games/[gameId]/live/live-game-content.tsx`、`src/app/public/games/[gameId]/page.tsx`、`src/app/public/games/[gameId]/share-buttons.tsx`、`src/app/public/teams/[teamId]/page.tsx`、`src/app/api/public/games/[gameId]/route.ts`、`src/app/api/public/teams/[teamId]/route.ts` | 試合速報ページ（/public/games/[gameId]/live）— 30秒自動更新・OGP対応。試合結果公開ページ（/public/games/[gameId]）— LINE共有・OGP対応。チーム公開ページ（/public/teams/[teamId]）— 戦績・試合一覧。show_player_names 設定による選手名表示/非表示制御。公開API（anon key + is_public=true）による認証不要アクセス。teams テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加 |
 
 ### 3.5 選手成績・成長記録
 

@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-05-02（F-SCR-004/005 スコアブック入力・試合共有）
+
+### Added
+- **F-SCR-004 リアルタイムスコアブック入力**
+  - 投球カウント（B/S/F）記録、打席結果ボタン（安打/アウト/四死球/その他）
+  - 走者進塁確認モーダル・守備経過入力モーダル
+  - 盗塁・選手交代・Undo（取消）対応
+  - ゲームエンジン（`src/lib/scorebook/game-engine.ts`）: React非依存の純粋関数で状態管理（テスト容易性・保守性重視）
+  - 統計計算（`src/lib/scorebook/stats-calculator.ts`）: 打撃・投手・守備成績の集計
+  - 試合中断・再開対応（`game_play_by_play` テーブルからプレーバイプレーを再生して状態を復元）
+  - 試合終了時の成績自動集計（`player_game_stats` テーブルへ保存）
+  - スコアシート表示画面（イニングスコア・打撃成績・投手成績・プレーバイプレー詳細）
+  - ライブ入力画面のスマホ縦画面最適化
+- **F-SCR-005 試合速報・結果共有**
+  - 試合速報ページ（`/public/games/[gameId]/live`）— 30秒ポーリング自動更新・OGP対応
+  - 試合結果公開ページ（`/public/games/[gameId]`）— LINE共有・OGP対応
+  - チーム公開ページ（`/public/teams/[teamId]`）— 試合一覧・チーム戦績
+  - `show_player_names` 設定による選手名の表示/非表示制御（個人情報保護）
+  - チーム設定から公開ページ設定（有効/無効・選手名・成績表示）を管理
+  - `src/app/public/` ディレクトリ追加（認証不要の公開ページ。middleware の `PUBLIC_PATHS` に `/public/` を追加）
+  - 公開API `src/app/api/public/` 追加（anon key + `is_public=true` による認証不要アクセス制御）
+
+### Infrastructure
+- `game_play_by_play` / `game_substitutions` テーブル追加（RLS設定済み）（`20260502000005_scorebook_live_tables.sql`）
+- `games` テーブルに `status` / `total_innings` / `is_home` / `is_public` / `share_token` カラム追加
+- `teams` テーブルに `public_page_enabled` / `show_player_names` / `show_player_stats` カラム追加
+- 公開RLS子テーブルに `status` 制限追加（`20260502000006_fix_public_rls_status_check.sql`）
+- 試合新規作成画面に先攻/後攻・`total_innings` フィールド追加
+
+---
+
 ## [Unreleased]
 
 ### Added

@@ -1,17 +1,32 @@
 ---
 name: 実装状況スナップショット（2026-05-02 最終更新）
-description: 2026-05-02時点での機能実装状況の概要。全体レビュー品質改善（ESLint59件解消・エラーメッセージ漏洩修正・Image変換）後の最終状態
+description: 2026-05-02時点での機能実装状況の概要。F-SCR-004/005 スコアブック入力・試合共有実装完了後の最終状態
 type: project
 ---
 
-## 2026-05-02時点の実装状況（全体レビュー品質改善後）
+## 2026-05-02時点の実装状況（F-SCR-004/005 実装後）
 
-**全体進捗: 45/56機能が実装済（80%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
-※ F-AUTH-001b・001c を含む56機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
-※ 仕様書ベースの機能IDは54個（F-AUTH-001/001b/001c + 残り51）。F-SHOP-006 除く53機能が実装対象
+**全体進捗: 47/58機能が実装済（81%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
+※ F-AUTH-001b・001c を含む58機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
+※ 仕様書ベースの機能IDは56個（F-AUTH-001/001b/001c + 残り53）。F-SHOP-006 除く55機能が実装対象
 
-### 最新の変更内容（機能実装ステータス変更なし）
-今回は全体レビュー後の品質改善のみ。機能IDの実装状況変更なし。
+### 最新の変更内容（F-SCR-004/005 スコアブック入力・試合共有）
+- F-SCR-004: リアルタイムスコアブック入力 ✅実装済
+  - ライブ入力画面（/games/[gameId]/live）・スコアシート表示（/games/[gameId]/scoresheet）
+  - ゲームエンジン（純粋関数）・統計計算・プレーバイプレーDB保存・中断再開対応
+  - game_play_by_play / game_substitutions テーブル追加
+  - ADR-0012: ゲームエンジンを React 非依存の純粋関数として実装
+- F-SCR-005: 試合速報・結果共有 ✅実装済
+  - 公開ページ（/public/games/[gameId]/live, /public/games/[gameId], /public/teams/[teamId]）
+  - 公開API（/api/public/games/[gameId], /api/public/teams/[teamId]）
+  - 30秒ポーリング・OGP・LINE共有・show_player_names制御
+  - ADR-0013: 試合速報ページのポーリング採用（将来 Supabase Realtime 移行前提）
+- middleware.ts に /public/ を PUBLIC_PATHS として追加
+
+### 前回の変更内容（通知ページセキュリティ修正）
+- notifications/page.tsx: isSafeLink() 検証関数を追加し、通知リンク href の javascript: プロトコルおよびプロトコル相対URL（//evil.com）によるオープンリダイレクト攻撃を防止
+
+### 前回の変更内容（全体レビュー品質改善）
 - 全 API Route のエラーメッセージ漏洩修正（api/users/profile・api/teams/players・api/teams/leave・api/auth/email・api/teams/create）
 - ESLint 警告 59 件を全解消（未使用 import/変数 削除・<img>→<Image>変換・exhaustive-deps・prefer-const）
 - blob URL 使用箇所に unoptimized prop 追加・サムネイル width/height 統一・記事画像 max-w-full 追加
@@ -57,7 +72,10 @@ type: project
 ### 追加された ADR
 - ADR-0009: 権限定数の集約パターン（usePermission.ts エクスポート方式）
 - ADR-0010: アルバムフィーチャーフラグ廃止による正式有効化
+- ADR-0011: dangerouslySetInnerHTML のサニタイズに DOMPurify を採用
+- ADR-0012: スコアブックゲームエンジンを React 非依存の純粋関数として実装
+- ADR-0013: 試合速報ページのデータ更新方式としてポーリング（30秒間隔）を採用
 
-**Why:** F-ALB-001〜003 有効化・強化と F-INTER-001〜005 ナビ整備後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE 後の最終状態。
+**Why:** F-SCR-004/005 スコアブック入力・試合共有実装完了後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE 後の最終状態。
 
 **How to apply:** 新機能を実装するたびにFEATURE_MAPPINGを更新し、このスナップショットも合わせて更新する。
