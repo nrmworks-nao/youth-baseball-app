@@ -17,7 +17,7 @@
 
 ## 技術スタック
 
-- **フロントエンド**: Next.js 16 (App Router) + TypeScript
+- **フロントエンド**: Next.js 15 (App Router) + TypeScript
 - **バックエンド/DB**: Supabase (PostgreSQL + Auth + Storage)
 - **UI**: shadcn/ui + Tailwind CSS 4
 - **グラフ**: Recharts
@@ -170,13 +170,14 @@ src/
 
 | グループ | 説明 |
 |---------|------|
-| `system_admin` | システム管理者 |
-| `team_admin` | チーム管理者（監督） |
-| `vice_president` | 副会長 |
-| `treasurer` | 会計 |
-| `manager` | マネージャー（コーチ） |
-| `publicity` | 広報 |
-| `parent` | 保護者 |
+| `director` | 監督（チームの指導者） |
+| `president` | 会長（チーム運営の代表者） |
+| `vice_president` | 副会長（会長の補佐） |
+| `captain` | 部長（イベント管理・連絡投稿） |
+| `coach` | コーチ（指導者） |
+| `treasurer` | 会計（会費・請求・入金の管理） |
+| `publicity` | 広報（アルバム管理・写真投稿） |
+| `parent` | 保護者（子供の情報閲覧・出欠登録） |
 
 ## ライセンス
 
