@@ -103,3 +103,34 @@ select {
     margin-right: auto;
   }
 }
+
+/* ============================================================
+   印刷スタイル（スコアシート）
+   ============================================================ */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .scoresheet-container {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .diamond-cell svg {
+    width: 45px !important;
+    height: 54px !important;
+  }
+
+  .scoresheet-grid td,
+  .scoresheet-grid th {
+    border: 1px solid #000 !important;
+  }
+
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+}
