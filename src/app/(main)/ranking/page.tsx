@@ -293,13 +293,13 @@ export default function RankingPage() {
     return filtered;
   }, [allStats, fitnessRecords, metric, period]);
 
-  const config = METRIC_CONFIG[metric];
-  const isBattingMetric = ["batting_avg", "ops"].includes(metric);
+  const config = useMemo(() => METRIC_CONFIG[metric], [metric]);
+  const isBattingMetric = useMemo(() => ["batting_avg", "ops"].includes(metric), [metric]);
 
-  const chartData = rankings.map((r) => ({
-    name: `#${r.number} ${r.name}`,
-    value: r.value,
-  }));
+  const chartData = useMemo(
+    () => rankings.map((r) => ({ name: `#${r.number} ${r.name}`, value: r.value })),
+    [rankings]
+  );
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} />;
