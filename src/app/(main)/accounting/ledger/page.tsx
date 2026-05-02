@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -225,15 +225,15 @@ export default function LedgerPage() {
         )}
 
         {/* カテゴリフィルター */}
-        <select
+        <Select
+          aria-label="カテゴリフィルター"
           value={filterCategory}
           onChange={(e) => setFilterCategory(e.target.value)}
-          className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500"
         >
           {allCategories.map((cat) => (
             <option key={cat} value={cat}>{cat}</option>
           ))}
-        </select>
+        </Select>
 
         {/* サマリー */}
         <div className="grid grid-cols-3 gap-2">

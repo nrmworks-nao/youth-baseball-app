@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils/cn";
 
 const StatsRadarChart = dynamic(
   () => import("@/components/features/charts/RadarChart").then((m) => ({ default: m.StatsRadarChart })),
-  { ssr: false, loading: () => <div className="h-[300px] animate-pulse rounded-lg bg-gray-100" /> }
+  { ssr: false, loading: () => <div className="h-[200px] animate-pulse rounded-lg bg-gray-100" /> }
 );
 import { getBadgeIcon } from "@/lib/supabase/badges";
 import type { CardRank, PlayerBadge } from "@/types";

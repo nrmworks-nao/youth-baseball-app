@@ -12,7 +12,7 @@ import dynamic from "next/dynamic";
 
 const StatsLineChart = dynamic(
   () => import("@/components/features/charts/LineChart").then((m) => ({ default: m.StatsLineChart })),
-  { ssr: false, loading: () => <div className="h-[300px] animate-pulse rounded-lg bg-gray-100" /> }
+  { ssr: false, loading: () => <div className="h-[200px] animate-pulse rounded-lg bg-gray-100" /> }
 );
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";

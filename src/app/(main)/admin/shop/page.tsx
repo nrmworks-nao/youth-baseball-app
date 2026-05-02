@@ -76,7 +76,6 @@ export default function AdminShopPage() {
   const [isTeamSupply, setIsTeamSupply] = useState(false);
   const [existingImages, setExistingImages] = useState<ShopProductImage[]>([]);
   const [newImageFiles, setNewImageFiles] = useState<File[]>([]);
-  const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   // 編集中の商品IDを追跡（非同期fetch結果が古い場合に上書きを防ぐ）

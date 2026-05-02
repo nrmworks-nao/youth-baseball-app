@@ -9,7 +9,7 @@ import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 
 const StatsBarChart = dynamic(
   () => import("@/components/features/charts/BarChart").then((m) => ({ default: m.StatsBarChart })),
-  { ssr: false, loading: () => <div className="h-[300px] animate-pulse rounded-lg bg-gray-100" /> }
+  { ssr: false, loading: () => <div className="h-[250px] animate-pulse rounded-lg bg-gray-100" /> }
 );
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import {

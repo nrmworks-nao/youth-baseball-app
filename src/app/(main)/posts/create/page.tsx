@@ -226,7 +226,7 @@ export default function CreatePostPage() {
           <div className="flex flex-wrap gap-2">
             {imageUrls.map((url, i) => (
               <div key={i} className="relative">
-                <img src={url} alt="" loading="lazy" className="h-20 w-20 rounded-lg object-cover" />
+                <img src={url} alt="" className="h-20 w-20 rounded-lg object-cover" />
                 <button
                   className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-[10px] text-white"
                   onClick={() => setImageUrls((prev) => prev.filter((_, j) => j !== i))}
