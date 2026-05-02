@@ -18,7 +18,6 @@ import {
   Settings,
   User,
   LogOut,
-  CalendarDays,
   TrendingUp,
   type LucideIcon,
 } from "lucide-react";
@@ -123,8 +122,6 @@ const SIDEBAR_ITEMS: { href: string; label: string; icon: LucideIcon; iconColor:
   { href: "/accounting", label: "会計", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/shop", label: "ショップ", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
   { href: "/teams/search", label: "チーム検索", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50" },
-  { href: "/teams/messages", label: "チーム間メッセージ", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50" },
-  { href: "/teams/matches", label: "練習試合", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50" },
   { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
   { href: "/settings", label: "設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },

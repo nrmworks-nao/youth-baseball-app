@@ -32,7 +32,7 @@ export default function AlbumDetailPage() {
   const params = useParams();
   const albumId = params.albumId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { isAdmin, canManagePhotos } = usePermission(
+  const { isAdmin, hasPermission, canManagePhotos } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
@@ -193,7 +193,7 @@ export default function AlbumDetailPage() {
       <div className="border-b border-gray-200 bg-white px-4 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Link href="/albums" className="text-gray-400">
+            <Link href="/albums" className="-ml-2 flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-gray-400">
               <svg
                 className="h-5 w-5"
                 fill="none"
@@ -220,7 +220,7 @@ export default function AlbumDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {(isAdmin() || canManagePhotos()) && (
+            {(isAdmin() || hasPermission(["director", "publicity"])) && (
               <Button
                 size="sm"
                 variant={selectMode ? "default" : "outline"}
@@ -371,9 +371,15 @@ export default function AlbumDetailPage() {
 
       {/* ライトボックス */}
       {selectedPhoto !== null && photos[selectedPhoto] && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="写真の拡大表示"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90"
+        >
           {/* 閉じるボタン */}
           <button
+            aria-label="閉じる"
             onClick={() => setSelectedPhoto(null)}
             className="absolute right-4 top-4 z-10 rounded-full bg-black/50 p-2 text-white"
           >
@@ -395,6 +401,7 @@ export default function AlbumDetailPage() {
           {/* 前へ */}
           {selectedPhoto > 0 && (
             <button
+              aria-label="前の写真"
               onClick={() => setSelectedPhoto(selectedPhoto - 1)}
               className="absolute left-2 z-10 rounded-full bg-black/50 p-2 text-white"
             >
@@ -417,6 +424,7 @@ export default function AlbumDetailPage() {
           {/* 次へ */}
           {selectedPhoto < photos.length - 1 && (
             <button
+              aria-label="次の写真"
               onClick={() => setSelectedPhoto(selectedPhoto + 1)}
               className="absolute right-2 z-10 rounded-full bg-black/50 p-2 text-white"
             >
@@ -516,8 +524,13 @@ export default function AlbumDetailPage() {
       {/* 削除確認ダイアログ */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
-          <div className="mx-4 w-full max-w-sm rounded-xl bg-white p-6">
-            <h3 className="text-base font-bold text-gray-900">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-confirm-title"
+            className="mx-4 w-full max-w-sm rounded-xl bg-white p-6"
+          >
+            <h3 id="delete-confirm-title" className="text-base font-bold text-gray-900">
               写真を削除しますか？
             </h3>
             <p className="mt-2 text-sm text-gray-500">

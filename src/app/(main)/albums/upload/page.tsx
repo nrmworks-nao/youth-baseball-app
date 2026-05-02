@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
@@ -19,6 +19,7 @@ import {
   updateAlbum,
 } from "@/lib/supabase/queries/albums";
 import { getEvents } from "@/lib/supabase/queries/events";
+import { usePermission } from "@/hooks/usePermission";
 import type { Album, Event } from "@/types";
 
 const MAX_FILES = 20;
@@ -32,7 +33,7 @@ interface FilePreview {
   errorMessage?: string;
 }
 
-/** 画像をリサイズする（長辺2048px） */
+/** 画像をリサイズする（長辺2048px）かつ EXIF 削除（Canvas 再描画で自動削除） */
 async function resizeImage(file: File): Promise<Blob> {
   // HEIC/HEIFはそのままアップロード（ブラウザ側での変換は困難）
   if (file.type === "image/heic" || file.type === "image/heif") {
@@ -41,15 +42,12 @@ async function resizeImage(file: File): Promise<Blob> {
 
   return new Promise((resolve, reject) => {
     const img = new window.Image();
+    const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
+      URL.revokeObjectURL(objectUrl); // onload 後すぐに revoke
       const { width, height } = img;
-      // リサイズ不要な場合
-      if (width <= MAX_DIMENSION && height <= MAX_DIMENSION) {
-        resolve(file);
-        return;
-      }
-
-      const scale = MAX_DIMENSION / Math.max(width, height);
+      const needsResize = width > MAX_DIMENSION || height > MAX_DIMENSION;
+      const scale = needsResize ? MAX_DIMENSION / Math.max(width, height) : 1;
       const newWidth = Math.round(width * scale);
       const newHeight = Math.round(height * scale);
 
@@ -71,21 +69,24 @@ async function resizeImage(file: File): Promise<Blob> {
         0.85
       );
     };
-    img.onerror = () => reject(new Error("Image load failed"));
-    img.src = URL.createObjectURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Image load failed"));
+    };
+    img.src = objectUrl;
   });
 }
-
-/** EXIF情報を削除（Canvas経由で再描画することで自動的に削除される） */
-// resizeImage関数内のCanvas処理でEXIFは削除される
-// TODO: HEICファイルのEXIF削除は別途対応が必要
 
 export default function AlbumUploadPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedAlbumId = searchParams.get("albumId");
 
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { canUploadPhotos } = usePermission(
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
   const [albums, setAlbums] = useState<Album[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState(
@@ -100,6 +101,16 @@ export default function AlbumUploadPage() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [createdAlbumId, setCreatedAlbumId] = useState<string | null>(null);
+
+  // アンマウント時に ObjectURL をクリーンアップ
+  const filesRef = useRef<FilePreview[]>([]);
+  useEffect(() => { filesRef.current = files; }, [files]);
+  useEffect(() => {
+    return () => {
+      filesRef.current.forEach((fp) => URL.revokeObjectURL(fp.preview));
+    };
+  }, []);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -178,6 +189,7 @@ export default function AlbumUploadPage() {
           created_by: user.id,
         });
         albumId = newAlbum.id;
+        setCreatedAlbumId(newAlbum.id);
       }
 
       if (!albumId) throw new Error("アルバムが選択されていません");
@@ -281,7 +293,7 @@ export default function AlbumUploadPage() {
 
   const allDone = files.length > 0 && files.every((f) => f.status === "done");
   const hasErrors = files.some((f) => f.status === "error");
-  const targetAlbumId = createNew ? null : selectedAlbumId;
+  const resolvedAlbumId = createdAlbumId ?? selectedAlbumId;
 
   if (teamLoading || isDataLoading) {
     return <Loading text="読み込み中..." />;
@@ -330,7 +342,7 @@ export default function AlbumUploadPage() {
             <button
               onClick={() => setCreateNew(false)}
               disabled={isUploading}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
+              className={`flex min-h-[44px] items-center rounded-full px-3 text-xs font-medium ${
                 !createNew
                   ? "bg-green-600 text-white"
                   : "bg-gray-100 text-gray-600"
@@ -341,7 +353,7 @@ export default function AlbumUploadPage() {
             <button
               onClick={() => setCreateNew(true)}
               disabled={isUploading}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
+              className={`flex min-h-[44px] items-center rounded-full px-3 text-xs font-medium ${
                 createNew
                   ? "bg-green-600 text-white"
                   : "bg-gray-100 text-gray-600"
@@ -400,48 +412,50 @@ export default function AlbumUploadPage() {
           )}
         </Card>
 
-        {/* ファイル選択 */}
-        <Card className="p-4">
-          <h3 className="text-sm font-medium text-gray-900">
-            写真を選択（最大{MAX_FILES}枚/回）
-          </h3>
-          <p className="mt-1 text-xs text-gray-500">
-            JPEG / PNG / HEIC対応 ・ 自動リサイズ（長辺2048px）・ EXIF自動削除
-          </p>
-
-          <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 p-6 transition-colors hover:border-green-400 hover:bg-green-50/30">
-            <svg
-              className="h-10 w-10 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.5}
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-1.41-8.775 5.25 5.25 0 0 1 10.233-2.33 3 3 0 0 1 3.758 3.848A3.752 3.752 0 0 1 18 19.5H6.75Z"
-              />
-            </svg>
-            <span className="mt-2 text-sm text-gray-500">
-              タップして写真を選択
-            </span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/heic,image/heif"
-              multiple
-              onChange={handleFileSelect}
-              className="hidden"
-              disabled={files.length >= MAX_FILES || isUploading}
-            />
-          </label>
-
-          {files.length > 0 && (
-            <p className="mt-2 text-xs text-gray-400">
-              {files.length}/{MAX_FILES}枚 選択済み
+        {/* ファイル選択（アップロード権限保有者のみ表示） */}
+        {canUploadPhotos() && (
+          <Card className="p-4">
+            <h3 className="text-sm font-medium text-gray-900">
+              写真を選択（最大{MAX_FILES}枚/回）
+            </h3>
+            <p className="mt-1 text-xs text-gray-500">
+              JPEG / PNG / HEIC対応 ・ 自動リサイズ（長辺2048px）・ EXIF自動削除
             </p>
-          )}
-        </Card>
+
+            <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 p-6 transition-colors hover:border-green-400 hover:bg-green-50/30">
+              <svg
+                className="h-10 w-10 text-gray-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-1.41-8.775 5.25 5.25 0 0 1 10.233-2.33 3 3 0 0 1 3.758 3.848A3.752 3.752 0 0 1 18 19.5H6.75Z"
+                />
+              </svg>
+              <span className="mt-2 text-sm text-gray-500">
+                タップして写真を選択
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/heic,image/heif"
+                multiple
+                onChange={handleFileSelect}
+                className="hidden"
+                disabled={files.length >= MAX_FILES || isUploading}
+              />
+            </label>
+
+            {files.length > 0 && (
+              <p className="mt-2 text-xs text-gray-400">
+                {files.length}/{MAX_FILES}枚 選択済み
+              </p>
+            )}
+          </Card>
+        )}
 
         {/* プレビュー */}
         {files.length > 0 && (
@@ -541,7 +555,7 @@ export default function AlbumUploadPage() {
 
         {/* アップロードボタン */}
         {allDone ? (
-          <Link href={`/albums/${targetAlbumId ?? selectedAlbumId}`}>
+          <Link href={`/albums/${resolvedAlbumId}`}>
             <Button className="w-full" size="lg">
               アルバムを見る
             </Button>
@@ -551,7 +565,7 @@ export default function AlbumUploadPage() {
             <p className="text-center text-sm text-red-600">
               一部の写真のアップロードに失敗しました
             </p>
-            <Link href={`/albums/${targetAlbumId ?? selectedAlbumId}`}>
+            <Link href={`/albums/${resolvedAlbumId}`}>
               <Button className="w-full" size="lg" variant="outline">
                 アルバムを見る（成功分のみ）
               </Button>
