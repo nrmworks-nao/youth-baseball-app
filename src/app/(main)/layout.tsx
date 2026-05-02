@@ -143,8 +143,7 @@ const SIDEBAR_ITEMS: {
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
 ];
 
-function useCurrentUserDisplay() {
-  const { currentMembership } = useCurrentTeam();
+function useCurrentUserDisplay(currentMembership: { permission_group: string; is_admin: boolean } | null | undefined) {
   const [displayName, setDisplayName] = useState<string>("");
 
   useEffect(() => {
@@ -279,13 +278,15 @@ function SidebarLogoutButton() {
 
 function TeamBrandingHeader({
   unreadNotificationCount,
+  currentMembership,
 }: {
   unreadNotificationCount: number;
+  currentMembership: { permission_group: string; is_admin: boolean } | null | undefined;
 }) {
   const { currentTeam } = useCurrentTeam();
   const teamName = currentTeam?.name || "";
   const initial = teamName.charAt(0);
-  const userLabel = useCurrentUserDisplay();
+  const userLabel = useCurrentUserDisplay(currentMembership);
 
   return (
     <header className="sticky top-0 z-30 overflow-hidden">
@@ -475,7 +476,7 @@ export default function MainLayout({
   const unreadPostCount = useUnreadPostCount();
   const unreadNotificationCount = useUnreadNotificationCount();
   const { isLoading: guardLoading, hasTeam, currentMembership } = useTeamMembershipGuard();
-  const userLabel = useCurrentUserDisplay();
+  const userLabel = useCurrentUserDisplay(currentMembership);
   const isAdminUser = currentMembership?.is_admin ?? false;
   const permissionGroup = currentMembership?.permission_group ?? null;
   const visibleSidebarItems = SIDEBAR_ITEMS.filter((item) => {
@@ -553,6 +554,7 @@ export default function MainLayout({
           {/* ヘッダー（チームブランディング対応） */}
           <TeamBrandingHeader
             unreadNotificationCount={unreadNotificationCount}
+            currentMembership={currentMembership}
           />
 
           {/* メインコンテンツ */}

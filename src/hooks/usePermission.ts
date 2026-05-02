@@ -6,6 +6,9 @@ import type { PermissionGroup } from "@/types";
 // チーム間連携管理権限のロールセット（canManageInterTeam と同期）
 export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
 
+// メンバー管理権限グループ（管理職ティア）。チーム間連携と同一グループだが意味的に別概念。
+export const MANAGEMENT_TIER_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
+
 /**
  * 権限チェック用フック
  * permission_group で役割判定、is_admin でサイト管理者判定を行う
@@ -32,7 +35,7 @@ export function usePermission(
 
   // メンバー管理権限
   const canManageMembers = useCallback((): boolean => {
-    return hasPermission(["director", "president", "vice_president"]);
+    return hasPermission(MANAGEMENT_TIER_GROUPS);
   }, [hasPermission]);
 
   // イベント作成権限
@@ -104,7 +107,7 @@ export function usePermission(
 
   // メンバーページ管理権限
   const canManageMembersPage = useCallback((): boolean => {
-    return hasPermission(["director", "president", "vice_president"]);
+    return hasPermission(MANAGEMENT_TIER_GROUPS);
   }, [hasPermission]);
 
   // 権限レベルの取得（数値が小さいほど強い権限）
