@@ -171,10 +171,21 @@ export async function POST(request: NextRequest) {
     }
 
     // notificationsテーブルにレコード作成
-    // target_user_idsが指定されている場合は各ユーザーに通知
+    // target_user_idsが指定されている場合は各ユーザーに通知（チームメンバーであることを検証）
     // 指定されていない場合はチームメンバー全員に通知
-    let resolvedUserIds: string[] = target_user_ids ?? [];
-    if (resolvedUserIds.length === 0) {
+    let resolvedUserIds: string[] = [];
+    if (target_user_ids && target_user_ids.length > 0) {
+      // 指定されたuser_idsが全てteam_idのアクティブメンバーであることを確認
+      // チーム外ユーザーIDは自動的に除外される
+      const { data: verifiedMembers } = await supabase
+        .from("team_members")
+        .select("user_id")
+        .eq("team_id", team_id)
+        .eq("is_active", true)
+        .in("user_id", target_user_ids);
+      resolvedUserIds = verifiedMembers?.map((m: { user_id: string }) => m.user_id) ?? [];
+    } else {
+      // チーム全員に通知
       const { data: members } = await supabase
         .from("team_members")
         .select("user_id")
@@ -207,7 +218,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("通知送信APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "通知送信に失敗しました" },
       { status: 500 }
     );
   }

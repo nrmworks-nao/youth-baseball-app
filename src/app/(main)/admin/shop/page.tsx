@@ -306,7 +306,7 @@ export default function AdminShopPage() {
   return (
     <div className="flex flex-col w-full max-w-full overflow-hidden">
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/shop" className="p-2 -ml-2 text-gray-400">
+        <Link href="/shop" className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2 -ml-2 text-gray-400">
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>

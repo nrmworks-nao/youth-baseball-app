@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,6 +39,24 @@ export default function ProductDetailPage() {
 
   // ライトボックス
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Escキーでライトボックスを閉じる
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxUrl(null);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxUrl]);
+
+  // ライトボックス表示時に閉じるボタンへフォーカス移動
+  useEffect(() => {
+    if (lightboxUrl && closeButtonRef.current) {
+      closeButtonRef.current.focus();
+    }
+  }, [lightboxUrl]);
 
   // おすすめコメント追加フォーム
   const [showPinForm, setShowPinForm] = useState(false);
@@ -144,6 +162,7 @@ export default function ProductDetailPage() {
           onClick={() => setLightboxUrl(null)}
         >
           <button
+            ref={closeButtonRef}
             onClick={() => setLightboxUrl(null)}
             aria-label="閉じる"
             className="absolute top-4 right-4 p-2 text-white"
@@ -161,7 +180,7 @@ export default function ProductDetailPage() {
 
       {/* ヘッダー */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/shop" className="p-2 -ml-2 text-gray-400">
+        <Link href="/shop" className="flex min-h-[44px] min-w-[44px] items-center justify-center p-2 -ml-2 text-gray-400">
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>
