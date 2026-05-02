@@ -150,6 +150,11 @@ export function usePermission(
     ]);
   }, [hasPermission]);
 
+  // 他人の写真削除権限（DB アルバム写真 DELETE RLS と整合: director/publicity/is_admin）
+  const canDeleteAnyPhoto = useCallback((): boolean => {
+    return hasPermission(["director", "publicity"]);
+  }, [hasPermission]);
+
   // ショップ管理権限（is_adminのみ）
   const canManageShop = useCallback((): boolean => {
     return isAdminFlag;
@@ -203,5 +208,6 @@ export function usePermission(
     canPinProduct,
     canSendInterTeamMessage,
     canRequestMatch,
+    canDeleteAnyPhoto,
   };
 }

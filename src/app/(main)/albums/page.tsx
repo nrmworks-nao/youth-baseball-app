@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { usePermission } from "@/hooks/usePermission";
 import { getAlbums } from "@/lib/supabase/queries/albums";
 import type { Album } from "@/types";
 
@@ -25,7 +26,11 @@ function getMonth(dateStr: string) {
 }
 
 export default function AlbumsPage() {
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { canUploadPhotos } = usePermission(
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
   const [viewMode, setViewMode] = useState<ViewMode>("event");
   const [albums, setAlbums] = useState<AlbumWithMeta[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -80,9 +85,11 @@ export default function AlbumsPage() {
       {/* ヘッダー */}
       <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
         <h2 className="text-base font-bold text-gray-900">アルバム</h2>
-        <Link href="/albums/upload">
-          <Button size="sm">+ アップロード</Button>
-        </Link>
+        {canUploadPhotos() && (
+          <Link href="/albums/upload">
+            <Button size="sm">+ アップロード</Button>
+          </Link>
+        )}
       </div>
 
       {/* 表示切替 */}

@@ -295,6 +295,11 @@ export default function AlbumUploadPage() {
   const hasErrors = files.some((f) => f.status === "error");
   const resolvedAlbumId = createdAlbumId ?? selectedAlbumId;
 
+  if (!teamLoading && !isDataLoading && !canUploadPhotos()) {
+    router.replace("/albums");
+    return null;
+  }
+
   if (teamLoading || isDataLoading) {
     return <Loading text="読み込み中..." />;
   }
@@ -303,7 +308,7 @@ export default function AlbumUploadPage() {
     <div className="flex flex-col">
       {/* ヘッダー */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/albums" className="text-gray-400">
+        <Link href="/albums" className="-ml-2 flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-gray-400">
           <svg
             className="h-5 w-5"
             fill="none"

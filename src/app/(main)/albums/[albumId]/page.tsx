@@ -32,7 +32,7 @@ export default function AlbumDetailPage() {
   const params = useParams();
   const albumId = params.albumId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { isAdmin, hasPermission, canManagePhotos } = usePermission(
+  const { isAdmin, canManagePhotos, canUploadPhotos, canDeleteAnyPhoto } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
@@ -220,7 +220,7 @@ export default function AlbumDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {(isAdmin() || hasPermission(["director", "publicity"])) && (
+            {(isAdmin() || canDeleteAnyPhoto()) && (
               <Button
                 size="sm"
                 variant={selectMode ? "default" : "outline"}
@@ -232,11 +232,13 @@ export default function AlbumDetailPage() {
                 {selectMode ? "キャンセル" : "選択"}
               </Button>
             )}
-            <Link href={`/albums/upload?albumId=${album.id}`}>
-              <Button size="sm" variant="outline">
-                + 追加
-              </Button>
-            </Link>
+            {canUploadPhotos() && (
+              <Link href={`/albums/upload?albumId=${album.id}`}>
+                <Button size="sm" variant="outline">
+                  + 追加
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
         {album.description && (
