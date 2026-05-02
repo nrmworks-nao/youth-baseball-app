@@ -169,6 +169,8 @@ export default function SettingsPage() {
         .eq("id", team.id);
     } catch {
       setPublicSettings((prev) => ({ ...prev, public_page_enabled: !newValue })); // ロールバック
+      setSaveMessage("保存に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
     }
   };
 
@@ -185,6 +187,8 @@ export default function SettingsPage() {
         .eq("id", team.id);
     } catch {
       setPublicSettings((prev) => ({ ...prev, [key]: !newValue })); // ロールバック
+      setSaveMessage("保存に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
     }
   };
 
