@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import DOMPurify from "dompurify";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -286,7 +287,7 @@ export default function ProductDetailPage() {
                 <div
                   key={link.id}
                   className="flex justify-center overflow-x-auto max-w-full [&_table]:max-w-full [&_div]:max-w-full [&_img]:max-w-full [&_img]:h-auto [&_td]:break-words"
-                  dangerouslySetInnerHTML={{ __html: link.url }}
+                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(link.url) }}
                 />
               ) : (
                 <a

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import DOMPurify from "dompurify";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -506,7 +507,7 @@ export default function AdminShopPage() {
                                   <p className="mb-1 text-xs font-medium text-gray-500">プレビュー:</p>
                                   <div
                                     className="rounded border border-gray-200 bg-white p-2"
-                                    dangerouslySetInnerHTML={{ __html: link.url }}
+                                    dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(link.url) }}
                                   />
                                 </div>
                               )}
