@@ -21,12 +21,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `usePermission.ts`: `INTER_TEAM_PERMISSION_GROUPS` 定数（`director`, `president`, `vice_president`）をエクスポート
 - `usePermission.ts`: `MANAGEMENT_TIER_GROUPS` 定数をエクスポートし重複配列リテラルを集約（DRY化）
 - `usePermission.ts`: `canDeleteAnyPhoto()` 関数を追加（写真削除権限チェックの一元管理）
-
-### Changed
-- {F-INTER-001〜005}: サイドバー・メニューのチーム間連携ナビゲーションに `INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリングを適用（`director`/`president`/`vice_president` のみ表示）
-- `useCurrentUserDisplay` を `currentMembership` 引数で受け取る形に変更し、内部の重複する `useCurrentTeam()` 呼び出しを削除（W-1 対応）
-- `useCurrentTeam` の重複クエリを解消し、`MainLayout` から `currentMembership` を一元管理する形に統一
-
 - {F-NOTIF-001}: LINEグループ通知連携（投稿・イベント・請求作成・入金確認・表彰作成時に自動通知）
 - {F-NOTIF-002}: 個別LINE通知（`target_user_ids` パラメータで特定ユーザーへの通知送信。入金確認時の対象保護者への通知対応）
 - {F-NOTIF-003}: アプリ内通知（通知一覧 `src/app/(main)/notifications/page.tsx`・未読バッジ・既読処理・全既読・遷移リンク対応）
@@ -38,12 +32,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - {F-SHOP-005}: `is_team_supply BOOLEAN NOT NULL DEFAULT false` カラムを `shop_products` テーブルに追加（`supabase/migrations/20260502000003_shop_team_supply.sql`）
 - {F-SHOP-005}: 商品管理画面にチーム備品トグルUI追加
 - {F-SHOP-005}: 商品一覧・詳細画面にチーム備品バッジ表示追加
-
-### Security
-- 通知APIに認証チェックを追加（JWT検証 + team membership確認）（`src/app/api/notifications/line/route.ts`）
-- `shop_products` UPDATE RLSポリシーに `WITH CHECK` を追加（`supabase/migrations/20260502000004_fix_shop_products_update_policy.sql`）
-- `canPinProduct` 権限グループを `["director", "coach"]` に修正（`src/hooks/usePermission.ts`）— RLSポリシーとの整合性確保
-
 - {F-SCR-002}: スコアブックAI解析機能を実装（Google Gemini API gemini-2.5-flash 使用）
 - {F-SCR-002}: スコアブック画像のAI解析UI（解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー）
 - {F-SCR-002}: `POST /api/scorebook/analyze` エンドポイント追加（director/coach限定、Bearer認証、レート制限10回/時間）
@@ -69,12 +57,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Claude Code サブエージェント開発体制（`CLAUDE.md`、`.claude/agents/` 8体、`docs/agents-guide.md`）
 - プロジェクトドキュメント初期作成（`docs/FEATURE_MAPPING.md`、`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`、`docs/CHANGELOG.md`）
 
+### Changed
+- 収支台帳カテゴリフィルタを横スクロールボタン群から `<Select>` ドロップダウンに変更（`aria-label` 付き、アクセシビリティ改善）
+- Recharts の `BarChart`・`LineChart`・`RadarChart` 使用箇所5箇所を dynamic import（`ssr: false`）に変更（初期バンドルサイズ削減）
+- `ranking` ページの config・chartData を `useMemo` でメモ化（不要な再計算を抑止）
+- 通知クエリの `select("*")` を必要カラムのみの select に変更（データ転送量削減）
+- 静的アセット（`/app-icon.png`）を `next/image` の `<Image>` コンポーネントに変換（login・register 画面）
+- Supabase Storage の動的画像に `loading="lazy"` を追加（初期読み込み高速化）
+- ESLint 設定の `core-web-vitals` を正しいパスに修正
+- `@typescript-eslint/no-explicit-any` ルールを `warn` から `error` に戻す
+- `posts.ts`・`shop.ts` の `any` 型を具体的な型（`PostRow`・`ProductRow` 等）に変更
+- `api/auth/line/route.ts`・`api/users/children/route.ts`・`api/teams/join/route.ts` の `supabaseAdmin: any` を `SupabaseClient` 型に変更
+- README の権限グループ名を v3.0 ロール名（`director`/`president`/`vice_president`/`captain`/`coach`/`treasurer`/`publicity`/`parent`）に更新
+- {F-INTER-001〜005}: サイドバー・メニューのチーム間連携ナビゲーションに `INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリングを適用（`director`/`president`/`vice_president` のみ表示）
+- `useCurrentUserDisplay` を `currentMembership` 引数で受け取る形に変更し、内部の重複する `useCurrentTeam()` 呼び出しを削除
+- `useCurrentTeam` の重複クエリを解消し、`MainLayout` から `currentMembership` を一元管理する形に統一
+
 ### Fixed
+- `api/auth/line/route.ts`: エラーメッセージ漏洩を固定文言に置換（内部情報が外部に露出しないよう改善）
+- `api/users/children/route.ts`: エラーメッセージ漏洩を固定文言に置換（2箇所）
+- `api/teams/join/route.ts`: エラーメッセージ漏洩を固定文言に置換（1箇所）
+- `onboarding`・`api/teams/create`・`useCurrentTeam`・`api/auth/line`・`lib/line/liff` の `console.log` を全削除
+- 各ファイルの未使用 import（`CardHeader`/`CardTitle`/`CardContent` 等）を削除
+- `admin/shop/page.tsx` の未使用 `useState` を削除
+- フォーム内プレビュー画像の `loading="lazy"` を削除（ファーストビューに近い位置のため不適切）
+- Recharts ローディングプレースホルダーの高さをチャート実高さに合わせて修正
+- `axios`・`follow-redirects` の脆弱性を `npm audit fix` で修正
 - {F-SCR-002}: `supabase/migrations/20260502000001_fix_scorebooks_storage_policy.sql` — scorebooks Storageポリシーを director/coach 限定に修正、team_id_from_path 検証を追加
 - `usePermission.ts`: `canCreateEvents` に `vice_president` を追加（フロントエンド権限とRLSポリシーの不一致を解消）
 - LINE Webhook 署名検証を必須化（`src/app/api/webhooks/line/route.ts`）
 - `events` テーブルの INSERT/UPDATE/DELETE RLS ポリシーを `captain` + `vice_president` に統一、UPDATE に WITH CHECK 追加（`supabase/migrations/20260501000001_fix_events_rls.sql`）
 - `event_attendances` テーブルの INSERT/UPDATE RLS ポリシーに `captain` 追加・WITH CHECK 追加・`is_active = true` 条件を統一（`supabase/migrations/20260501000002_fix_event_attendances_rls.sql`）
+
+### Security
+- `api/auth/line/route.ts`・`api/users/children/route.ts`・`api/teams/join/route.ts`: エラーメッセージの固定文言化によるサーバー内部情報の漏洩防止
+- `axios`・`follow-redirects` の既知脆弱性を修正（npm audit fix）
+- 通知APIに認証チェックを追加（JWT検証 + team membership確認）（`src/app/api/notifications/line/route.ts`）
+- `shop_products` UPDATE RLSポリシーに `WITH CHECK` を追加（`supabase/migrations/20260502000004_fix_shop_products_update_policy.sql`）
+- `canPinProduct` 権限グループを `["director", "coach"]` に修正（`src/hooks/usePermission.ts`）— RLSポリシーとの整合性確保
 
 ---
 
