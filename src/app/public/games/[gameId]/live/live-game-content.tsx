@@ -93,8 +93,7 @@ const PLAY_RESULT_LABELS: Record<string, string> = {
 };
 
 function getCurrentInningLabel(
-  inningScores: PublicGameData["game"]["inning_scores"],
-  game: PublicGameData["game"]
+  inningScores: PublicGameData["game"]["inning_scores"]
 ): string {
   if (!inningScores || inningScores.length === 0) return "";
   const lastInning = inningScores[inningScores.length - 1];
@@ -185,7 +184,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   const currentBatter = getCurrentBatter(plays, lineups);
   const lastPlay = plays[plays.length - 1];
   const runnerDesc = lastPlay ? getRunnerDesc(lastPlay.runners_before) : "---";
-  const currentInningLabel = getCurrentInningLabel(inningScores, game);
+  const currentInningLabel = getCurrentInningLabel(inningScores);
   const teamName = team?.name ?? "自チーム";
 
   return (
