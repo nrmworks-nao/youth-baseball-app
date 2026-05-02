@@ -13,3 +13,12 @@
 - [pin_product_permission_mismatch.md](pin_product_permission_mismatch.md) — canPinProduct=director/coach に修正済み（3482d5c）。RLS team_pinned_products_insert=director/coach と整合
 - [line_auth_error_leakage.md](line_auth_error_leakage.md) — 全API Routeの err.message 漏洩が cafbf16 で解消済み。再発時は catch ブロックを確認
 - [postcss_build_vuln_residual.md](postcss_build_vuln_residual.md) — next/node_modules/postcss@8.4.31 の XSS 脆弱性が残存（ビルド時のみ影響・低リスク）。next アップグレード時に再確認
+- [dompurify_xss_sanitize_pattern.md](dompurify_xss_sanitize_pattern.md) — URLモード href={link.url} に javascript: プロトコルインジェクション可能（Warning）。https?:// チェックを必ず実装
+- [public_api_rls_no_anon_policy.md](public_api_rls_no_anon_policy.md) — 公開APIがanon keyを使うとき、games/game_lineups/player_game_stats のRLS SELECTポリシーがanon未対応（F-SCR-004で発見）。公開テーブルには is_public=true 向け anon SELECT ポリシーを必ず追加
+- [games_update_no_with_check.md](games_update_no_with_check.md) — games_update RLS が USING のみで WITH CHECK がない（F-SCR-004で発見）。events_update と同じパターン。UPDATE RLS は USING+WITH CHECK 両方必須
+- [share_token_rls_gap.md](share_token_rls_gap.md) — share_token .or() クエリ削除・is_public=true 単純クエリに統一（F-SCR-004 W-A 修正で解消済み）
+- [public_rls_status_restriction.md](public_rls_status_restriction.md) — 子テーブル(game_lineups/pbp/stats/players)の公開SELECTポリシーにstatus制限なし（20260502000006で解消済み）。新テーブル追加時に同パターン必須
+- [share_token_no_server_verify.md](share_token_no_server_verify.md) — share_token がクライアント生成でサーバー側検証なし（F-SCR-004で発見。F-SCR-004再レビューで部分修正済み）
+- [show_player_names_not_enforced.md](show_player_names_not_enforced.md) — show_player_names 設定が公開試合ページの選手名表示に適用されていない（Critical）。APIとフロント双方で名前マスク処理が必要（F-SCR-004再レビューで解消済み）
+- [game_play_by_play_missing_migration.md](game_play_by_play_missing_migration.md) — game_play_by_play・game_substitutions テーブルのマイグレーション未存在（F-SCR-004で発見）。20260502000005で解消済み
+- [middleware_public_prefix_broad.md](middleware_public_prefix_broad.md) — PUBLIC_PATHS に "/public" を startsWith で追加。/public で始まる全パスが認証スキップ（設計上意図的だが範囲を毎回確認すること）

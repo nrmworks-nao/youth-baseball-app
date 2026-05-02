@@ -12,3 +12,13 @@
 - [パターン: useCurrentTeam は Context 非使用・各呼び出しが独立フェッチ](pattern_use_current_team_independent_fetch.md) — useCurrentTeam は React Context / Provider を使わず各コンポーネントで独立してフェッチする設計。複数箇所での呼び出しは複数回クエリを発行する
 - [パターン: INTER_TEAM_PERMISSION_GROUPS と MANAGEMENT_TIER_GROUPS の同値定数共存](pattern_dual_same_value_constants.md) — 意味的分離のため同一内容の定数を2つ定義する意図的設計（b8b1833 確定）
 - [パターン: blob URL に unoptimized が必要](pattern_blob_url_unoptimized.md) — next/image で blob: URL を src に使う場合は unoptimized 必須（6adbb79 で invite/[code]/page.tsx の漏れを検出）
+- [パターン: @types/xxx を dependencies に置くべきでない](pattern_types_in_dependencies.md) — @types/* は実行時不要のため devDependencies が正しい（3885f3c 検出・5c33064 修正済み）
+- [パターン: href スキームチェックは表示側のみ・入力側バリデーション欠如](pattern_href_scheme_check_display_only.md) — shop/notifications で表示側スキームチェック実装済み（isSafeLink関数、433f71c）。admin/shop 入力フォームは未対応
+- [パターン: DOMPurify SSR時の挙動](pattern_dompurify_ssr.md) — DOMPurify は window がない SSR 環境で isSupported=false となり sanitize() は入力をそのまま返す。"use client" コンポーネントで useState の初期値が空なため SSR 時に dangerouslySetInnerHTML への到達はなく実害なし（3885f3c で確認）
+- [パターン: caught_stealing の打数除外漏れ](pattern_caught_stealing_at_bat.md) — scoresheet/page.tsx の countsAsAtBat は stolen_base/caught_stealing を除外していないが accumulateBatting では stolen_base のみ continue で除く設計。caught_stealing が打数に誤カウントされるバグパターン（F-SCR-004 で初検出）
+- [パターン: getPlayByPlays の inning_half ソートは bottom→top 順](pattern_inning_half_sort_order.md) — Supabase の .order("inning_half",{ascending:true}) は文字列アルファベット順で bottom < top のため bottom が先になる。野球のプレー順（top→bottom）と逆順になるが、game-engine の rebuildStateFromPlays は最後のプレーのみ参照するため実害なし（F-SCR-004 確認）
+- [パターン: handleGameEnd は void呼び出しで await なし（メニューモーダル）](pattern_handle_game_end_void_call.md) — live/page.tsx の GameMenuModal onGameEnd コールバック内で handleGameEnd を await なし void 呼び出し。isSaving が立った状態でメニューが閉じてしまうが致命的ではない（F-SCR-004 で確認）
+- [パターン: saveMessage 表示位置・色分け・setTimeout の扱い](pattern_save_message_single_location.md) — W-A〜W-B・W-1 全修正済み（9513173）。全ハンドラで setSaveMessage + setTimeout 2秒クリアを統一（F-SCR-004 最終確認）
+- [パターン: handleToggleApproval と handleGenerateInviteCode のユーザー通知（修正済み）](pattern_handle_toggle_approval_no_notify.md) — W-C・W-D は修正済み（F-SCR-004 最終修正）。楽観的更新 catch は「ロールバック + 通知 + setTimeout」の3点セット確認が必要
+- [パターン: formatInningsPitched の重複定義（修正済み）](pattern_format_innings_pitched_duplicate.md) — src/lib/utils/baseball.ts に共通化済み（W-1 解消確認）
+- [パターン: DiamondCell stolenBases prop（修正済み）](pattern_diamond_cell_stolen_bases_dead_prop.md) — dead prop 削除済み（W-2 解消確認）。盗塁視覚化は未実装のまま

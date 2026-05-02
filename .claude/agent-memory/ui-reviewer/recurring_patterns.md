@@ -369,6 +369,75 @@ type: feedback
 
 ### 判定: 純粋 APPROVE（全Warning解消、新規問題なし）
 
+## 2026-05-02: F-SCR-004 修正後再レビュー（W-01〜W-05 全件解消確認）— APPROVE
+
+### 修正確認済み
+- W-01（settings トグル role="switch" + aria-checked）: settings/page.tsx 行503/543/565 の全3箇所が role="switch" + aria-checked に変更済み → 解消
+- W-02（live フッター盗塁/盗塁死 min-h-[44px]）: 行1350/1360 が min-h-[44px] に変更済み → 解消
+- W-03（RunnerAdvanceModal/SubstitutionModal min-h-[44px]）: 行277/461 が min-h-[44px] に変更済み → 解消
+- W-04（全テーブル scope="col"）: scoresheet/page.tsx・games/[gameId]/page.tsx・live-game-content.tsx・public/games/[gameId]/page.tsx の全 th に scope 付与済み → 解消
+- W-05（public/teams 詳細リンク min-h-[44px]）: `flex min-h-[44px] shrink-0 items-center px-3` に変更済み → 解消
+- 新規 Blocker/Critical/Warning: 0件
+- console.log/error: 0件（7ファイル全て）
+- alert()/confirm(): 0件
+- インラインスタイル: 新規導入なし
+- キッズ機能ネガティブ表現: 0件（「失敗」「負け」はエラーメッセージ・内部ロジックのみ）
+
+### 判定: 純粋 APPROVE（全Warning解消、新規 Blocker/Critical/Warning 0件）
+
+---
+
+## 2026-05-02: F-SCR-004（ライブ入力・試合速報・公開ページ）— REQUEST_CHANGES（初回）
+
+### Phase 0 結果
+- インラインスタイル: live/page.tsx に SVG fill 属性でハードコードカラー（#16a34a, #6b7280, #9ca3af）→ SVG内色指定のため許容範囲
+- aria属性使用: live/page.tsx の全モーダルに role="dialog"/aria-modal="true" + 閉じるボタン aria-label → Good
+- レスポンシブ対応: sm/md/lg ブレークポイント使用 0箇所 → スマホ縦画面特化設計のため意図的
+- キッズ機能ネガティブ表現: 0件（試合速報・公開ページはキッズ機能対象外）
+- 過去メモ参照: recurring_patterns.md（2026-05-02 F-SCR-002・shop・albumsのパターン）
+
+### 発見した問題点
+
+#### W-01: toggle ボタンの ARIA セマンティクス不統一（パターン16）
+- `live/page.tsx` 行581: `role="switch" aria-checked={isPublic}` → 正しいロールパターン
+- `settings/page.tsx` 行507, 546, 567: `aria-pressed={bool}` → トグルスイッチに pressed を使用（不統一）
+- ARIA spec では `role="switch"` には `aria-checked` が対応し、`aria-pressed` は `role="button"` に使う
+- **修正方法**: `settings/page.tsx` の 3 箇所のトグルに `role="switch"` を追加し `aria-pressed` を `aria-checked` に変更する
+
+#### W-02: フッター盗塁/盗塁死ボタンが min-h-[36px]（パターン17）
+- `live/page.tsx` 行1340, 1350: 盗塁・盗塁死ボタンが `min-h-[36px]` → 44px 未満
+- フッター 4 列グリッドの 1 列に 2 段積みレイアウトで高さを 36px に抑えた設計
+- **修正方法**: `min-h-[44px]` に変更するか、列幅を割り当て直して縦 2 段の余裕を確保する
+
+#### W-03: RunnerAdvanceModal の進塁先ボタン・SubstitutionModal の交代タイプボタンが min-h-[36px]（パターン18）
+- `live/page.tsx` 行277: RunnerAdvanceModal 内 `min-h-[36px]` → 44px 未満
+- `live/page.tsx` 行454: SubstitutionModal 交代タイプ `min-h-[36px]` → 44px 未満
+- **修正方法**: `min-h-[44px]` に変更。スペース制約がある場合は flex-col レイアウトに変更
+
+#### W-04: 全データテーブルの `<th>` に scope="col" がない（パターン19再発）
+- `scoresheet/page.tsx`・`games/[gameId]/page.tsx`・`live-game-content.tsx`・`public/games/[gameId]/page.tsx` の全テーブルヘッダー
+- F-SCR-002 で scorebook/page.tsx のテーブルには指摘済みだが、今回の新規ファイル群で未対応
+- **修正方法**: 全 `<th>` に `scope="col"` を付与（行ヘッダーは `scope="row"`）
+
+#### W-05: 公開チームページの「詳細」リンクがタップ領域不足（パターン20）
+- `public/teams/[teamId]/page.tsx` 行238: `<Link className="shrink-0 text-[10px] text-blue-600">詳細</Link>`
+- パディングなし・text-[10px] → タップ領域がテキスト幅のみ（24×12px 相当）→ 44px 未満
+- **修正方法**: リスト行全体（`div.flex.items-center.gap-3.px-4.py-3`）を `<Link>` で包むか、詳細リンクに `min-h-[44px] min-w-[44px] flex items-center` を追加する
+
+### Good Points
+- live/page.tsx の全モーダルに `role="dialog" aria-modal="true"` + 見出しとしての `<h3>` + 閉じるボタンへの `aria-label` が漏れなく付与されている（過去の指摘パターンが正しく踏襲）
+- 全主要操作ボタン（安打・アウト・四死球・その他・交代・取消・メニュー）が `min-h-[44px]` → Good
+- セーブ中インジケータ（「保存中...」pill）がフッター上部に常に表示されており、ユーザーへの操作フィードバックが明確
+- ボトムシートモーダル（`flex items-end`）はスマホ縦画面特化に最適化されており、全モーダルで一貫して使用
+- `ShareModal` の `role="switch"` はトグルの ARIA 使用として正しい実装
+- 公開ページ（/public/games・/public/teams）が `max-w-md mx-auto` で中央寄せになっておりタブレット・PC でも読みやすい
+- `live-game-content.tsx` が 30 秒ポーリング + 試合終了時に結果ページへ自動遷移する UX が明示的にユーザーに伝えられている
+
+### 判定: REQUEST_CHANGES
+- Blocker: 0件
+- Critical: 0件
+- Warning: 5件（W-01〜W-05）
+
 ## 2026-05-02: 6adbb79（ESLint警告59件解消・next/image一括移行）— APPROVE_WITH_WARNINGS
 
 ### 変更の概要
@@ -414,3 +483,152 @@ type: feedback
 - **How to apply:** createObjectURL や photoPreview など動的blob URLを src に渡す Image には unoptimized を必ずチェック
 
 ### 判定: APPROVE_WITH_WARNINGS（W-01〜W-03 が解消されれば純粋 APPROVE）
+
+## 2026-05-02: 433f71c（fix(security): notifications Link href スキームチェック）— APPROVE
+
+### 変更内容
+- `isSafeLink()` 関数を追加（相対パス or http/https のみ許可、それ以外は false）
+- `rawLink` → `isSafeLink(rawLink) ? rawLink : "/home"` のフォールバックロジック追加
+
+### Phase 0 結果
+- インラインスタイル: 0件
+- aria属性（変更差分内に新規追加なし）
+- レスポンシブ対応: sm/md/lg 使用（変更差分内）0箇所
+- キッズ機能ネガティブ表現: 0件
+- ハードコードされた色: 0件
+
+### 確認結果
+- フォールバック先 `/home`: `src/app/(main)/home/page.tsx` 存在確認済み → 有効なルート
+- `isSafeLink()` はページローカル関数（他ファイルに同名関数なし）
+- 変更はロジックのみ。JSX構造・Tailwindクラス・タッチターゲットに変化なし
+- 通知リスト各行の `py-3`（上下12px）＋ アイコン h-10（40px）で実効タッチ領域は44px超 → 問題なし
+
+### 判定: 純粋 APPROVE（新規 Blocker/Critical/Warning 0件）
+
+## 2026-05-02: 8f33b25（fix(security): isSafeLink でプロトコル相対URLをブロック）— APPROVE
+
+### 変更内容
+- `isSafeLink()` の1行変更: `url.startsWith("/")` → `url.startsWith("/") && !url.startsWith("//")`
+- プロトコル相対URL（//evil.com）を `/` 始まりの相対パスと誤認するバグの修正
+
+### Phase 0 結果
+- インラインスタイル: 0件
+- aria属性: 変更差分内に追加・削除なし
+- レスポンシブ対応: 変更差分内 0箇所
+- キッズ機能ネガティブ表現: 0件（行93の「既読失敗は無視」はコメント内表現、UI表示なし）
+- ハードコードされた色: 0件
+
+### 確認結果
+- 変更はロジック1行のみ。JSX構造・Tailwindクラス・タッチターゲット・ARIA属性すべて変化なし
+- 前回 APPROVE 時（433f71c）の確認事項（タッチターゲット・フォールバック先・レスポンシブ）は変更なしで維持
+
+### 判定: 純粋 APPROVE（新規 Blocker/Critical/Warning 0件）
+
+## 2026-05-03: 早稲田式スコアシート（DiamondCell/ScoresheetGrid/scoresheet/public/games）— APPROVE_WITH_WARNINGS
+
+### Phase 0 結果
+- インラインスタイル: 1件（ScoresheetGrid.tsx 行97: `style={{ minWidth: cellSize+4 }}` 定数値）
+- aria属性使用: DiamondCell SVGに role/title/aria-label なし → W-01
+- レスポンシブ対応: sm/md/lg ブレークポイント 0箇所（スマホ特化設計 + overflow-x-auto で対応）
+- キッズ機能ネガティブ表現: 0件（PitcherStatsPanel の「敗」は試合記録データとして許容）
+- 過去メモ参照: recurring_patterns.md（全パターン参照済み）
+
+### 発見したWarning（4件）
+
+#### W-01: DiamondCell SVG に role="img" + aria-label なし
+- `DiamondCell.tsx` SVG要素に role/title/aria-label 未設定
+- スクリーンリーダーはSVG内の `<text>` 要素を読み取れない実装依存が高く、プレー内容（安打・アウト・四球等）が不可視
+- `ScoresheetGrid.tsx` の `<td className="diamond-cell">` にも代替テキストなし
+- **修正方法**: `<svg role="img" aria-label={プレー内容の日本語テキスト}>` を付与するか、`<td aria-label={...}>` でセル単位に代替テキストを追加
+
+#### W-02: ScoresheetGrid のインラインスタイル（定数値）
+- `ScoresheetGrid.tsx` 行97: `style={{ minWidth: \`${cellSize + 4}px\` }}`
+- cellSize は行79 で定数 52 固定 → 計算結果は常に 56px → Tailwind の `min-w-[56px]` で代替可能
+- **修正方法**: `min-w-[56px]` に変更（または cellSize を props 化する予定があれば動的値として許容）
+
+#### W-03: 印刷ボタンの絵文字 🖨️ に aria-hidden 未設定
+- `scoresheet/page.tsx` 行218: `🖨️ 印刷` ボタン内の絵文字に `aria-hidden="true"` がない
+- スクリーンリーダーが「プリンター絵文字 印刷」と読み上げる（過去 shop/albums で指摘済みのパターン再発）
+- **修正方法**: `<span aria-hidden="true">🖨️</span> 印刷` に変更
+
+#### W-04: ScoresheetGrid の thead が sticky top-0 未設定
+- 打者が9人の場合テーブル縦高さ ≈ 9 × 66px = 594px → スクロール時にイニング列ヘッダーが消える
+- `thead tr th` または `thead` に `sticky top-0 bg-white z-10` がない
+- **修正方法**: `thead` に `sticky top-0` を追加、または各 `th` に `sticky top-0 bg-white` を付与
+
+### Good Points
+- 全テーブル `<th>` に `scope="col"` / `scope="row"` が正しく付与済み（前回F-SCR-004修正のパターンを継承）
+- ScoresheetGrid の選手名列に `sticky left-0 z-10 bg-white` → 横スクロール時も選手名が視認可能
+- 印刷CSS: `@page { size: landscape; }` + `.no-print { display: none; }` + `.diamond-cell svg { width/height fixed }` → A4横印刷に最適化された実装
+- overflow-x-auto が各テーブルに付与済み → モバイルでの横スクロール対応OK
+- 印刷ボタンは `flex min-h-[44px] min-w-[44px] items-center justify-center` → タッチターゲット44px以上 OK
+- 戻るリンクも同様に `flex min-h-[44px] min-w-[44px] items-center justify-center p-2` → 正解パターン適用済み
+- DiamondCell の塁線色（青/緑/赤）＋ resultText（BB/1B等）で WCAG 1.4.1 要件を満たしている
+- InningScoreBoard・PitcherStatsPanel が shadcn/ui Card コンポーネントを正しく使用
+- キッズ機能と無関係な試合記録ページのため「敗」「失策」等の表現は適切
+
+### 新規パターン追記（SVGコンポーネント）
+
+#### パターン20: 情報を伝えるSVGに role="img" + aria-label なし
+- データ可視化SVG（ダイヤモンド型打席結果）をスクリーンリーダー対応なしで実装するパターン
+- **Why:** DiamondCell はプレー結果を色・線・テキストで視覚表現するが、スクリーンリーダーは SVGの`<text>`要素を確実に読み取れない
+- **How to apply:** 情報を伝えるSVGには `role="img"` + `aria-label` を付与。もしくは包含する`<td>`に `aria-label` を付与してセル単位で代替テキストを提供する
+
+### 判定: APPROVE_WITH_WARNINGS
+- Blocker: 0件
+- Critical: 0件
+- Warning: 4件（W-01〜W-04）
+
+## 2026-05-02: F-SCR-004 saveMessage トップ移動・色分け修正 — APPROVE
+
+### 確認概要
+- saveMessage 表示位置: 行282〜290（バナー画像 Card の直前、空間全体のトップ）
+- 全 setSaveMessage 呼び出し: 行142/145/158/174/192/208/234/249 の計8箇所すべてをカバー
+- 色条件: `saveMessage.includes("失敗") ? "text-red-600" : "text-green-600"`（行285）
+- handleToggleApproval（行150）catch: setSaveMessage("保存に失敗しました") + setTimeout → 追加済み
+- handleGenerateInviteCode（行197）catch: setSaveMessage("招待コードの生成に失敗しました") + setTimeout → 追加済み
+
+### 残存懸念（今回スコープ外・前回から継続）
+- 参加承認トグル（行420-431）: role="switch" / aria-checked が未付与（公開ページ設定の3トグルは付与済み）
+  - 前回 F-SCR-004 修正後再レビューの APPROVE 時に確認済みの項目。今回の修正スコープ外のため新規指摘なし
+- saveMessage は色（赤/緑）のみで成功/失敗を区別しているが、テキスト自体に「失敗」という文言が入っているため WCAG SC 1.4.1 の「色だけに依存しない」要件は満たしている → 問題なし
+
+### 判定: 純粋 APPROVE（今回スコープ範囲の Blocker/Critical/Warning 0件）
+
+## 2026-05-03: 早稲田式スコアシートW-01〜W-04修正確認 — APPROVE_WITH_WARNINGS
+
+### 前回指摘（W-01〜W-04）の修正確認
+
+#### W-01: DiamondCell / ScoresheetGrid の aria-label — 部分解消、新規Warning残存
+- `ScoresheetGrid.tsx` 行136: `<td aria-label="${inning}回 未打席">` → 付与済み
+- `ScoresheetGrid.tsx` 行156: `<td aria-label="${inning}回 ${play.play_result}">` → 付与済み
+- **ただし**: `play.play_result` は英語キー（"single"/"walk"/"strikeout_swinging" 等）のまま
+- `PLAY_RESULTS[key].label`（"単打"/"四球"/"空振り三振" 等）の日本語ラベルが利用可能なのに使われていない
+- スクリーンリーダーが "single" "strikeout_swinging" 等の英語キーを読み上げる → 日本語UIの一貫性違反
+- DiamondCell SVG 本体には role/aria-label なし（td の aria-label でカバーする設計として許容範囲）
+- W-01 は「部分解消」: aria-label の存在は満たすが、値が英語キーのため再度Warning
+
+#### W-02: インラインスタイル → min-w-[56px] — 解消
+- 行94: `style={{ minWidth: ... }}` が削除され `min-w-[56px]` に変更済み → 解消
+
+#### W-03: 印刷ボタン絵文字 aria-hidden — 解消
+- `scoresheet/page.tsx` 行218: `<span aria-hidden="true">🖨️</span>印刷` → 解消
+
+#### W-04: thead sticky top-0 — 部分解消、設計上の注意点あり
+- イニング列 `<th>` に `sticky top-0 z-10 bg-white` が付与済み → 縦スクロール時の固定OK
+- ただし「選手」列 `<th>` は `sticky left-0 z-10` のみ（top-0 なし）
+- 左上交差点セルが縦横両方向のスクロール時に固定されない可能性
+- テーブルの実際の使われ方（CardContent overflow-x-auto 内のみ）ではページ全体の縦スクロールで thead が消えるケースのほうが問題 → イニング th の top-0 で主要ケースはカバー
+- 「選手」th の `sticky top-0` 未付与はWarning相当だが、実害は限定的（左上交差点は視覚的に常に見える位置）
+- W-04 は「実質解消」と判定（残存問題はSuggestion相当）
+
+### 新規Warning
+
+#### W-NEW-1: <td> aria-label の play_result が英語キーのまま
+- `ScoresheetGrid.tsx` 行156: `aria-label={\`${inning}回 ${play.play_result}\`}`
+- play.play_result は "single"/"walk"/"strikeout_swinging" 等の英語キー
+- PLAY_RESULTS[play.play_result].label で "単打"/"四球"/"空振り三振" 等の日本語が取得可能
+- 日本語UIアプリでスクリーンリーダーが英語を読み上げるのはWCAG 3.1.1（言語の識別）に関わる問題
+- **修正方法**: `PLAY_RESULTS[play.play_result as keyof typeof PLAY_RESULTS]?.label ?? play.play_result` を aria-label に使用する
+
+### 判定: APPROVE_WITH_WARNINGS（W-02/W-03/W-04 解消、W-NEW-1 残存）

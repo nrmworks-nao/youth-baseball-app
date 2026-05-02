@@ -3,3 +3,5 @@
 - [F-SCR-002 AIスコアブック解析パターン](f-scr-002-patterns.md) — AI解析UI・選手マッチング・player-matching関数名・cn importパス・型安全実装パターン
 - [通知・ショップ実装パターン](notification-shop-patterns.md) — sendNotification呼び出し・is_team_supply追加・ピン留めコメントのローカル変数退避パターン
 - [ESLint flat config + eslint-config-next パターン](eslint-flat-config-pattern.md) — ESLint 9フラット設定でFlatCompatを使ってnext/core-web-vitalsを読み込む方法
+- [F-SCR-004 ライブスコアブック実装パターン](f-scr-004-patterns.md) — GameMenuModal props設計・GameLineup型キャスト・自動三振/四球・handleGameEnd useCallback パターン
+- [早稲田式スコアシート実装パターン](waseda-scoresheet-patterns.md) — DiamondCell SVG・ScoresheetGrid・公開ページ型変換・lint注意点

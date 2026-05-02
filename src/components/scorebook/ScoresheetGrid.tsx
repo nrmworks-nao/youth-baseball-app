@@ -153,7 +153,7 @@ export default function ScoresheetGrid({
                     <td
                       key={inning}
                       className="diamond-cell border border-gray-200 p-0.5"
-                      aria-label={`${inning}回 ${play.play_result}`}
+                      aria-label={`${inning}回 ${PLAY_RESULTS[play.play_result as keyof typeof PLAY_RESULTS]?.label ?? play.play_result}`}
                     >
                       <DiamondCell
                         result={play.play_result}

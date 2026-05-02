@@ -1,2 +1,3 @@
 - [F-SCR-003 実装の知見](project_f_scr_003.md) — games関連ファイルの実装パターンとPOSITIONS定数の取り扱い
 - [F-SCR-002 レビュー修正の知見](project_f_scr_002.md) — alert/confirm置き換えパターン・アクセシビリティ・EXIF削除ユーティリティ
+- [F-SCR-004 レビュー修正の知見](project_f_scr_004.md) — caught_stealing除外・ARIA switch・タップ領域・th scope・エラー表示・useCallback化
