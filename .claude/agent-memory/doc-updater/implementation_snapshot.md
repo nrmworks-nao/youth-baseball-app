@@ -1,23 +1,31 @@
 ---
 name: 実装状況スナップショット（2026-05-02 最終更新）
-description: 2026-05-02時点での機能実装状況の概要。F-ALB-001〜003 有効化・強化、F-INTER-001〜005 ナビゲーション整備後の最終状態
+description: 2026-05-02時点での機能実装状況の概要。バグ修正・パフォーマンス最適化・セキュリティ改善後の最終状態
 type: project
 ---
 
-## 2026-05-02時点の実装状況（F-ALB-001〜003 有効化・F-INTER ナビ整備後）
+## 2026-05-02時点の実装状況（バグ修正・パフォーマンス最適化後）
 
 **全体進捗: 45/56機能が実装済（80%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
 ※ F-AUTH-001b・001c を含む56機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
 ※ 仕様書ベースの機能IDは54個（F-AUTH-001/001b/001c + 残り51）。F-SHOP-006 除く53機能が実装対象
 
-### 今回の強化内容（ステータス変更なし、品質補強）
+### 最新の変更内容（機能実装ステータス変更なし）
+今回はバグ修正・パフォーマンス最適化・セキュリティ改善のみ。機能IDの実装状況変更なし。
+- エラーメッセージ漏洩修正（api/auth/line・api/users/children・api/teams/join）
+- console.log 全削除（onboarding・api/teams/create・useCurrentTeam・api/auth/line・lib/line/liff）
+- axios・follow-redirects の脆弱性修正（npm audit fix）
+- 収支台帳カテゴリフィルタを Select ドロップダウンに変更（アクセシビリティ改善）
+- Recharts を dynamic import（ssr: false）に変更（初期バンドルサイズ削減）
+- ranking ページの useMemo メモ化・通知クエリのカラム最適化
+- 静的アセットを next/image に変換・動的画像に loading="lazy" 追加
+- any 型を具体的な型（PostRow・ProductRow・SupabaseClient）に変更
+
+### 前回完了した機能（参考）
 - F-ALB-001: EXIF メタデータ自動除去（Canvas 再描画方式）追加、ObjectURL cleanup 実装
 - F-ALB-002: `ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化、ARIA 属性完備
 - F-ALB-003: `canDeleteAnyPhoto()` フック経由に写真削除権限を統一
-- F-INTER-003/004/005: メニュー画面・サイドバーへのナビゲーション追加（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用）
-- usePermission.ts: `INTER_TEAM_PERMISSION_GROUPS`・`MANAGEMENT_TIER_GROUPS` 定数エクスポート（DRY化）
-
-### 前回完了した機能（参考）
+- F-INTER-003/004/005: メニュー画面・サイドバーへのナビゲーション追加
 - F-SCR-002: ✅実装済（Google Gemini API gemini-2.5-flash によるAI解析）
 - F-NOTIF-001: ✅実装済（LINEグループ通知連携）
 - F-NOTIF-003: ✅実装済（アプリ内通知）
