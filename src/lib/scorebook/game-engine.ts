@@ -1,0 +1,832 @@
+/**
+ * ゲームエンジン（純粋関数群）
+ * React に依存しない状態遷移ロジック
+ */
+
+import type {
+  LiveGameState,
+  LiveInningScore,
+  LineupEntry,
+  RunnerState,
+  RunnerAdvance,
+  PlayByPlay,
+  PlayDetail,
+  Substitution,
+  InningHalf,
+} from "@/types/scorebook";
+import type { PlayResult, PitchResult } from "@/types/scorebook";
+import type { Game, GameLineup } from "@/types/index";
+
+// ============================================================
+// ヘルパー
+// ============================================================
+
+/** 走者状況から全 player_id を返す */
+function runnersToList(runners: RunnerState): (string | null)[] {
+  return [runners.first, runners.second, runners.third];
+}
+
+/** 塁番号から RunnerState のキーへ変換 */
+function baseToKey(base: 1 | 2 | 3): keyof RunnerState {
+  if (base === 1) return "first";
+  if (base === 2) return "second";
+  return "third";
+}
+
+/** 現在の打者を取得 */
+function getCurrentBatter(state: LiveGameState): LineupEntry | undefined {
+  const active = state.currentBattingOrder.filter((e) => e.is_active);
+  if (active.length === 0) return undefined;
+  return active[state.currentBatterIndex % active.length];
+}
+
+/** アクティブ選手のみのリストを返す */
+function getActiveLineup(state: LiveGameState): LineupEntry[] {
+  return state.currentBattingOrder.filter((e) => e.is_active);
+}
+
+// ============================================================
+// createInitialState
+// ============================================================
+
+/**
+ * ラインナップから試合の初期状態を構築する
+ */
+export function createInitialState(
+  gameId: string,
+  teamId: string,
+  lineup: LineupEntry[],
+  totalInnings: number,
+  isHome: boolean
+): LiveGameState {
+  const activeLineup = lineup.filter((e) => e.is_active);
+  const sortedLineup = [...activeLineup].sort(
+    (a, b) => a.batting_order - b.batting_order
+  );
+
+  // 先発投手を探す
+  const startingPitcher = lineup.find((e) => e.position === "P" && e.is_active);
+
+  return {
+    gameId,
+    teamId,
+    currentInning: 1,
+    currentHalf: "top" as InningHalf,
+    outs: 0,
+    balls: 0,
+    strikes: 0,
+    runners: { first: null, second: null, third: null },
+    scoreTeam: 0,
+    scoreOpponent: 0,
+    inningScores: [],
+    currentBatterIndex: 0,
+    currentBattingOrder: sortedLineup,
+    currentPitcherId: startingPitcher?.player_id ?? "",
+    pitchCountInGame: 0,
+    totalInnings,
+    isHome,
+    playNumber: 1,
+  };
+}
+
+// ============================================================
+// recordPitch
+// ============================================================
+
+/**
+ * 投球を記録しカウントを更新する
+ * 打席結果の確定は recordAtBatResult で行う
+ */
+export function recordPitch(
+  state: LiveGameState,
+  pitchResult: PitchResult
+): LiveGameState {
+  let { balls, strikes } = state;
+
+  switch (pitchResult) {
+    case "ball":
+      balls = balls + 1;
+      break;
+    case "called_strike":
+    case "swinging_strike":
+      if (strikes < 2) strikes = strikes + 1;
+      break;
+    case "foul":
+      if (strikes < 2) strikes = strikes + 1;
+      break;
+    case "bunt_foul":
+      // バントファウルは 2ストライクでも三振になるためカウントする
+      strikes = strikes + 1;
+      break;
+    case "in_play":
+      // in_play は recordAtBatResult で処理するためカウント変化なし
+      break;
+  }
+
+  return { ...state, balls, strikes };
+}
+
+// ============================================================
+// recordAtBatResult
+// ============================================================
+
+/** 走者の自動進塁を計算する（detail.runner_advances がない場合のデフォルト） */
+function calcDefaultAdvances(
+  result: PlayResult,
+  runners: RunnerState,
+  batterId: string
+): { advances: RunnerAdvance[]; newRunners: RunnerState; scored: number } {
+  const advances: RunnerAdvance[] = [];
+  let scored = 0;
+  const newRunners: RunnerState = { first: null, second: null, third: null };
+
+  switch (result) {
+    case "single": {
+      // 走者は全員 +1 塁進む（3塁走者は得点）
+      if (runners.third) {
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.second) {
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 3 });
+        newRunners.third = runners.second;
+      }
+      if (runners.first) {
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 2 });
+        newRunners.second = runners.first;
+      }
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+      newRunners.first = batterId;
+      break;
+    }
+    case "double": {
+      // 走者は全員 +2 塁進む（2塁以上は得点）
+      if (runners.third) {
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.second) {
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.first) {
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 3 });
+        newRunners.third = runners.first;
+      }
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 2 });
+      newRunners.second = batterId;
+      break;
+    }
+    case "triple": {
+      // 走者は全員得点
+      if (runners.third) {
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.second) {
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.first) {
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 4 });
+        scored += 1;
+      }
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 3 });
+      newRunners.third = batterId;
+      break;
+    }
+    case "homerun": {
+      // 全員得点
+      if (runners.third) {
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.second) {
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.first) {
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 4 });
+        scored += 1;
+      }
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 4 });
+      scored += 1;
+      break;
+    }
+    case "walk":
+    case "intentional_walk":
+    case "hit_by_pitch": {
+      // 押し出し進塁のみ
+      if (runners.third && runners.second && runners.first) {
+        // 満塁：全員1塁進む（3塁走者が得点）
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 3 });
+        newRunners.third = runners.second;
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 2 });
+        newRunners.second = runners.first;
+        advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+        newRunners.first = batterId;
+      } else if (runners.first && runners.second) {
+        // 1・2塁：2塁走者が3塁へ、1塁走者が2塁へ、打者が1塁
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 3 });
+        newRunners.third = runners.third;
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 2 });
+        newRunners.second = runners.second;
+        advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+        newRunners.first = batterId;
+        if (runners.third) newRunners.third = runners.third;
+      } else if (runners.first) {
+        // 1塁のみ塞がっている：1塁走者が2塁へ、打者が1塁
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 2 });
+        newRunners.second = runners.first;
+        advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+        newRunners.first = batterId;
+        if (runners.second) newRunners.second = runners.second;
+        if (runners.third) newRunners.third = runners.third;
+      } else {
+        // 1塁が空き：打者のみ1塁へ
+        advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+        newRunners.first = batterId;
+        if (runners.second) newRunners.second = runners.second;
+        if (runners.third) newRunners.third = runners.third;
+      }
+      break;
+    }
+    case "error": {
+      // エラーで打者1塁（走者は動かない、detailに任せる）
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+      newRunners.first = batterId;
+      newRunners.second = runners.second;
+      newRunners.third = runners.third;
+      break;
+    }
+    case "fielders_choice": {
+      // 野手選択：打者1塁（走者のうち1名がアウトになるのはdetailに任せる）
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+      newRunners.first = batterId;
+      // 走者を保持（実際はdetailで上書き）
+      newRunners.second = runners.second;
+      newRunners.third = runners.third;
+      break;
+    }
+    case "sacrifice_bunt": {
+      // outs+1、走者は各1塁進む（実際の進塁はdetailに任せる）
+      if (runners.third) {
+        advances.push({ runnerId: runners.third, fromBase: 3, toBase: 4 });
+        scored += 1;
+      }
+      if (runners.second) {
+        advances.push({ runnerId: runners.second, fromBase: 2, toBase: 3 });
+        newRunners.third = runners.second;
+      }
+      if (runners.first) {
+        advances.push({ runnerId: runners.first, fromBase: 1, toBase: 2 });
+        newRunners.second = runners.first;
+      }
+      // 打者はアウト（1塁には出ない）
+      break;
+    }
+    case "dropped_third": {
+      // 振り逃げ：打者1塁
+      advances.push({ runnerId: batterId, fromBase: "batter", toBase: 1 });
+      newRunners.first = batterId;
+      newRunners.second = runners.second;
+      newRunners.third = runners.third;
+      break;
+    }
+    default: {
+      // アウト系（groundout, flyout 等）は走者変化なし（detailに依存）
+      newRunners.first = runners.first;
+      newRunners.second = runners.second;
+      newRunners.third = runners.third;
+      break;
+    }
+  }
+
+  return { advances, newRunners, scored };
+}
+
+/** runner_advances から走者状況を再構築する */
+function applyRunnerAdvances(
+  runnersBefore: RunnerState,
+  advances: RunnerAdvance[]
+): { newRunners: RunnerState; scored: number } {
+  const newRunners: RunnerState = { ...runnersBefore };
+  let scored = 0;
+
+  // アウトになった走者を除去する
+  for (const adv of advances) {
+    if (adv.toBase === "out") {
+      if (adv.fromBase !== "batter") {
+        const key = baseToKey(adv.fromBase);
+        if (newRunners[key] === adv.runnerId) {
+          newRunners[key] = null;
+        }
+      }
+    }
+  }
+
+  // 塁を空ける（from の位置を null にする）
+  for (const adv of advances) {
+    if (adv.toBase !== "out") {
+      if (adv.fromBase !== "batter") {
+        const key = baseToKey(adv.fromBase);
+        if (newRunners[key] === adv.runnerId) {
+          newRunners[key] = null;
+        }
+      }
+    }
+  }
+
+  // 移動先に配置
+  for (const adv of advances) {
+    if (adv.toBase === 4) {
+      scored += 1;
+    } else if (adv.toBase !== "out") {
+      const key = baseToKey(adv.toBase);
+      newRunners[key] = adv.runnerId;
+    }
+  }
+
+  return { newRunners, scored };
+}
+
+/** アウト数の増加を計算する */
+function calcOutsAdded(result: PlayResult, advances: RunnerAdvance[]): number {
+  let outsAdded = 0;
+
+  // プレー結果によるアウト
+  switch (result) {
+    case "groundout":
+    case "flyout":
+    case "lineout":
+    case "popout":
+    case "strikeout_swinging":
+    case "strikeout_looking":
+    case "caught_stealing":
+    case "sacrifice_bunt":
+    case "sacrifice_fly":
+    case "fielders_choice":
+      outsAdded = 1;
+      break;
+    case "double_play":
+      outsAdded = 2;
+      break;
+    default:
+      outsAdded = 0;
+      break;
+  }
+
+  // runner_advances で "out" になった走者もカウント（fielders_choice 等）
+  const runnerOuts = advances.filter((a) => a.toBase === "out").length;
+  // fielders_choice はアウト数が1つ固定（打者or走者の1名がアウト）
+  // double_play は2アウト
+  // runner_advances のアウトは outsAdded と重複しないように扱う
+  // ただし batter の fromBase が out になることはないため runner only outs を加算
+  if (result === "fielders_choice") {
+    // 野手選択: runner_advances でアウトになった走者分も含める
+    outsAdded = Math.max(outsAdded, runnerOuts);
+  } else {
+    // その他はプレー結果ベースのアウト + 追加の走者アウト
+    const batterIsOut = [
+      "groundout",
+      "flyout",
+      "lineout",
+      "popout",
+      "strikeout_swinging",
+      "strikeout_looking",
+      "sacrifice_bunt",
+      "sacrifice_fly",
+      "double_play",
+    ].includes(result);
+    if (batterIsOut) {
+      // 走者のアウトは double_play 等で既にカウント済みかも知れないので
+      // runner_advances の走者アウトをそのまま追加
+      // ただし double_play は outsAdded=2 なので batter アウト + 1 走者アウト
+      if (result === "double_play") {
+        // 走者アウトが別途 runner_advances に含まれる場合は考慮しない（2で固定）
+      } else {
+        outsAdded += runnerOuts;
+      }
+    }
+  }
+
+  return outsAdded;
+}
+
+/** 次の打者インデックスを計算する */
+function nextBatterIndex(state: LiveGameState): number {
+  const active = getActiveLineup(state);
+  if (active.length === 0) return 0;
+  return (state.currentBatterIndex + 1) % active.length;
+}
+
+/**
+ * 打席結果を記録し、新しい状態と DB 保存用 PlayByPlay を返す
+ */
+export function recordAtBatResult(
+  state: LiveGameState,
+  result: PlayResult,
+  detail: PlayDetail = {}
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
+  const batter = getCurrentBatter(state);
+  const batterId = batter?.player_id ?? "";
+
+  // 走者状況の計算
+  let finalRunners: RunnerState;
+  let scored: number;
+
+  if (detail.runner_advances && detail.runner_advances.length > 0) {
+    const applied = applyRunnerAdvances(state.runners, detail.runner_advances);
+    finalRunners = applied.newRunners;
+    scored = applied.scored;
+  } else {
+    const calc = calcDefaultAdvances(result, state.runners, batterId);
+    finalRunners = calc.newRunners;
+    scored = calc.scored;
+  }
+
+  // アウト数の計算
+  const advances = detail.runner_advances ?? [];
+  const outsAdded = calcOutsAdded(result, advances);
+  const newOuts = state.outs + outsAdded;
+
+  // 打点の計算
+  const rbis =
+    detail.rbis !== undefined
+      ? detail.rbis
+      : (detail.runner_advances ?? []).filter((a) => a.toBase === 4).length ||
+        scored;
+
+  // 投球数
+  const pitchCount = state.pitchCountInGame + (detail.pitch_count ?? 1);
+
+  // スコア
+  const newScoreTeam = state.scoreTeam + rbis;
+
+  // PlayByPlay オブジェクト（DB保存用）
+  const play: Omit<PlayByPlay, "id" | "created_at"> = {
+    game_id: state.gameId,
+    team_id: state.teamId,
+    inning: state.currentInning,
+    inning_half: state.currentHalf,
+    play_number: state.playNumber,
+    batter_id: batterId,
+    pitcher_id: state.currentPitcherId,
+    play_result: result,
+    balls_before: state.balls,
+    strikes_before: state.strikes,
+    outs_before: state.outs,
+    runners_before: { ...state.runners },
+    runners_after: finalRunners,
+    outs_after: newOuts,
+    score_team_after: newScoreTeam,
+    score_opponent_after: state.scoreOpponent,
+    rbis,
+    pitch_count: detail.pitch_count ?? 1,
+    fielding_sequence: detail.fielding_sequence,
+    error_by: detail.error_by,
+  };
+
+  // 次の打者インデックスに進める
+  const newBatterIndex = nextBatterIndex(state);
+
+  const newState: LiveGameState = {
+    ...state,
+    outs: newOuts,
+    balls: 0,
+    strikes: 0,
+    runners: finalRunners,
+    scoreTeam: newScoreTeam,
+    pitchCountInGame: pitchCount,
+    playNumber: state.playNumber + 1,
+    currentBatterIndex: newBatterIndex,
+  };
+
+  return { newState, play };
+}
+
+// ============================================================
+// recordStolenBase
+// ============================================================
+
+/**
+ * 盗塁を記録する
+ */
+export function recordStolenBase(
+  state: LiveGameState,
+  runnerId: string,
+  success: boolean
+): LiveGameState {
+  const runners = { ...state.runners };
+  let outs = state.outs;
+
+  if (success) {
+    // 走者を1塁進める
+    if (runners.second === runnerId) {
+      runners.second = null;
+      runners.third = runnerId;
+    } else if (runners.first === runnerId) {
+      runners.first = null;
+      runners.second = runnerId;
+    } else if (runners.third === runnerId) {
+      // 3塁走者が本盗（ホームスチール）
+      runners.third = null;
+    }
+  } else {
+    // 盗塁死：走者を除去、アウト +1
+    if (runners.first === runnerId) runners.first = null;
+    if (runners.second === runnerId) runners.second = null;
+    if (runners.third === runnerId) runners.third = null;
+    outs = outs + 1;
+  }
+
+  return { ...state, runners, outs };
+}
+
+// ============================================================
+// recordSubstitution
+// ============================================================
+
+/**
+ * 選手交代を記録する
+ */
+export function recordSubstitution(
+  state: LiveGameState,
+  sub: Substitution
+): LiveGameState {
+  const newBattingOrder = state.currentBattingOrder.map((entry) => {
+    if (entry.player_id === sub.player_out_id) {
+      return { ...entry, is_active: false };
+    }
+    return entry;
+  });
+
+  // 交代選手のエントリを探す（既にラインナップに存在する場合はアクティブ化、なければ追加）
+  const outEntry = state.currentBattingOrder.find(
+    (e) => e.player_id === sub.player_out_id
+  );
+
+  const newEntry: LineupEntry = {
+    player_id: sub.player_in_id,
+    player_name: "", // UIが設定する
+    player_number: 0,
+    position: sub.position ?? outEntry?.position ?? "",
+    batting_order: sub.batting_order ?? outEntry?.batting_order ?? 0,
+    is_active: true,
+  };
+
+  const existingIndex = newBattingOrder.findIndex(
+    (e) => e.player_id === sub.player_in_id
+  );
+  if (existingIndex >= 0) {
+    newBattingOrder[existingIndex] = {
+      ...newBattingOrder[existingIndex],
+      is_active: true,
+    };
+  } else {
+    newBattingOrder.push(newEntry);
+  }
+
+  // 投手交代の場合は currentPitcherId を更新
+  const newPitcherId =
+    sub.substitution_type === "pitcher"
+      ? sub.player_in_id
+      : state.currentPitcherId;
+
+  return {
+    ...state,
+    currentBattingOrder: newBattingOrder,
+    currentPitcherId: newPitcherId,
+  };
+}
+
+// ============================================================
+// advanceInning
+// ============================================================
+
+/**
+ * イニングを進める
+ */
+export function advanceInning(state: LiveGameState): LiveGameState {
+  // 現在のイニングスコアを記録
+  const existingScore = state.inningScores.find(
+    (s) => s.inning === state.currentInning && s.half === state.currentHalf
+  );
+
+  const newInningScores: LiveInningScore[] = existingScore
+    ? state.inningScores
+    : [
+        ...state.inningScores,
+        {
+          inning: state.currentInning,
+          half: state.currentHalf,
+          scoreTeam: state.scoreTeam,
+          scoreOpponent: state.scoreOpponent,
+        },
+      ];
+
+  // 次のイニング・表裏を計算
+  let nextInning = state.currentInning;
+  let nextHalf: InningHalf;
+
+  if (state.currentHalf === "top") {
+    nextHalf = "bottom";
+  } else {
+    nextHalf = "top";
+    nextInning = state.currentInning + 1;
+  }
+
+  return {
+    ...state,
+    currentInning: nextInning,
+    currentHalf: nextHalf,
+    outs: 0,
+    balls: 0,
+    strikes: 0,
+    runners: { first: null, second: null, third: null },
+    inningScores: newInningScores,
+    // currentBatterIndex は維持（続きの打順から）
+  };
+}
+
+// ============================================================
+// isGameOver
+// ============================================================
+
+/**
+ * 試合終了かどうかを判定する
+ */
+export function isGameOver(state: LiveGameState): boolean {
+  const { currentInning, currentHalf, totalInnings, outs, scoreTeam, scoreOpponent, isHome } = state;
+
+  // 3アウトでない場合は終了しない
+  if (outs < 3) return false;
+
+  // 規定イニングに達していない場合は終了しない
+  if (currentInning < totalInnings) return false;
+
+  // 延長戦：同点なら継続
+  if (currentInning >= totalInnings && scoreTeam === scoreOpponent) return false;
+
+  if (currentInning === totalInnings) {
+    if (currentHalf === "bottom") {
+      // 規定イニングの裏が終了
+      return true;
+    }
+    if (currentHalf === "top") {
+      // 後攻（isHome=true の場合 bottom が自チームの攻撃）がリードしていれば終了
+      // 後攻がリードしている場合、表が終了した時点でコールドゲーム
+      if (isHome && scoreTeam > scoreOpponent) {
+        return true;
+      }
+    }
+  }
+
+  // 延長イニングも同様
+  if (currentInning > totalInnings) {
+    if (currentHalf === "bottom") {
+      return true;
+    }
+    if (currentHalf === "top" && isHome && scoreTeam > scoreOpponent) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// ============================================================
+// undoLastPlay
+// ============================================================
+
+/**
+ * 最後のプレーを取り消す
+ */
+export function undoLastPlay(
+  state: LiveGameState,
+  lastPlay: PlayByPlay
+): LiveGameState {
+  const active = getActiveLineup(state);
+  const prevBatterIndex =
+    state.currentBatterIndex === 0
+      ? active.length - 1
+      : state.currentBatterIndex - 1;
+
+  return {
+    ...state,
+    runners: lastPlay.runners_before,
+    outs: lastPlay.outs_before,
+    balls: lastPlay.balls_before,
+    strikes: lastPlay.strikes_before,
+    scoreTeam: lastPlay.score_team_after - lastPlay.rbis,
+    currentBatterIndex: prevBatterIndex,
+    playNumber: Math.max(1, state.playNumber - 1),
+  };
+}
+
+// ============================================================
+// rebuildStateFromPlays
+// ============================================================
+
+/**
+ * 既存のプレーリストから状態を再構築する（試合再開用）
+ */
+export function rebuildStateFromPlays(
+  game: Game,
+  lineups: GameLineup[],
+  plays: PlayByPlay[],
+  subs: Substitution[]
+): LiveGameState {
+  // ラインナップを LineupEntry 形式に変換
+  const lineupEntries: LineupEntry[] = lineups.map((l) => ({
+    player_id: l.player_id,
+    player_name: l.players?.name ?? l.player?.name ?? "",
+    player_number: l.players?.number ?? l.player?.number ?? 0,
+    position: l.position ?? l.players?.position ?? "",
+    batting_order: l.batting_order ?? 0,
+    is_active: l.is_starter,
+  }));
+
+  const totalInnings = game.total_innings ?? 7;
+  const isHome = game.is_home ?? false;
+
+  // 初期状態を構築
+  let state = createInitialState(
+    game.id,
+    game.team_id,
+    lineupEntries,
+    totalInnings,
+    isHome
+  );
+
+  if (plays.length === 0 && subs.length === 0) {
+    return state;
+  }
+
+  // 選手交代を時系列に適用
+  for (const sub of subs) {
+    state = recordSubstitution(state, sub);
+  }
+
+  if (plays.length === 0) {
+    return state;
+  }
+
+  // 最後のプレーから状態を復元
+  const lastPlay = plays[plays.length - 1];
+
+  // イニング・アウト・走者・スコアを最後のプレーから復元
+  const playNumber = lastPlay.play_number + 1;
+
+  // アクティブな打者インデックスを計算
+  const active = lineupEntries.filter((e) => e.is_active);
+  const lastBatterIndex = active.findIndex(
+    (e) => e.player_id === lastPlay.batter_id
+  );
+  const restoredBatterIndex =
+    lastBatterIndex >= 0
+      ? (lastBatterIndex + 1) % active.length
+      : state.currentBatterIndex;
+
+  // イニングスコアを再構築
+  const inningScores: LiveInningScore[] = [];
+  for (const play of plays) {
+    const existing = inningScores.find(
+      (s) => s.inning === play.inning && s.half === play.inning_half
+    );
+    if (!existing) {
+      inningScores.push({
+        inning: play.inning,
+        half: play.inning_half,
+        scoreTeam: play.score_team_after,
+        scoreOpponent: play.score_opponent_after,
+      });
+    } else {
+      // 最後の状態で上書き
+      existing.scoreTeam = play.score_team_after;
+      existing.scoreOpponent = play.score_opponent_after;
+    }
+  }
+
+  return {
+    ...state,
+    currentInning: lastPlay.inning,
+    currentHalf: lastPlay.inning_half,
+    outs: lastPlay.outs_after,
+    balls: 0,
+    strikes: 0,
+    runners: lastPlay.runners_after,
+    scoreTeam: lastPlay.score_team_after,
+    scoreOpponent: lastPlay.score_opponent_after,
+    inningScores,
+    currentBatterIndex: restoredBatterIndex,
+    currentPitcherId: lastPlay.pitcher_id,
+    pitchCountInGame: plays.reduce((sum, p) => sum + p.pitch_count, 0),
+    playNumber,
+  };
+}
+
+// runnersToList は外部から使えるようにエクスポート（stats-calculator で使用）
+export { runnersToList };
