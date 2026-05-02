@@ -194,7 +194,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("子供追加APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "処理に失敗しました" },
       { status: 500 }
     );
   }
@@ -287,7 +287,7 @@ export async function PUT(req: Request) {
   } catch (err) {
     console.error("選手更新APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "処理に失敗しました" },
       { status: 500 }
     );
   }

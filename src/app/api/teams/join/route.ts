@@ -293,7 +293,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("チーム参加APIエラー:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "不明なエラー" },
+      { error: "処理に失敗しました" },
       { status: 500 }
     );
   }
