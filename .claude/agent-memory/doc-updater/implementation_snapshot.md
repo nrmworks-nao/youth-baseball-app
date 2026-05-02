@@ -1,17 +1,24 @@
 ---
 name: 実装状況スナップショット（2026-05-02 最終更新）
-description: 2026-05-02時点での機能実装状況の概要。バグ修正・パフォーマンス最適化・セキュリティ改善後の最終状態
+description: 2026-05-02時点での機能実装状況の概要。全体レビュー品質改善（ESLint59件解消・エラーメッセージ漏洩修正・Image変換）後の最終状態
 type: project
 ---
 
-## 2026-05-02時点の実装状況（バグ修正・パフォーマンス最適化後）
+## 2026-05-02時点の実装状況（全体レビュー品質改善後）
 
 **全体進捗: 45/56機能が実装済（80%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
 ※ F-AUTH-001b・001c を含む56機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
 ※ 仕様書ベースの機能IDは54個（F-AUTH-001/001b/001c + 残り51）。F-SHOP-006 除く53機能が実装対象
 
 ### 最新の変更内容（機能実装ステータス変更なし）
-今回はバグ修正・パフォーマンス最適化・セキュリティ改善のみ。機能IDの実装状況変更なし。
+今回は全体レビュー後の品質改善のみ。機能IDの実装状況変更なし。
+- 全 API Route のエラーメッセージ漏洩修正（api/users/profile・api/teams/players・api/teams/leave・api/auth/email・api/teams/create）
+- ESLint 警告 59 件を全解消（未使用 import/変数 削除・<img>→<Image>変換・exhaustive-deps・prefer-const）
+- blob URL 使用箇所に unoptimized prop 追加・サムネイル width/height 統一・記事画像 max-w-full 追加
+- CLAUDE.md 技術スタック AI/LLM を Anthropic Claude API → Google Gemini API に修正・rrule 追記
+- docs/DEPLOY_CHECKLIST.md 新規作成（Vercel/Supabase/LINE デプロイ設定チェックリスト）
+
+### 前回完了した機能（参考）
 - エラーメッセージ漏洩修正（api/auth/line・api/users/children・api/teams/join）
 - console.log 全削除（onboarding・api/teams/create・useCurrentTeam・api/auth/line・lib/line/liff）
 - axios・follow-redirects の脆弱性修正（npm audit fix）
