@@ -143,6 +143,7 @@ export default function SettingsPage() {
       setTimeout(() => setSaveMessage(null), 2000);
     } catch {
       setSaveMessage("保存に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
     }
     setIsSaving(false);
   };
