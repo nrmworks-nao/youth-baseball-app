@@ -1,11 +1,16 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
-import { StatsBarChart } from "@/components/features/charts/BarChart";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
+
+const StatsBarChart = dynamic(
+  () => import("@/components/features/charts/BarChart").then((m) => ({ default: m.StatsBarChart })),
+  { ssr: false, loading: () => <div className="h-[300px] animate-pulse rounded-lg bg-gray-100" /> }
+);
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import {
   getTeamAllPlayerStats,

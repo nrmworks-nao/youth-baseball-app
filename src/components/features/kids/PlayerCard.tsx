@@ -1,7 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils/cn";
-import { StatsRadarChart } from "@/components/features/charts/RadarChart";
+
+const StatsRadarChart = dynamic(
+  () => import("@/components/features/charts/RadarChart").then((m) => ({ default: m.StatsRadarChart })),
+  { ssr: false, loading: () => <div className="h-[300px] animate-pulse rounded-lg bg-gray-100" /> }
+);
 import { getBadgeIcon } from "@/lib/supabase/badges";
 import type { CardRank, PlayerBadge } from "@/types";
 
