@@ -20,3 +20,44 @@ export const POSITION_LABEL_MAP: Record<string, string> = Object.fromEntries(
 export const POSITION_SHORT_MAP: Record<string, string> = Object.fromEntries(
   POSITIONS.map((p) => [p.value, p.short])
 );
+
+// 打席結果のマッピング
+export const PLAY_RESULTS = {
+  single: { label: "単打", short: "安", category: "hit" as const, bases: 1 },
+  double: { label: "二塁打", short: "二", category: "hit" as const, bases: 2 },
+  triple: { label: "三塁打", short: "三", category: "hit" as const, bases: 3 },
+  homerun: { label: "本塁打", short: "本", category: "hit" as const, bases: 4 },
+  groundout: { label: "ゴロ", short: "ゴ", category: "out" as const, bases: 0 },
+  flyout: { label: "フライ", short: "飛", category: "out" as const, bases: 0 },
+  lineout: { label: "ライナー", short: "ラ", category: "out" as const, bases: 0 },
+  popout: { label: "ポップ", short: "P", category: "out" as const, bases: 0 },
+  strikeout_swinging: { label: "空振り三振", short: "K", category: "out" as const, bases: 0 },
+  strikeout_looking: { label: "見逃し三振", short: "Kc", category: "out" as const, bases: 0 },
+  walk: { label: "四球", short: "四", category: "walk" as const, bases: 1 },
+  intentional_walk: { label: "敬遠", short: "敬", category: "walk" as const, bases: 1 },
+  hit_by_pitch: { label: "死球", short: "死", category: "walk" as const, bases: 1 },
+  sacrifice_bunt: { label: "犠打", short: "犠", category: "sacrifice" as const, bases: 0 },
+  sacrifice_fly: { label: "犠飛", short: "犠飛", category: "sacrifice" as const, bases: 0 },
+  fielders_choice: { label: "野選", short: "FC", category: "out" as const, bases: 1 },
+  error: { label: "エラー", short: "E", category: "error" as const, bases: 1 },
+  double_play: { label: "併殺打", short: "DP", category: "out" as const, bases: 0 },
+  dropped_third: { label: "振り逃げ", short: "VK", category: "out" as const, bases: 1 },
+  stolen_base: { label: "盗塁", short: "SB", category: "other" as const, bases: 0 },
+  caught_stealing: { label: "盗塁死", short: "CS", category: "out" as const, bases: 0 },
+} as const;
+
+export type PlayResultKey = keyof typeof PLAY_RESULTS;
+
+// 投球ボタン定義
+export const PITCH_BUTTONS = [
+  { value: "ball" as const, label: "ボール", short: "B", color: "bg-blue-100 text-blue-700" },
+  { value: "called_strike" as const, label: "見逃し", short: "S", color: "bg-red-100 text-red-700" },
+  { value: "swinging_strike" as const, label: "空振り", short: "S", color: "bg-red-100 text-red-700" },
+  { value: "foul" as const, label: "ファウル", short: "F", color: "bg-orange-100 text-orange-700" },
+  { value: "bunt_foul" as const, label: "バントファウル", short: "BF", color: "bg-orange-100 text-orange-700" },
+] as const;
+
+// 守備位置番号
+export const FIELDING_NUMBERS: Record<string, number> = {
+  P: 1, C: 2, "1B": 3, "2B": 4, "3B": 5, SS: 6, LF: 7, CF: 8, RF: 9,
+};
