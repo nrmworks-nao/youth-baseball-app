@@ -1,0 +1,449 @@
+/**
+ * 成績自動集計ロジック（打撃・投手・守備）
+ * React に依存しない純粋関数のみ
+ */
+
+import type { PlayByPlay, LineupEntry } from "@/types/scorebook";
+import type { PlayerGameStats } from "@/types/index";
+import { FIELDING_NUMBERS } from "@/lib/constants/baseball";
+
+// ============================================================
+// 型定義
+// ============================================================
+
+export interface PlayerStatsAccumulator {
+  player_id: string;
+  // 打撃
+  at_bats: number;
+  hits: number;
+  doubles: number;
+  triples: number;
+  home_runs: number;
+  rbis: number;
+  walks: number;
+  strikeouts: number;
+  stolen_bases: number;
+  sacrifice_hits: number;
+  sacrifice_flies: number;
+  hit_by_pitch: number;
+  // 投手
+  outs_pitched: number;
+  pitches_thrown: number;
+  earned_runs: number;
+  hits_allowed: number;
+  walks_allowed: number;
+  strikeouts_pitched: number;
+  is_winning_pitcher: boolean;
+  is_losing_pitcher: boolean;
+  // 守備
+  putouts: number;
+  assists: number;
+  errors: number;
+}
+
+function createEmptyAccumulator(playerId: string): PlayerStatsAccumulator {
+  return {
+    player_id: playerId,
+    at_bats: 0,
+    hits: 0,
+    doubles: 0,
+    triples: 0,
+    home_runs: 0,
+    rbis: 0,
+    walks: 0,
+    strikeouts: 0,
+    stolen_bases: 0,
+    sacrifice_hits: 0,
+    sacrifice_flies: 0,
+    hit_by_pitch: 0,
+    outs_pitched: 0,
+    pitches_thrown: 0,
+    earned_runs: 0,
+    hits_allowed: 0,
+    walks_allowed: 0,
+    strikeouts_pitched: 0,
+    is_winning_pitcher: false,
+    is_losing_pitcher: false,
+    putouts: 0,
+    assists: 0,
+    errors: 0,
+  };
+}
+
+// ============================================================
+// calculateBattingStats
+// ============================================================
+
+/**
+ * 打者別の打撃統計を集計する
+ */
+export function calculateBattingStats(
+  plays: PlayByPlay[],
+  playerId: string
+): Pick<
+  PlayerStatsAccumulator,
+  | "at_bats"
+  | "hits"
+  | "doubles"
+  | "triples"
+  | "home_runs"
+  | "rbis"
+  | "walks"
+  | "strikeouts"
+  | "stolen_bases"
+  | "sacrifice_hits"
+  | "sacrifice_flies"
+  | "hit_by_pitch"
+> {
+  let at_bats = 0;
+  let hits = 0;
+  let doubles = 0;
+  let triples = 0;
+  let home_runs = 0;
+  let rbis = 0;
+  let walks = 0;
+  let strikeouts = 0;
+  let stolen_bases = 0;
+  let sacrifice_hits = 0;
+  let sacrifice_flies = 0;
+  let hit_by_pitch = 0;
+
+  for (const play of plays) {
+    const isBatter = play.batter_id === playerId;
+
+    if (isBatter) {
+      switch (play.play_result) {
+        // 安打系（打数にカウント）
+        case "single":
+          at_bats += 1;
+          hits += 1;
+          rbis += play.rbis;
+          break;
+        case "double":
+          at_bats += 1;
+          hits += 1;
+          doubles += 1;
+          rbis += play.rbis;
+          break;
+        case "triple":
+          at_bats += 1;
+          hits += 1;
+          triples += 1;
+          rbis += play.rbis;
+          break;
+        case "homerun":
+          at_bats += 1;
+          hits += 1;
+          home_runs += 1;
+          rbis += play.rbis;
+          break;
+        // アウト系（打数にカウント）
+        case "groundout":
+        case "flyout":
+        case "lineout":
+        case "popout":
+        case "strikeout_swinging":
+        case "strikeout_looking":
+        case "double_play":
+        case "dropped_third":
+        case "fielders_choice":
+        case "error":
+          at_bats += 1;
+          if (
+            play.play_result === "strikeout_swinging" ||
+            play.play_result === "strikeout_looking"
+          ) {
+            strikeouts += 1;
+          }
+          if (play.play_result === "error" || play.play_result === "fielders_choice") {
+            rbis += play.rbis;
+          }
+          if (play.play_result === "double_play") {
+            rbis += play.rbis;
+          }
+          break;
+        // 四球・死球（打数にカウントしない）
+        case "walk":
+          walks += 1;
+          rbis += play.rbis;
+          break;
+        case "intentional_walk":
+          walks += 1;
+          rbis += play.rbis;
+          break;
+        case "hit_by_pitch":
+          hit_by_pitch += 1;
+          rbis += play.rbis;
+          break;
+        // 犠打（打数にカウントしない）
+        case "sacrifice_bunt":
+          sacrifice_hits += 1;
+          rbis += play.rbis;
+          break;
+        // 犠飛（打数にカウントしない）
+        case "sacrifice_fly":
+          sacrifice_flies += 1;
+          rbis += play.rbis;
+          break;
+        // 盗塁・盗塁死は打者としてはカウントしない
+        case "stolen_base":
+        case "caught_stealing":
+          break;
+      }
+    }
+
+    // 盗塁：打者ではなく走者として（簡略化: batter_id を盗塁した選手として扱う）
+    if (play.play_result === "stolen_base" && play.batter_id === playerId) {
+      stolen_bases += 1;
+    }
+  }
+
+  return {
+    at_bats,
+    hits,
+    doubles,
+    triples,
+    home_runs,
+    rbis,
+    walks,
+    strikeouts,
+    stolen_bases,
+    sacrifice_hits,
+    sacrifice_flies,
+    hit_by_pitch,
+  };
+}
+
+// ============================================================
+// calculatePitchingStats
+// ============================================================
+
+/**
+ * 投手別の投球統計を集計する
+ */
+export function calculatePitchingStats(
+  plays: PlayByPlay[],
+  pitcherId: string
+): Pick<
+  PlayerStatsAccumulator,
+  | "outs_pitched"
+  | "pitches_thrown"
+  | "earned_runs"
+  | "hits_allowed"
+  | "walks_allowed"
+  | "strikeouts_pitched"
+> {
+  let outs_pitched = 0;
+  let pitches_thrown = 0;
+  let earned_runs = 0;
+  let hits_allowed = 0;
+  let walks_allowed = 0;
+  let strikeouts_pitched = 0;
+
+  for (const play of plays) {
+    if (play.pitcher_id !== pitcherId) continue;
+
+    // 投球数
+    pitches_thrown += play.pitch_count;
+
+    // アウト数（outs_after - outs_before ただし3アウト目のイニング跨ぎは除く）
+    const outsBefore = play.outs_before;
+    const outsAfter = play.outs_after;
+    if (outsBefore < 3) {
+      outs_pitched += outsAfter - outsBefore;
+    }
+
+    // 被安打
+    switch (play.play_result) {
+      case "single":
+      case "double":
+      case "triple":
+      case "homerun":
+        hits_allowed += 1;
+        break;
+    }
+
+    // 自責点（error_by が null の場合に発生した得点）
+    if (!play.error_by) {
+      earned_runs += play.rbis;
+    }
+
+    // 与四球（死球含む）
+    switch (play.play_result) {
+      case "walk":
+      case "intentional_walk":
+      case "hit_by_pitch":
+        walks_allowed += 1;
+        break;
+    }
+
+    // 奪三振
+    if (
+      play.play_result === "strikeout_swinging" ||
+      play.play_result === "strikeout_looking"
+    ) {
+      strikeouts_pitched += 1;
+    }
+  }
+
+  return {
+    outs_pitched,
+    pitches_thrown,
+    earned_runs,
+    hits_allowed,
+    walks_allowed,
+    strikeouts_pitched,
+  };
+}
+
+// ============================================================
+// calculateFieldingStats
+// ============================================================
+
+/**
+ * 選手のポジション番号を取得する
+ * ラインナップエントリから逆引きするか、守備番号マップを参照する
+ */
+function getFieldingNumber(
+  playerId: string,
+  lineup: LineupEntry[]
+): number | null {
+  const entry = lineup.find((e) => e.player_id === playerId);
+  if (!entry || !entry.position) return null;
+  return FIELDING_NUMBERS[entry.position] ?? null;
+}
+
+/**
+ * fielding_sequence から各選手の刺殺・補殺を解析する
+ * 例: "6-4-3" → 補殺:6,4, 刺殺:3
+ * 例: "3" → 刺殺:3
+ */
+function parseFieldingSequence(
+  sequence: string
+): { putout: number; assists: number[] } {
+  const parts = sequence.split("-").map((s) => parseInt(s.trim(), 10));
+  const valid = parts.filter((n) => !isNaN(n));
+  if (valid.length === 0) return { putout: 0, assists: [] };
+
+  return {
+    putout: valid[valid.length - 1],
+    assists: valid.slice(0, -1),
+  };
+}
+
+/**
+ * 守備別の守備統計を集計する
+ */
+export function calculateFieldingStats(
+  plays: PlayByPlay[],
+  playerId: string,
+  lineup: LineupEntry[]
+): Pick<PlayerStatsAccumulator, "putouts" | "assists" | "errors"> {
+  let putouts = 0;
+  let assists = 0;
+  let errors = 0;
+
+  const fieldingNumber = getFieldingNumber(playerId, lineup);
+
+  for (const play of plays) {
+    // 失策
+    if (play.error_by === playerId) {
+      errors += 1;
+    }
+
+    // 刺殺・補殺（fielding_sequence から判定）
+    if (play.fielding_sequence && fieldingNumber !== null) {
+      const parsed = parseFieldingSequence(play.fielding_sequence);
+      if (parsed.putout === fieldingNumber) {
+        putouts += 1;
+      }
+      if (parsed.assists.includes(fieldingNumber)) {
+        assists += 1;
+      }
+    }
+  }
+
+  return { putouts, assists, errors };
+}
+
+// ============================================================
+// aggregateAllStats
+// ============================================================
+
+/**
+ * ラインナップの全選手分の成績を一括集計する
+ */
+export function aggregateAllStats(
+  plays: PlayByPlay[],
+  lineup: LineupEntry[]
+): PlayerStatsAccumulator[] {
+  return lineup.map((entry) => {
+    const playerId = entry.player_id;
+
+    const batting = calculateBattingStats(plays, playerId);
+    const pitching = calculatePitchingStats(plays, playerId);
+    const fielding = calculateFieldingStats(plays, playerId, lineup);
+
+    const result: PlayerStatsAccumulator = {
+      player_id: playerId,
+      ...batting,
+      ...pitching,
+      is_winning_pitcher: false,
+      is_losing_pitcher: false,
+      ...fielding,
+    };
+    return result;
+  });
+}
+
+// ============================================================
+// toPlayerGameStats
+// ============================================================
+
+/**
+ * PlayerStatsAccumulator を PlayerGameStats に変換する
+ * innings_pitched = outs_pitched / 3
+ *   小数部分は .1/.2 で表現（1アウト=0.1、2アウト=0.2）
+ */
+export function toPlayerGameStats(
+  acc: PlayerStatsAccumulator,
+  gameId: string,
+  teamId: string
+): Omit<PlayerGameStats, "id" | "created_at" | "updated_at" | "player" | "players"> {
+  const wholeInnings = Math.floor(acc.outs_pitched / 3);
+  const remainingOuts = acc.outs_pitched % 3;
+  const innings_pitched = wholeInnings + remainingOuts / 10;
+
+  return {
+    game_id: gameId,
+    team_id: teamId,
+    player_id: acc.player_id,
+    // 打撃
+    at_bats: acc.at_bats,
+    hits: acc.hits,
+    doubles: acc.doubles,
+    triples: acc.triples,
+    home_runs: acc.home_runs,
+    rbis: acc.rbis,
+    walks: acc.walks,
+    strikeouts: acc.strikeouts,
+    stolen_bases: acc.stolen_bases,
+    sacrifice_hits: acc.sacrifice_hits,
+    // 守備
+    putouts: acc.putouts,
+    assists: acc.assists,
+    errors: acc.errors,
+    // 投手
+    innings_pitched,
+    pitches_thrown: acc.pitches_thrown,
+    earned_runs: acc.earned_runs,
+    hits_allowed: acc.hits_allowed,
+    walks_allowed: acc.walks_allowed,
+    strikeouts_pitched: acc.strikeouts_pitched,
+    is_winning_pitcher: acc.is_winning_pitcher,
+    is_losing_pitcher: acc.is_losing_pitcher,
+  };
+}
+
+// createEmptyAccumulator を外部からも使えるようにエクスポート
+export { createEmptyAccumulator };
