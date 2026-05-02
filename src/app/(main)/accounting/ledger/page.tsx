@@ -225,19 +225,15 @@ export default function LedgerPage() {
         )}
 
         {/* カテゴリフィルター */}
-        <div className="flex gap-2 overflow-x-auto">
+        <select
+          value={filterCategory}
+          onChange={(e) => setFilterCategory(e.target.value)}
+          className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500"
+        >
           {allCategories.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setFilterCategory(cat)}
-              className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${
-                filterCategory === cat ? "bg-gray-800 text-white" : "bg-gray-100 text-gray-600"
-              }`}
-            >
-              {cat}
-            </button>
+            <option key={cat} value={cat}>{cat}</option>
           ))}
-        </div>
+        </select>
 
         {/* サマリー */}
         <div className="grid grid-cols-3 gap-2">
