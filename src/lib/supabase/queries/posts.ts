@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Post, PostComment, PostPriority, PostCategory, LatestPost } from "@/types";
+import type { Post, PostPriority, PostCategory, LatestPost } from "@/types";
 
 type PostRow = { id: string; author_id: string; [key: string]: unknown };
 type UserRow = { id: string; display_name: string; avatar_url: string | null };

@@ -1,12 +1,11 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
  */
 async function shareChildWithRelatedGuardians(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabaseAdmin: any,
+  supabaseAdmin: SupabaseClient,
   currentUserId: string,
   newPlayerId: string,
   teamId: string

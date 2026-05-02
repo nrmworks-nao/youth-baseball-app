@@ -53,8 +53,12 @@ export async function deleteShopCategory(id: string) {
 // === 商品 ===
 
 /** Supabaseのリレーション名をShopProduct型のプロパティ名にマッピング */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapProductRelations(row: any): ShopProduct {
+type ProductRow = Record<string, unknown> & {
+  shop_product_images?: ShopProductImage[];
+  shop_product_links?: unknown[];
+};
+
+function mapProductRelations(row: ProductRow): ShopProduct {
   const { shop_product_images, shop_product_links, ...rest } = row;
   return {
     ...rest,
@@ -272,8 +276,11 @@ export async function getTeamPinnedProducts(teamId: string) {
     .eq("team_id", teamId)
     .order("sort_order", { ascending: true });
   if (error) throw error;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((row: any) => {
+  type PinnedProductRow = Record<string, unknown> & {
+    shop_products?: ProductRow | null;
+    users?: { display_name: string } | null;
+  };
+  return (data ?? []).map((row: PinnedProductRow) => {
     const { shop_products, users, ...rest } = row;
     return {
       ...rest,

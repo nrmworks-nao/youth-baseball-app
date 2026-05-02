@@ -146,15 +146,9 @@ export async function POST(req: Request) {
           await signInClient.auth.signInWithPassword({ email, password });
 
         if (signInError) {
-          console.error(
-            "既存ユーザーのサインインに失敗:",
-            signInError.message
-          );
+          console.error("LINE認証 - 既存ユーザーのsignIn失敗:", signInError);
           return NextResponse.json(
-            {
-              error: `認証エラー: ${signInError.message}`,
-              details: "既存ユーザーのサインインに失敗しました",
-            },
+            { error: "認証処理に失敗しました" },
             { status: 500 }
           );
         }
@@ -183,9 +177,9 @@ export async function POST(req: Request) {
         return response;
       }
 
-      console.error("ユーザー作成エラー:", createError.message);
+      console.error("LINE認証 - ユーザー作成エラー:", createError);
       return NextResponse.json(
-        { error: `ユーザー作成に失敗: ${createError.message}` },
+        { error: "ユーザー登録に失敗しました" },
         { status: 500 }
       );
     }
@@ -200,9 +194,9 @@ export async function POST(req: Request) {
       await signInClient.auth.signInWithPassword({ email, password });
 
     if (signInError) {
-      console.error("新規ユーザーのサインインに失敗:", signInError.message);
+      console.error("LINE認証 - 新規ユーザーのsignIn失敗:", signInError);
       return NextResponse.json(
-        { error: `サインインに失敗: ${signInError.message}` },
+        { error: "認証処理に失敗しました" },
         { status: 500 }
       );
     }
@@ -229,9 +223,7 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("LINE認証APIエラー:", err);
     return NextResponse.json(
-      {
-        error: err instanceof Error ? err.message : "不明なエラー",
-      },
+      { error: "内部エラーが発生しました" },
       { status: 500 }
     );
   }
