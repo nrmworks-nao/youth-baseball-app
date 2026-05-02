@@ -36,7 +36,6 @@ export async function initializeLiff(): Promise<void> {
   try {
     await liff.init({ liffId: LIFF_ID });
     isInitialized = true;
-    console.log("LIFF初期化成功");
   } catch (error) {
     console.error("LIFF初期化に失敗しました:", error);
     throw error;
@@ -81,14 +80,12 @@ export async function loginWithLine(): Promise<LoginResult> {
     const accessToken = liff.getAccessToken();
 
     if (accessToken) {
-      console.log("LIFFアクセストークン取得成功 → サーバー認証開始");
       return await authenticateWithServer({ accessToken });
     }
 
     // アクセストークンが取得できない場合はプロフィールで認証（フォールバック）
     try {
       const profile = await liff.getProfile();
-      console.log("LINEプロフィール取得:", profile.displayName);
       return await authenticateWithServer({
         lineUserId: profile.userId,
         displayName: profile.displayName,
@@ -118,31 +115,17 @@ export async function loginWithLine(): Promise<LoginResult> {
       sessionStorage.removeItem("liff_auth_started");
     }
 
-    console.warn(
-      "LINE認証コールバック検知: isLoggedIn=false, callback=",
-      callbackDetected,
-      "attempted=",
-      authAttempted
-    );
-
     // アクセストークンが取得できるか試行
     const accessToken = liff.getAccessToken();
     if (accessToken) {
-      console.log("フォールバック: アクセストークン取得成功");
       return await authenticateWithServer({ accessToken });
     }
 
     // IDトークンが取得できるか試行
     const idToken = liff.getIDToken();
     if (idToken) {
-      console.log("フォールバック: IDトークン取得成功");
       return await authenticateWithServer({ idToken });
     }
-
-    // すべて失敗 → ループせずエラーを表示
-    console.error(
-      "LINE認証コールバック処理失敗: LIFFセッション未確立、トークン取得不可"
-    );
     return {
       success: false,
       redirectTo: "/login",
@@ -155,7 +138,6 @@ export async function loginWithLine(): Promise<LoginResult> {
   if (typeof window !== "undefined") {
     sessionStorage.setItem("liff_auth_started", "1");
   }
-  console.log("LINEログイン画面へリダイレクト開始");
   liff.login({ redirectUri: window.location.origin + "/login" });
   return { success: false, redirectTo: "/login" };
 }
@@ -196,7 +178,6 @@ async function authenticateWithServer(authData: {
         access_token: data.session.access_token,
         refresh_token: data.session.refresh_token,
       });
-      console.log("Supabaseセッション設定完了");
     }
 
     // 成功時にフラグをクリア

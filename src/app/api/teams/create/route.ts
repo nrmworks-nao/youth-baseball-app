@@ -52,7 +52,6 @@ export async function POST(req: Request) {
       inviteCode += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     // チーム作成
-    console.log("チーム作成開始:", { name: name.trim(), userId });
     const { data: team, error: teamError } = await supabaseAdmin
       .from("teams")
       .insert({
@@ -83,15 +82,12 @@ export async function POST(req: Request) {
       display_title: null,
       is_active: true,
     };
-    console.log("team_members INSERT:", memberPayload);
 
-    const { data: memberData, error: memberError } = await supabaseAdmin
+    const { error: memberError } = await supabaseAdmin
       .from("team_members")
       .insert(memberPayload)
       .select()
       .single();
-
-    console.log("team_members INSERT結果:", { memberData, memberError });
 
     if (memberError) {
       console.error("メンバー追加エラー:", memberError);

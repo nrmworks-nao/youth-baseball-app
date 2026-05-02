@@ -49,10 +49,6 @@ export async function POST(req: Request) {
         displayName: profileData.displayName,
         pictureUrl: profileData.pictureUrl,
       };
-      console.log(
-        "LINE APIでプロフィール取得成功:",
-        lineProfile.displayName
-      );
     } else if (idToken) {
       // 方式2: IDトークンを検証
       const channelId = process.env.LINE_LOGIN_CHANNEL_ID || "";
@@ -91,14 +87,9 @@ export async function POST(req: Request) {
         displayName: tokenData.name,
         pictureUrl: tokenData.picture,
       };
-      console.log("IDトークン検証成功:", lineProfile.displayName);
     } else if (lineUserId && displayName) {
       // 方式3: クライアントから直接送信（フォールバック、後方互換）
       lineProfile = { userId: lineUserId, displayName, pictureUrl };
-      console.log(
-        "クライアント送信データ使用（未検証）:",
-        lineProfile.displayName
-      );
     } else {
       return NextResponse.json(
         {

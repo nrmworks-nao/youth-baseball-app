@@ -24,7 +24,6 @@ export default function OnboardingPage() {
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) {
-        console.log("onboarding - session user.id:", session.user.id);
         setUserId(session.user.id);
 
         // 既にチームに所属している場合は /home にリダイレクト
@@ -36,12 +35,10 @@ export default function OnboardingPage() {
           .limit(1);
 
         if (existingMemberships && existingMemberships.length > 0) {
-          console.log("onboarding - 既にチーム所属済み、/homeへリダイレクト");
           window.location.href = "/home";
           return;
         }
       } else {
-        console.log("onboarding - セッションなし、/loginへリダイレクト");
         window.location.href = "/login";
       }
     });
@@ -57,7 +54,6 @@ export default function OnboardingPage() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      console.log("onboarding - チーム作成リクエスト userId:", userId);
       const res = await fetch("/api/teams/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -71,16 +67,11 @@ export default function OnboardingPage() {
       });
 
       const data = await res.json();
-      console.log("onboarding - チーム作成レスポンス:", data);
 
       if (!res.ok) {
         setErrorMessage(data.error || "チームの作成に失敗しました");
         return;
       }
-
-      // チーム作成成功後、セッションのuser.idでteam_membersが参照できることを確認
-      const { data: { session } } = await supabase.auth.getSession();
-      console.log("onboarding - 遷移前のsession user.id:", session?.user?.id);
 
       window.location.href = "/home";
     } catch (error) {

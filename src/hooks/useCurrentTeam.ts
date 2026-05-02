@@ -27,12 +27,10 @@ export function useCurrentTeam() {
       // セッション復元を待つ: getSession() で現在のセッションを確認
       const { data: sessionData } = await supabase.auth.getSession();
       const sessionUser = sessionData.session?.user;
-      console.log("useCurrentTeam - session user:", sessionUser?.id ?? "null", "retryCount:", retryCount);
 
       if (!sessionUser) {
         // セッション未確立の場合、リトライ（ページリロード直後のタイミング対策）
         if (retryCount < 3) {
-          console.log(`useCurrentTeam - セッション未確立、${retryCount + 1}回目のリトライ (1秒後)`);
           setTimeout(() => fetchTeams(retryCount + 1), 1000);
           return; // isLoading は true のまま維持
         }
@@ -45,8 +43,6 @@ export function useCurrentTeam() {
         .select("id, permission_group, is_admin, teams(*)")
         .eq("user_id", sessionUser.id)
         .eq("is_active", true);
-
-      console.log("useCurrentTeam - query result:", { dataCount: data?.length, error });
 
       if (error) throw error;
 
@@ -61,7 +57,6 @@ export function useCurrentTeam() {
 
       // チーム作成直後のタイミング問題対策: 結果が空で再試行回数が残っている場合リトライ
       if (teamList.length === 0 && retryCount < 3) {
-        console.log(`useCurrentTeam - チーム未検出、${retryCount + 1}回目のリトライ (1秒後)`);
         setTimeout(() => fetchTeams(retryCount + 1), 1000);
         return; // isLoading は true のまま維持
       }
