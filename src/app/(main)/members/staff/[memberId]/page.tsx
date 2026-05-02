@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Image from "next/image";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
@@ -113,9 +114,11 @@ export default function StaffDetailPage() {
           {/* プロフィール写真 */}
           <div className="relative h-28 w-28 overflow-hidden rounded-full border-4 border-blue-200 bg-gray-200 shadow-lg">
             {user.avatar_url ? (
-              <img
+              <Image
                 src={user.avatar_url}
                 alt={user.display_name}
+                width={112}
+                height={112}
                 className="h-full w-full object-cover"
               />
             ) : (

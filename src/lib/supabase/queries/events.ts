@@ -1,6 +1,6 @@
 import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
-import type { Event, EventAttendance, AttendanceStatus, EventType } from "@/types";
+import type { Event, EventAttendance, EventType } from "@/types";
 
 /** RRULE 構文バリデーション */
 function validateRRule(rrule: string): void {

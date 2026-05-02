@@ -30,7 +30,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
-  const applyTheme = useCallback((_t: Theme) => {
+  const applyTheme = useCallback(() => {
     // ライトモード固定
     document.documentElement.classList.remove("dark");
     setResolvedTheme("light");
@@ -40,14 +40,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (t: Theme) => {
       setThemeState(t);
       localStorage.setItem("theme", t);
-      applyTheme(t);
+      applyTheme();
     },
     [applyTheme]
   );
 
   useEffect(() => {
     // ライトモード固定
-    applyTheme("light");
+    applyTheme();
   }, [applyTheme]);
 
   return (

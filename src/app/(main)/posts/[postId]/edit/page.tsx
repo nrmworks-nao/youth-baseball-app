@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -236,7 +237,7 @@ export default function EditPostPage() {
           <div className="flex flex-wrap gap-2">
             {imageUrls.map((url, i) => (
               <div key={i} className="relative">
-                <img src={url} alt="" className="h-20 w-20 rounded-lg object-cover" />
+                <Image src={url} alt="" width={80} height={80} unoptimized className="h-20 w-20 rounded-lg object-cover" />
                 <button
                   className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-[10px] text-white"
                   onClick={() => setImageUrls((prev) => prev.filter((_, j) => j !== i))}

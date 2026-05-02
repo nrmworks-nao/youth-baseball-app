@@ -3,13 +3,13 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
-import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { supabase } from "@/lib/supabase/client";
 import {
@@ -488,10 +488,12 @@ export default function AlbumUploadPage() {
             <div className="mt-3 grid grid-cols-4 gap-2">
               {files.map((fp, index) => (
                 <div key={index} className="relative aspect-square">
-                  <img
+                  <Image
                     src={fp.preview}
                     alt=""
-                    className="h-full w-full rounded-lg object-cover"
+                    fill
+                    unoptimized
+                    className="rounded-lg object-cover"
                   />
                   {fp.status === "uploading" && (
                     <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/50">

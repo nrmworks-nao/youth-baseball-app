@@ -3,7 +3,6 @@ import type {
   TeamProfile,
   InterTeamMessage,
   MatchRequest,
-  MatchRequestDate,
   HeadToHeadRecord,
 } from "@/types";
 
@@ -26,7 +25,7 @@ export async function searchTeams(params?: {
 
   // 2. team_id リストで teams テーブルから情報を取得
   const teamIds = profiles.map((p) => p.team_id);
-  let teamsQuery = supabase
+  const teamsQuery = supabase
     .from("teams")
     .select("id, name, region, league, logo_url")
     .in("id", teamIds);

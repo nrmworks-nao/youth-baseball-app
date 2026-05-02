@@ -29,7 +29,6 @@ export default function MembersPage() {
   const { currentMembership } = useCurrentTeam();
   const { canManageMembersPage } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentMemberIsAdmin, setCurrentMemberIsAdmin] = useState(false);
   const [pendingMembers, setPendingMembers] = useState<TeamMember[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -53,8 +52,6 @@ export default function MembersPage() {
         setIsLoading(false);
         return;
       }
-      setCurrentUserId(user.id);
-
       const { data: memberData } = await supabase
         .from("team_members")
         .select("team_id, is_admin")
@@ -270,7 +267,6 @@ export default function MembersPage() {
                   {editingId === member.id ? (
                     <MemberEditForm
                       member={member}
-                      teamId={teamId!}
                       onClose={() => setEditingId(null)}
                       onSave={() => {
                         setEditingId(null);
@@ -357,13 +353,11 @@ export default function MembersPage() {
 
 function MemberEditForm({
   member,
-  teamId,
   onClose,
   onSave,
   onError,
 }: {
   member: TeamMember;
-  teamId: string;
   onClose: () => void;
   onSave: () => void;
   onError: (msg: string) => void;

@@ -453,7 +453,7 @@ export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
   const eventId = params.eventId as string;
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [event, setEvent] = useState<Event | null>(null);

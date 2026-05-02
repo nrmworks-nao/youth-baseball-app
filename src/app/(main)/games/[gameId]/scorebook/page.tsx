@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
@@ -615,9 +616,12 @@ export default function ScorebookPage() {
               <div className="grid grid-cols-2 gap-2">
                 {newImages.map((img) => (
                   <div key={img.id} className="relative">
-                    <img
+                    <Image
                       src={img.previewUrl}
                       alt="プレビュー"
+                      width={400}
+                      height={128}
+                      unoptimized
                       className="h-32 w-full rounded-lg object-cover"
                     />
                     <button
@@ -667,9 +671,11 @@ export default function ScorebookPage() {
               <div className="grid grid-cols-2 gap-2">
                 {existingImages.map((img) => (
                   <div key={img.id} className="relative">
-                    <img
+                    <Image
                       src={img.image_url}
                       alt={`スコアブック ${img.sort_order + 1}`}
+                      width={400}
+                      height={128}
                       className="h-32 w-full cursor-pointer rounded-lg object-cover"
                       role="button"
                       tabIndex={0}
@@ -740,9 +746,11 @@ export default function ScorebookPage() {
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
             onClick={() => setSelectedImage(null)}
           >
-            <img
+            <Image
               src={selectedImage}
               alt="拡大画像"
+              width={1200}
+              height={900}
               className="max-h-[90vh] max-w-[90vw] object-contain"
             />
             <button

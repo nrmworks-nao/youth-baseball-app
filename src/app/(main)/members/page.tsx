@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Search, ArrowUp, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
@@ -333,9 +334,11 @@ export default function MembersPage() {
                       {/* 顔写真 */}
                       <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-gray-100 bg-gray-200 shadow-sm">
                         {player.card_photo_url ? (
-                          <img
+                          <Image
                             src={player.card_photo_url}
                             alt={player.name}
+                            width={56}
+                            height={56}
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -462,9 +465,11 @@ export default function MembersPage() {
                       {/* プロフィール写真 */}
                       <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-white bg-gray-200 shadow-sm">
                         {staff.avatar_url ? (
-                          <img
+                          <Image
                             src={staff.avatar_url}
                             alt={staff.display_name}
+                            width={56}
+                            height={56}
                             className="h-full w-full object-cover"
                           />
                         ) : (

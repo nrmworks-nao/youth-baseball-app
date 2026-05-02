@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -243,10 +244,12 @@ export default function PostDetailPage() {
             {post.image_urls && post.image_urls.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {post.image_urls.map((url, i) => (
-                  <img
+                  <Image
                     key={i}
                     src={url}
                     alt=""
+                    width={400}
+                    height={192}
                     className="max-h-48 rounded-lg object-cover"
                   />
                 ))}

@@ -149,7 +149,7 @@ export default function GameEditPage() {
       }
     };
     load();
-  }, [currentTeam, teamLoading, gameId]);
+  }, [currentTeam, teamLoading, gameId, setLineup, setSubstitutes]);
 
   // スコアから結果を自動判定
   useEffect(() => {

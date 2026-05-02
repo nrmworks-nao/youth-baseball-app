@@ -1,0 +1,5 @@
+- [F-CAL-001 実装パターン](f-cal-001-patterns.md) — rrule/繰り返しイベント展開・集合情報フィールド追加の実装パターン
+- [レビュー指摘修正パターン](review-fix-patterns.md) — Supabase join型アサーション・RLS WITH CHECK・フロントエンドとRLS権限統一・共有フック抽出パターン
+- [F-SCR-002 AIスコアブック解析パターン](f-scr-002-patterns.md) — AI解析UI・選手マッチング・player-matching関数名・cn importパス・型安全実装パターン
+- [通知・ショップ実装パターン](notification-shop-patterns.md) — sendNotification呼び出し・is_team_supply追加・ピン留めコメントのローカル変数退避パターン
+- [ESLint flat config + eslint-config-next パターン](eslint-flat-config-pattern.md) — ESLint 9フラット設定でFlatCompatを使ってnext/core-web-vitalsを読み込む方法

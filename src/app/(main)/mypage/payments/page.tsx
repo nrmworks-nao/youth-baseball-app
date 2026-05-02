@@ -28,7 +28,7 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 export default function MyPaymentsPage() {
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { isLoading: teamLoading } = useCurrentTeam();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<PaymentWithInvoice[]>([]);

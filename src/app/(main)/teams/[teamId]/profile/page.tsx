@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -168,9 +169,11 @@ export default function TeamProfilePage() {
           <CardContent className="py-4">
             <div className="flex items-center justify-center">
               {profile.team?.logo_url ? (
-                <img
+                <Image
                   src={profile.team.logo_url}
                   alt={teamName}
+                  width={80}
+                  height={80}
                   className="h-20 w-20 rounded-full object-cover"
                 />
               ) : (

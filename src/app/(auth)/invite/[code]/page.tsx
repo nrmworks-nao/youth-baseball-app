@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -10,7 +11,6 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
-import { isAlreadyMember } from "@/lib/supabase/queries/members";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import type { Team } from "@/types";
 
@@ -454,10 +454,6 @@ export default function InvitePage() {
       if (data.playerIds && data.playerIds.length > 0) {
         const hasNewPlayers = showNewPlayerForm || !hasExistingPlayers;
         if (hasNewPlayers) {
-          // 新規選手のファイルを持つもののみ抽出
-          const newPlayersWithPhotos = newPlayers
-            .filter((p: PlayerEntry) => p.name.trim() && p.photoFile);
-
           // playerIdsのうち、既存選手分を除いたものが新規選手のID
           const existingIds = selectedChildren
             .filter((c: ChildSelection) => c.type === "existing")
@@ -689,9 +685,11 @@ export default function InvitePage() {
             className="relative group"
           >
             {player.photoPreview ? (
-              <img
+              <Image
                 src={player.photoPreview}
                 alt="プレビュー"
+                width={64}
+                height={64}
                 className="w-16 h-16 rounded-full object-cover border-2 border-gray-200"
               />
             ) : (

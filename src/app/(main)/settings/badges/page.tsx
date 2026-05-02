@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { usePermission } from "@/hooks/usePermission";
 import { getBadges, createCustomBadge, updateBadge, awardBadge } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getBadgeIcon } from "@/lib/supabase/badges";
@@ -34,8 +33,7 @@ const CATEGORIES: { key: BadgeCategory; label: string }[] = [
 ];
 
 export default function BadgeManagementPage() {
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { isAdmin } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
 
   const [badges, setBadges] = useState<KidsBadge[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);

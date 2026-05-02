@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -292,7 +293,7 @@ export default function HomePage() {
                   >
                     <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 overflow-hidden">
                       {imageUrl ? (
-                        <img src={imageUrl} alt={product?.name} loading="lazy" className="h-full w-full object-cover" />
+                        <Image src={imageUrl} alt={product?.name ?? ""} width={48} height={48} className="h-full w-full object-cover" />
                       ) : (
                         <span className="text-xl" aria-hidden="true">🛍️</span>
                       )}

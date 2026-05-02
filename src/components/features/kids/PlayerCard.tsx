@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
 
 const StatsRadarChart = dynamic(
@@ -104,9 +105,11 @@ export function PlayerCard({
           {/* 顔写真 */}
           <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-white bg-gray-200 shadow-sm">
             {photoUrl ? (
-              <img
+              <Image
                 src={photoUrl}
                 alt={name}
+                width={56}
+                height={56}
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -199,9 +202,11 @@ export function PlayerCard({
         {/* 顔写真 */}
         <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border-3 border-white bg-gray-200 shadow-md">
           {photoUrl ? (
-            <img
+            <Image
               src={photoUrl}
               alt={name}
+              width={96}
+              height={96}
               className="h-full w-full object-cover"
             />
           ) : (

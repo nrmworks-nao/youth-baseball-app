@@ -10,7 +10,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getPosts, getUnreadCount, markAsRead } from "@/lib/supabase/queries/posts";
+import { getPosts } from "@/lib/supabase/queries/posts";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority } from "@/types";

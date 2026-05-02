@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Heart } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -144,9 +145,11 @@ export default function TeamSearchPage() {
       <Card className="p-4 transition-colors hover:bg-gray-50">
         <div className="flex items-start gap-3">
           {profile.team?.logo_url ? (
-            <img
+            <Image
               src={profile.team.logo_url}
               alt={profile.team?.name ?? "チームロゴ"}
+              width={48}
+              height={48}
               className="h-12 w-12 shrink-0 rounded-lg object-cover"
             />
           ) : (

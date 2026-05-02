@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,7 +83,7 @@ const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 };
 
 export default function MyPage() {
-  const { currentTeam, currentMembership } = useCurrentTeam();
+  const { currentTeam } = useCurrentTeam();
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<User | null>(null);
   const [myTeams, setMyTeams] = useState<TeamWithRole[]>([]);
@@ -475,9 +476,11 @@ export default function MyPage() {
             <div className="flex items-center gap-4">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
                 {profile?.avatar_url ? (
-                  <img
+                  <Image
                     src={profile.avatar_url}
                     alt="プロフィール画像"
+                    width={64}
+                    height={64}
                     className="h-16 w-16 rounded-full object-cover"
                   />
                 ) : (

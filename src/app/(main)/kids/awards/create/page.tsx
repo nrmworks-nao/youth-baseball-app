@@ -10,7 +10,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { createAward, getAwards } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { supabase } from "@/lib/supabase/client";
-import type { AwardCategory, Player, Award } from "@/types";
+import type { AwardCategory, Player } from "@/types";
 
 const AWARD_CATEGORIES: { key: AwardCategory; label: string; icon: string; description: string }[] = [
   { key: "mvp", label: "MVP", icon: "🏆", description: "今週最も活躍した選手" },
@@ -45,13 +45,6 @@ export default function CreateAwardPage() {
       ]);
 
       const now = new Date();
-      const oneMonthAgo = new Date(now);
-      oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
-      // 直近1ヶ月の受賞者を特定
-      const recentAwards = awardsData.filter(
-        (a) => new Date(a.awarded_at) >= oneMonthAgo
-      );
       const lastAwardMap = new Map<string, Date>();
       for (const a of awardsData) {
         const d = new Date(a.awarded_at);

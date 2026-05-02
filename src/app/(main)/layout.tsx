@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
@@ -190,9 +191,10 @@ function SidebarTeamBanner() {
       <div className="relative h-20 overflow-hidden">
         {/* バナー背景 */}
         {currentTeam?.banner_url ? (
-          <img
+          <Image
             src={currentTeam.banner_url}
             alt=""
+            fill
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
@@ -207,9 +209,11 @@ function SidebarTeamBanner() {
           <div className="flex items-center gap-3">
             {/* ロゴ */}
             {currentTeam?.logo_url ? (
-              <img
+              <Image
                 src={currentTeam.logo_url}
                 alt=""
+                width={32}
+                height={32}
                 className="w-8 h-8 rounded-full object-cover border-2 border-white"
               />
             ) : (
@@ -295,9 +299,10 @@ function TeamBrandingHeader({
       <div className="relative h-20">
         {/* バナー背景 */}
         {currentTeam?.banner_url ? (
-          <img
+          <Image
             src={currentTeam.banner_url}
             alt=""
+            fill
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
@@ -312,9 +317,11 @@ function TeamBrandingHeader({
           <div className="flex items-center gap-3">
             {/* ロゴ */}
             {currentTeam?.logo_url ? (
-              <img
+              <Image
                 src={currentTeam.logo_url}
                 alt=""
+                width={32}
+                height={32}
                 className="w-8 h-8 rounded-full object-cover border-2 border-white"
               />
             ) : (

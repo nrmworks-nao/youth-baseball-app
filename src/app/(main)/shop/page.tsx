@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Settings } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
@@ -10,23 +11,6 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { ShopCategory, ShopProduct, TeamPinnedProduct } from "@/types";
-
-function StarRating({ rating }: { rating: number }) {
-  return (
-    <div className="flex gap-0.5">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <svg
-          key={star}
-          className={`h-3.5 w-3.5 ${star <= rating ? "text-yellow-400" : "text-gray-200"}`}
-          fill="currentColor"
-          viewBox="0 0 20 20"
-        >
-          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-        </svg>
-      ))}
-    </div>
-  );
-}
 
 export default function ShopPage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
@@ -118,7 +102,7 @@ export default function ShopPage() {
                     <div className="flex gap-3">
                       <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 overflow-hidden">
                         {imageUrl ? (
-                          <img src={imageUrl} alt={product?.name} loading="lazy" className="h-full w-full max-w-full object-cover" />
+                          <Image src={imageUrl} alt={product?.name ?? ""} width={64} height={64} className="h-full w-full max-w-full object-cover" />
                         ) : (
                           <svg className="h-8 w-8 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
@@ -195,7 +179,7 @@ export default function ShopPage() {
                   <div className="flex gap-3 p-2 sm:hidden">
                     <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100">
                       {imageUrl ? (
-                        <img src={imageUrl} alt={product.name} loading="lazy" className="h-full w-full object-cover" />
+                        <Image src={imageUrl} alt={product.name} width={96} height={96} className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center">
                           <svg className="h-8 w-8 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
@@ -223,7 +207,7 @@ export default function ShopPage() {
                   <div className="hidden sm:block">
                     <div className="flex h-28 items-center justify-center bg-gray-100 overflow-hidden">
                       {imageUrl ? (
-                        <img src={imageUrl} alt={product.name} loading="lazy" className="h-full w-full max-w-full object-cover" />
+                        <Image src={imageUrl} alt={product.name} width={400} height={112} className="h-full w-full max-w-full object-cover" />
                       ) : (
                         <svg className="h-10 w-10 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />

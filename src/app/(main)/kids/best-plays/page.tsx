@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
@@ -97,9 +98,11 @@ export default function BestPlaysPage() {
                       {/* 写真枠 */}
                       <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-lg bg-orange-100 text-2xl">
                         {play.photo_url ? (
-                          <img
+                          <Image
                             src={play.photo_url}
                             alt={play.title}
+                            width={56}
+                            height={56}
                             className="h-full w-full rounded-lg object-cover"
                           />
                         ) : (

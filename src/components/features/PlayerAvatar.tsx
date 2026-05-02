@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 interface PlayerAvatarProps {
   player: {
     name: string;
@@ -15,6 +17,13 @@ const sizeClasses = {
   md: "w-12 h-12 text-sm",
   lg: "w-16 h-16 text-lg",
   xl: "w-24 h-24 text-2xl",
+};
+
+const sizePx = {
+  sm: 32,
+  md: 48,
+  lg: 64,
+  xl: 96,
 };
 
 const numberSizeClasses = {
@@ -34,9 +43,11 @@ export function PlayerAvatar({
   return (
     <div className="relative flex-shrink-0">
       {player.card_photo_url ? (
-        <img
+        <Image
           src={player.card_photo_url}
           alt={player.name}
+          width={sizePx[size]}
+          height={sizePx[size]}
           className={`${sizeClasses[size]} rounded-full object-cover border-2 border-gray-200`}
         />
       ) : (

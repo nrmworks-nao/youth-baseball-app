@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -230,9 +231,10 @@ export default function SettingsPage() {
         <Card className="overflow-hidden">
           <div className="relative h-[120px]">
             {team?.banner_url ? (
-              <img
+              <Image
                 src={team.banner_url}
                 alt="チームバナー"
+                fill
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (
@@ -270,9 +272,11 @@ export default function SettingsPage() {
               <div className="flex items-center gap-4">
                 <div className="relative">
                   {team?.logo_url ? (
-                    <img
+                    <Image
                       src={team.logo_url}
                       alt="チームロゴ"
+                      width={80}
+                      height={80}
                       className="w-20 h-20 rounded-full object-cover border-2 border-gray-200"
                     />
                   ) : (

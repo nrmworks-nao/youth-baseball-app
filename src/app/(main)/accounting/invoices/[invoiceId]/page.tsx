@@ -40,7 +40,7 @@ export default function InvoiceDetailPage() {
   const router = useRouter();
   const params = useParams();
   const invoiceId = params.invoiceId as string;
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canManageAccounting, hasPermission } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false

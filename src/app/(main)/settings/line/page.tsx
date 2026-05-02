@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -19,8 +18,6 @@ export default function LineSettingsPage() {
   const [config, setConfig] = useState<TeamLineConfig | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-
   // ローカル編集状態
   const [isActive, setIsActive] = useState(false);
   const [notifyPost, setNotifyPost] = useState(true);
@@ -56,22 +53,6 @@ export default function LineSettingsPage() {
       fetchData();
     }
   }, [teamLoading, currentTeam, fetchData]);
-
-  const handleSave = async () => {
-    if (!currentTeam) return;
-    setIsSaving(true);
-    try {
-      const updated = await upsertTeamLineConfig({
-        team_id: currentTeam.id,
-        is_active: isActive,
-      });
-      setConfig(updated);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setIsSaving(false);
-    }
-  };
 
   const handleToggle = async (field: string, value: boolean) => {
     if (!currentTeam) return;

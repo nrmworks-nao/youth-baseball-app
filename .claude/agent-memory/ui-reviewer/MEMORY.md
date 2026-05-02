@@ -1,0 +1,1 @@
+- [Recurring Patterns](recurring_patterns.md) — 複数コミットで繰り返し発生するUIパターンの注意点

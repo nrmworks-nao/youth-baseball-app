@@ -14,7 +14,6 @@ import {
   getGameStats,
   upsertPlayerGameStats,
 } from "@/lib/supabase/queries/games";
-import type { PlayerGameStats } from "@/types";
 
 type StatsTab = "batting" | "pitching" | "fielding";
 

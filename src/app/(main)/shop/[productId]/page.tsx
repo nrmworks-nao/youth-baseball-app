@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -169,9 +170,11 @@ export default function ProductDetailPage() {
           >
             <X className="h-8 w-8" />
           </button>
-          <img
+          <Image
             src={lightboxUrl}
             alt={product.name}
+            width={1200}
+            height={900}
             className="max-w-[90vw] max-h-[80vh] object-contain"
             onClick={(e) => e.stopPropagation()}
           />
@@ -324,9 +327,11 @@ export default function ProductDetailPage() {
                     onClick={() => setLightboxUrl(img.image_url!)}
                     className="cursor-pointer"
                   >
-                    <img
-                      src={img.image_url}
+                    <Image
+                      src={img.image_url!}
                       alt={product.name}
+                      width={96}
+                      height={96}
                       className="h-20 w-20 sm:h-24 sm:w-24 rounded-lg object-cover"
                     />
                   </button>
