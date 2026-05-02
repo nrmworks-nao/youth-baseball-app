@@ -46,7 +46,6 @@ export async function getPlayByPlays(gameId: string) {
     `)
     .eq("game_id", gameId)
     .order("inning", { ascending: true })
-    .order("inning_half", { ascending: true })
     .order("play_number", { ascending: true });
   if (error) throw error;
   return data as PlayByPlay[];
