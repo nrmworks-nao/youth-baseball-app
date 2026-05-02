@@ -3,6 +3,9 @@
 import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
 
+// チーム間連携管理権限のロールセット（canManageInterTeam と同期）
+export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
+
 /**
  * 権限チェック用フック
  * permission_group で役割判定、is_admin でサイト管理者判定を行う
@@ -66,7 +69,7 @@ export function usePermission(
 
   // チーム間管理権限
   const canManageInterTeam = useCallback((): boolean => {
-    return hasPermission(["director", "president", "vice_president"]);
+    return hasPermission(INTER_TEAM_PERMISSION_GROUPS);
   }, [hasPermission]);
 
   // 会費管理権限

@@ -24,6 +24,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { INTER_TEAM_PERMISSION_GROUPS } from "@/hooks/usePermission";
 import { getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
@@ -135,7 +136,7 @@ const SIDEBAR_ITEMS: {
     icon: Search,
     iconColor: "text-cyan-500",
     bgColor: "bg-cyan-50",
-    requiredPermissions: ["director", "president", "vice_president"],
+    requiredPermissions: INTER_TEAM_PERMISSION_GROUPS,
   },
   { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
   { href: "/settings", label: "設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
@@ -451,7 +452,7 @@ function useUnreadNotificationCount() {
 }
 
 function useTeamMembershipGuard() {
-  const { teams, isLoading } = useCurrentTeam();
+  const { teams, currentMembership, isLoading } = useCurrentTeam();
   const router = useRouter();
 
   useEffect(() => {
@@ -462,7 +463,7 @@ function useTeamMembershipGuard() {
     }
   }, [isLoading, teams, router]);
 
-  return { isLoading, hasTeam: teams.length > 0 };
+  return { isLoading, hasTeam: teams.length > 0, currentMembership };
 }
 
 export default function MainLayout({
@@ -473,9 +474,8 @@ export default function MainLayout({
   const pathname = usePathname();
   const unreadPostCount = useUnreadPostCount();
   const unreadNotificationCount = useUnreadNotificationCount();
-  const { isLoading: guardLoading, hasTeam } = useTeamMembershipGuard();
+  const { isLoading: guardLoading, hasTeam, currentMembership } = useTeamMembershipGuard();
   const userLabel = useCurrentUserDisplay();
-  const { currentMembership } = useCurrentTeam();
   const isAdminUser = currentMembership?.is_admin ?? false;
   const permissionGroup = currentMembership?.permission_group ?? null;
   const visibleSidebarItems = SIDEBAR_ITEMS.filter((item) => {
