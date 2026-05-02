@@ -113,6 +113,12 @@ export default function GameDetailPage() {
         {/* スコアボード */}
         <Card>
           <CardContent className="p-4">
+            {game.status === "in_progress" && (
+              <div className="mb-2 flex items-center gap-1.5">
+                <span className="inline-block h-2 w-2 rounded-full bg-green-500 animate-pulse" />
+                <span className="text-xs font-medium text-green-600">試合中</span>
+              </div>
+            )}
             <div className="mb-3 flex items-center gap-2">
               <Badge variant="game">
                 {GAME_TYPE_LABEL[game.game_type]}
@@ -472,6 +478,27 @@ export default function GameDetailPage() {
 
         {/* アクションボタン */}
         <div className="grid grid-cols-2 gap-3">
+          {(!game.status || game.status === "scheduled") && canEditGame && (
+            <Link href={`/games/${gameId}/live`} className="col-span-2">
+              <Button className="w-full text-sm bg-green-600 hover:bg-green-700">
+                試合開始
+              </Button>
+            </Link>
+          )}
+          {game.status === "in_progress" && canEditGame && (
+            <Link href={`/games/${gameId}/live`} className="col-span-2">
+              <Button className="w-full text-sm bg-blue-600 hover:bg-blue-700">
+                試合を続ける
+              </Button>
+            </Link>
+          )}
+          {game.status === "completed" && (
+            <Link href={`/games/${gameId}/scoresheet`}>
+              <Button variant="outline" className="w-full text-sm">
+                スコアシート
+              </Button>
+            </Link>
+          )}
           <Link href={`/games/${gameId}/scorebook`}>
             <Button variant="outline" className="w-full text-sm">
               スコアブック

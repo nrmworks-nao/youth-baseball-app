@@ -42,6 +42,9 @@ export async function createGame(data: {
   inning_scores?: InningScore[];
   notes?: string;
   created_by: string;
+  total_innings?: number;
+  is_home?: boolean;
+  status?: "scheduled" | "in_progress" | "completed" | "cancelled";
 }) {
   const { data: game, error } = await supabase
     .from("games")

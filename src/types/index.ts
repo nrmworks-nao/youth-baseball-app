@@ -57,6 +57,9 @@ export interface Team {
   invite_code?: string;
   invite_expires_at?: string | null;
   require_approval: boolean;
+  public_page_enabled?: boolean;
+  show_player_names?: boolean;
+  show_player_stats?: boolean;
   created_at: string;
 }
 

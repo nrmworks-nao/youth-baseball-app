@@ -42,6 +42,8 @@ export default function GameCreatePage() {
     score_team: "",
     score_opponent: "",
     notes: "",
+    total_innings: 7,
+    is_home: false,
   });
   const [innings, setInnings] = useState(7);
   const [inningScores, setInningScores] = useState<InningScoreEntry[]>(
@@ -170,6 +172,9 @@ export default function GameCreatePage() {
         inning_scores: parsedInningScores,
         notes: formData.notes || undefined,
         created_by: user.id,
+        total_innings: formData.total_innings,
+        is_home: formData.is_home,
+        status: "scheduled",
       });
 
       // 先発選手を登録
@@ -286,6 +291,34 @@ export default function GameCreatePage() {
                 { value: "league", label: "リーグ戦" },
               ]}
             />
+            {/* 先攻・後攻 */}
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-700">先攻・後攻</label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, is_home: false })}
+                  className={`min-h-[44px] flex-1 rounded-md border px-3 py-2 text-xs font-medium ${
+                    !formData.is_home
+                      ? "border-green-500 bg-green-50 text-green-700"
+                      : "border-gray-200 text-gray-600"
+                  }`}
+                >
+                  先攻（表から攻撃）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, is_home: true })}
+                  className={`min-h-[44px] flex-1 rounded-md border px-3 py-2 text-xs font-medium ${
+                    formData.is_home
+                      ? "border-green-500 bg-green-50 text-green-700"
+                      : "border-gray-200 text-gray-600"
+                  }`}
+                >
+                  後攻（裏から攻撃）
+                </button>
+              </div>
+            </div>
             <Select
               label="試合結果"
               value={formData.result}
