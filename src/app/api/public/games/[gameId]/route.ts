@@ -5,7 +5,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ gameId: string }> }
 ) {
   const { gameId } = await params;
@@ -21,37 +21,16 @@ export async function GET(
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   );
 
-  const url = new URL(request.url);
-  const token = url.searchParams.get("token");
+  // アクセス制御は is_public=true のみ（share_token はセキュリティ制御として使用しない）
+  const { data: game, error: gameError } = await supabase
+    .from("games")
+    .select("*")
+    .eq("id", gameId)
+    .eq("is_public", true)
+    .single();
 
-  let game;
-
-  if (token) {
-    // token がある場合: is_public=true または share_token 一致のどちらかでアクセス可
-    const { data, error: gameError } = await supabase
-      .from("games")
-      .select("*")
-      .eq("id", gameId)
-      .or(`is_public.eq.true,share_token.eq.${token}`)
-      .single();
-
-    if (gameError || !data) {
-      return NextResponse.json({ error: "試合が見つかりません" }, { status: 404 });
-    }
-    game = data;
-  } else {
-    // token なし: is_public=true のみ
-    const { data, error: gameError } = await supabase
-      .from("games")
-      .select("*")
-      .eq("id", gameId)
-      .eq("is_public", true)
-      .single();
-
-    if (gameError || !data) {
-      return NextResponse.json({ error: "試合が見つかりません" }, { status: 404 });
-    }
-    game = data;
+  if (gameError || !game) {
+    return NextResponse.json({ error: "試合が見つかりません" }, { status: 404 });
   }
 
   const [lineupRes, statsRes, playsRes, teamRes] = await Promise.all([
