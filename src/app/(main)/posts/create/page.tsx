@@ -102,7 +102,7 @@ export default function CreatePostPage() {
       });
 
       // LINE通知 + アプリ内通知（非同期・失敗許容）
-      sendNotification({
+      void sendNotification({
         team_id: currentTeam.id,
         notification_type: "post",
         title: `新しい投稿: ${title.trim()}`,

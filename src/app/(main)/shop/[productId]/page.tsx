@@ -86,7 +86,7 @@ export default function ProductDetailPage() {
       setPinComment("");
       setShowPinForm(false);
       await fetchData();
-      sendNotification({
+      void sendNotification({
         team_id: currentTeam.id,
         notification_type: "shop",
         title: `おすすめ商品: ${product?.name ?? ""}`,
@@ -129,22 +129,24 @@ export default function ProductDetailPage() {
 
   const images = product.images ?? [];
   const links = product.links ?? [];
-  const categoryName = (product as unknown as { shop_categories?: { name: string } }).shop_categories?.name;
-  const pinnerName = pinnedData
-    ? (pinnedData as unknown as { users?: { display_name: string } }).users?.display_name ?? "メンバー"
-    : "";
+  const categoryName = product.shop_categories?.name;
+  const pinnerName = pinnedData?.pinner?.display_name ?? "メンバー";
 
   return (
     <div className="flex flex-col w-full max-w-full overflow-hidden">
       {/* ライトボックス */}
       {lightboxUrl && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="商品画像の拡大表示"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
           onClick={() => setLightboxUrl(null)}
         >
           <button
             onClick={() => setLightboxUrl(null)}
-            className="absolute top-4 right-4 text-white"
+            aria-label="閉じる"
+            className="absolute top-4 right-4 p-2 text-white"
           >
             <X className="h-8 w-8" />
           </button>
@@ -159,7 +161,7 @@ export default function ProductDetailPage() {
 
       {/* ヘッダー */}
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/shop" className="text-gray-400">
+        <Link href="/shop" className="p-2 -ml-2 text-gray-400">
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>
@@ -174,7 +176,7 @@ export default function ProductDetailPage() {
             {categoryName && <Badge variant="default">{categoryName}</Badge>}
             {product.is_team_supply && (
               <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
-                🔄 チーム備品
+                <span aria-hidden="true">🔄</span> チーム備品
               </span>
             )}
           </div>
@@ -209,9 +211,9 @@ export default function ProductDetailPage() {
                   チームおすすめ
                 </div>
                 {canPinProduct() && (
-                  <button onClick={handleUnpin} className="text-xs text-red-500 hover:underline">
+                  <Button onClick={handleUnpin} variant="ghost" size="sm" className="text-red-500 hover:text-red-600 hover:bg-red-50 px-2 py-1 text-xs h-auto">
                     削除
-                  </button>
+                  </Button>
                 )}
               </div>
               <p className="mt-2 text-sm text-gray-700">

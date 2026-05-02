@@ -163,7 +163,7 @@ function EditEventModal({
       });
 
       // 通知（非同期・失敗許容）
-      sendNotification({
+      void sendNotification({
         team_id: event.team_id,
         notification_type: "event",
         title: `予定変更: ${title.trim()}`,

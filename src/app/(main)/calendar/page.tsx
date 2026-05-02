@@ -413,7 +413,7 @@ function CreateEventModal({
       });
 
       // LINE通知 + アプリ内通知（非同期・失敗許容）
-      sendNotification({
+      void sendNotification({
         team_id: teamId,
         notification_type: "event",
         title: `新しい予定: ${title.trim()}`,

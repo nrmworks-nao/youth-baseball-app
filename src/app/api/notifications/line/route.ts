@@ -54,6 +54,32 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServerClient();
+
+    // Authorizationヘッダーからトークンを取得してユーザー検証
+    const authHeader = request.headers.get("authorization");
+    const token = authHeader?.replace("Bearer ", "");
+    if (!token) {
+      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+    }
+
+    // 認証ユーザーの取得
+    const { data: { user: callerUser }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !callerUser) {
+      return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
+    }
+
+    // 呼び出し元がteam_idのメンバーであることを確認
+    const { data: membership } = await supabase
+      .from("team_members")
+      .select("id")
+      .eq("team_id", team_id)
+      .eq("user_id", callerUser.id)
+      .eq("is_active", true)
+      .single();
+
+    if (!membership) {
+      return NextResponse.json({ error: "このチームへのアクセス権限がありません" }, { status: 403 });
+    }
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
 
     // LINE設定を取得

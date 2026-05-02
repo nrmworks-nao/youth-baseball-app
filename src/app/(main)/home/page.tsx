@@ -294,7 +294,7 @@ export default function HomePage() {
                       {imageUrl ? (
                         <img src={imageUrl} alt={product?.name} className="h-full w-full object-cover" />
                       ) : (
-                        <span className="text-xl">🛍️</span>
+                        <span className="text-xl" aria-hidden="true">🛍️</span>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">

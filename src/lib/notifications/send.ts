@@ -1,3 +1,5 @@
+import { supabase } from "@/lib/supabase/client";
+
 /**
  * クライアントサイドからLINE通知+アプリ内通知を送信するヘルパー
  * サーバーサイドAPI (/api/notifications/line) を呼び出す
@@ -22,9 +24,15 @@ export async function sendNotification(params: {
   };
 }): Promise<void> {
   try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token;
+
     await fetch("/api/notifications/line", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(params),
     });
   } catch (err) {

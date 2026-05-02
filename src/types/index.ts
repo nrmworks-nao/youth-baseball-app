@@ -789,6 +789,7 @@ export interface ShopProduct {
   updated_at: string;
   // 結合データ
   category?: ShopCategory;
+  shop_categories?: { name: string; slug: string };
   images?: ShopProductImage[];
   links?: ShopProductLink[];
   pinned?: TeamPinnedProduct;
@@ -823,7 +824,7 @@ export interface TeamPinnedProduct {
   created_at: string;
   // 結合データ
   product?: ShopProduct;
-  pinner?: User;
+  pinner?: { display_name: string };
 }
 
 // === チーム間連携 ===

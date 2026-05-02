@@ -155,7 +155,7 @@ export default function PaymentStatusPage() {
                         variant="outline"
                         onClick={() => {
                           if (!currentTeam) return;
-                          sendNotification({
+                          void sendNotification({
                             team_id: currentTeam.id,
                             notification_type: "payment",
                             title: "会費リマインド",

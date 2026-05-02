@@ -157,7 +157,7 @@ export function usePermission(
 
   // おすすめピン留め権限
   const canPinProduct = useCallback((): boolean => {
-    return hasPermission(["director", "vice_president"]);
+    return hasPermission(["director", "coach"]);
   }, [hasPermission]);
 
   // チーム間メッセージ送受信権限

@@ -30,6 +30,16 @@ import {
 } from "@/lib/supabase/queries/shop";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { ShopCategory, ShopProduct, ShopProductImage } from "@/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type Tab = "products" | "categories";
 type LinkMode = "url" | "html";
@@ -47,6 +57,11 @@ export default function AdminShopPage() {
   const [categories, setCategories] = useState<ShopCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // 商品フォーム
   const [showProductForm, setShowProductForm] = useState(false);
@@ -170,14 +185,19 @@ export default function AdminShopPage() {
     }
   };
 
-  const handleDeleteProduct = async (id: string) => {
-    if (!confirm("この商品を削除しますか？")) return;
-    try {
-      await deleteShopProduct(id);
-      await fetchData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+  const handleDeleteProduct = (id: string) => {
+    setConfirmDialog({
+      open: true,
+      message: "この商品を削除しますか？",
+      onConfirm: async () => {
+        try {
+          await deleteShopProduct(id);
+          await fetchData();
+        } catch (err) {
+          setError(getErrorMessage(err));
+        }
+      },
+    });
   };
 
   const handleEditProduct = async (product: ShopProduct) => {
@@ -260,14 +280,19 @@ export default function AdminShopPage() {
     }
   };
 
-  const handleDeleteCategory = async (id: string) => {
-    if (!confirm("このカテゴリを削除しますか？")) return;
-    try {
-      await deleteShopCategory(id);
-      await fetchData();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+  const handleDeleteCategory = (id: string) => {
+    setConfirmDialog({
+      open: true,
+      message: "このカテゴリを削除しますか？",
+      onConfirm: async () => {
+        try {
+          await deleteShopCategory(id);
+          await fetchData();
+        } catch (err) {
+          setError(getErrorMessage(err));
+        }
+      },
+    });
   };
 
   if (teamLoading || isLoading) {
@@ -281,7 +306,7 @@ export default function AdminShopPage() {
   return (
     <div className="flex flex-col w-full max-w-full overflow-hidden">
       <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-4 py-3">
-        <Link href="/shop" className="text-gray-400">
+        <Link href="/shop" className="p-2 -ml-2 text-gray-400">
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>
@@ -290,8 +315,10 @@ export default function AdminShopPage() {
       </div>
 
       {/* タブ */}
-      <div className="flex border-b border-gray-200 bg-white">
+      <div className="flex border-b border-gray-200 bg-white" role="tablist">
         <button
+          role="tab"
+          aria-selected={tab === "products"}
           onClick={() => setTab("products")}
           className={`flex-1 py-3 text-sm font-medium ${
             tab === "products"
@@ -302,6 +329,8 @@ export default function AdminShopPage() {
           商品
         </button>
         <button
+          role="tab"
+          aria-selected={tab === "categories"}
           onClick={() => setTab("categories")}
           className={`flex-1 py-3 text-sm font-medium ${
             tab === "categories"
@@ -364,7 +393,7 @@ export default function AdminShopPage() {
                             <button
                               type="button"
                               onClick={() => handleDeleteImage(img)}
-                              className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow"
+                              className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-white shadow"
                             >
                               <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -505,7 +534,7 @@ export default function AdminShopPage() {
             {/* 商品一覧（フォーム表示中は非表示） */}
             {!showProductForm && <div className="space-y-2">
               {products.map((product) => {
-                const catName = (product as unknown as { shop_categories?: { name: string } }).shop_categories?.name;
+                const catName = product.shop_categories?.name;
                 const thumbUrl = product.images?.[0]?.image_url;
                 return (
                   <Card key={product.id} className="p-3">
@@ -528,7 +557,7 @@ export default function AdminShopPage() {
                             </Badge>
                             {product.is_team_supply && (
                               <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
-                                🔄 チーム備品
+                                <span aria-hidden="true">🔄</span> チーム備品
                               </span>
                             )}
                           </div>
@@ -600,6 +629,29 @@ export default function AdminShopPage() {
           </>
         )}
       </div>
+
+      {confirmDialog && (
+        <AlertDialog open={confirmDialog.open} onOpenChange={(open) => { if (!open) setConfirmDialog(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>確認</AlertDialogTitle>
+              <AlertDialogDescription>{confirmDialog.message}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>キャンセル</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  confirmDialog.onConfirm();
+                  setConfirmDialog(null);
+                }}
+                className="bg-red-600 hover:bg-red-700"
+              >
+                削除
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }

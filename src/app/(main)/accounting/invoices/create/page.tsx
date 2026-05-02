@@ -130,7 +130,7 @@ export default function CreateInvoicePage() {
         });
       }
 
-      sendNotification({
+      void sendNotification({
         team_id: currentTeam.id,
         notification_type: "payment",
         title: `新しい請求: ${title}`,

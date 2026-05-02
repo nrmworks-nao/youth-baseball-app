@@ -122,7 +122,7 @@ export default function BadgeManagementPage() {
       const badge = badges.find((b) => b.id === awardingBadgeId);
       const player = players.find((p) => p.id === awardPlayerId);
       if (badge && player) {
-        sendNotification({
+        void sendNotification({
           team_id: currentTeam.id,
           notification_type: "general",
           title: `表彰: ${player.name}さんが「${badge.name}」を獲得！`,

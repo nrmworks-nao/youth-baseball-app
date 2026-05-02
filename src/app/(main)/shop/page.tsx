@@ -110,7 +110,7 @@ export default function ShopPage() {
           <div className="space-y-3">
             {pinnedProducts.map((pin) => {
               const product = pin.product as ShopProduct | undefined;
-              const pinnerName = (pin as unknown as { users?: { display_name: string } }).users?.display_name ?? "メンバー";
+              const pinnerName = pin.pinner?.display_name ?? "メンバー";
               const imageUrl = product?.images?.[0]?.image_url;
               return (
                 <Link key={pin.id} href={`/shop/${pin.product_id}`}>
@@ -151,10 +151,12 @@ export default function ShopPage() {
       )}
 
       {/* カテゴリタブ */}
-      <div className="flex gap-2 overflow-x-auto border-b border-gray-200 bg-white px-4 py-2">
+      <div className="flex gap-2 overflow-x-auto border-b border-gray-200 bg-white px-4 py-2" role="tablist">
         <button
+          role="tab"
+          aria-selected={activeCategory === "all"}
           onClick={() => handleCategoryChange("all")}
-          className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
             activeCategory === "all"
               ? "bg-green-600 text-white"
               : "bg-gray-100 text-gray-600"
@@ -165,8 +167,10 @@ export default function ShopPage() {
         {categories.map((cat) => (
           <button
             key={cat.id}
+            role="tab"
+            aria-selected={activeCategory === cat.id}
             onClick={() => handleCategoryChange(cat.id)}
-            className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
               activeCategory === cat.id
                 ? "bg-green-600 text-white"
                 : "bg-gray-100 text-gray-600"
@@ -209,7 +213,7 @@ export default function ShopPage() {
                         </span>
                         {product.is_team_supply && (
                           <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
-                            🔄 チーム備品
+                            <span aria-hidden="true">🔄</span> チーム備品
                           </span>
                         )}
                       </div>
@@ -235,7 +239,7 @@ export default function ShopPage() {
                         </span>
                         {product.is_team_supply && (
                           <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
-                            🔄 チーム備品
+                            <span aria-hidden="true">🔄</span> チーム備品
                           </span>
                         )}
                       </div>
