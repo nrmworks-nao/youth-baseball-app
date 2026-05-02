@@ -1,16 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PlayerGameStats } from "@/types";
+import { formatInningsPitched } from "@/lib/utils/baseball";
 
 interface PitcherStatsPanelProps {
   stats: PlayerGameStats[];
-}
-
-function formatInningsPitched(inningsPitched: number): string {
-  const full = Math.floor(inningsPitched);
-  const frac = inningsPitched - full;
-  if (frac === 0) return `${full}`;
-  if (frac < 0.4) return `${full}⅓`;
-  return `${full}⅔`;
 }
 
 export default function PitcherStatsPanel({ stats }: PitcherStatsPanelProps) {

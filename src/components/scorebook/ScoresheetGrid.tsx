@@ -9,7 +9,6 @@ interface ScoresheetGridProps {
   lineup: GameLineup[];
   plays: PlayByPlay[];
   totalInnings: number;
-  showPlayerNames?: boolean;
 }
 
 const WALK_RESULTS = ["walk", "intentional_walk", "hit_by_pitch"] as const;
@@ -46,7 +45,6 @@ export default function ScoresheetGrid({
   lineup,
   plays,
   totalInnings,
-  showPlayerNames = true,
 }: ScoresheetGridProps) {
   // スターター打順でソート（batting_order が null/undefined のものは末尾）
   const sortedLineup = [...lineup]
@@ -93,8 +91,7 @@ export default function ScoresheetGrid({
               <th
                 key={inning}
                 scope="col"
-                className="border border-gray-300 px-0.5 py-1 text-center text-xs font-medium text-gray-600"
-                style={{ minWidth: `${cellSize + 4}px` }}
+                className="sticky top-0 z-10 min-w-[56px] border border-gray-300 bg-white px-0.5 py-1 text-center text-xs font-medium text-gray-600"
               >
                 {inning}回
               </th>
@@ -106,10 +103,7 @@ export default function ScoresheetGrid({
             const playerInfo = player.players;
             const batterPlayMap = playMap.get(player.player_id);
 
-            const displayName =
-              showPlayerNames !== false
-                ? playerInfo?.name ?? "不明"
-                : `#${playerInfo?.number ?? "?"}`;
+            const displayName = playerInfo?.name ?? "不明";
 
             return (
               <tr key={player.player_id}>
@@ -119,7 +113,7 @@ export default function ScoresheetGrid({
                       {player.batting_order}.{" "}
                       <span className="text-xs">{displayName}</span>
                     </span>
-                    {showPlayerNames !== false && playerInfo?.number != null && (
+                    {playerInfo?.number != null && (
                       <span className="text-[10px] text-gray-400">
                         #{playerInfo.number}
                       </span>
@@ -139,6 +133,7 @@ export default function ScoresheetGrid({
                       <td
                         key={inning}
                         className="diamond-cell border border-gray-200 p-0.5"
+                        aria-label={`${inning}回 未打席`}
                       >
                         <EmptyDiamond size={cellSize} />
                       </td>
@@ -158,6 +153,7 @@ export default function ScoresheetGrid({
                     <td
                       key={inning}
                       className="diamond-cell border border-gray-200 p-0.5"
+                      aria-label={`${inning}回 ${play.play_result}`}
                     >
                       <DiamondCell
                         result={play.play_result}

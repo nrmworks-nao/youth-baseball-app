@@ -1,5 +1,3 @@
-"use client";
-
 import type { PlayResult } from "@/types/scorebook";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
 
@@ -9,7 +7,6 @@ interface DiamondCellProps {
   basesReached?: number;
   scored?: boolean;
   rbi?: number;
-  stolenBases?: number;
   balls?: number;
   strikes?: number;
   isError?: boolean;
@@ -23,7 +20,6 @@ export default function DiamondCell({
   basesReached = 0,
   scored = false,
   rbi = 0,
-  stolenBases = 0,
   balls = 0,
   strikes = 0,
   isError = false,
@@ -181,19 +177,6 @@ export default function DiamondCell({
         </text>
       )}
 
-      {/* 盗塁（左下） */}
-      {stolenBases > 0 && (
-        <text
-          x={2}
-          y={h - 2}
-          textAnchor="start"
-          fontSize={7}
-          fill="#2563EB"
-          fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
-        >
-          S{stolenBases}
-        </text>
-      )}
     </svg>
   );
 }

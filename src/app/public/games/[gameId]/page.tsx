@@ -5,6 +5,7 @@ import ShareButtons from "./share-buttons";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import type { GameLineup } from "@/types";
 import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
+import { formatInningsPitched } from "@/lib/utils/baseball";
 
 // ============================================================
 // 型定義
@@ -93,14 +94,6 @@ const GAME_TYPE_LABEL: Record<string, string> = {
   tournament: "大会",
   league: "リーグ戦",
 };
-
-function formatInningsPitched(inningsPitched: number): string {
-  const full = Math.floor(inningsPitched);
-  const frac = inningsPitched - full;
-  if (frac === 0) return `${full}`;
-  if (frac < 0.4) return `${full}⅓`;
-  return `${full}⅔`;
-}
 
 async function fetchGameData(gameId: string): Promise<PublicGameData | null> {
   // サーバーサイドでは絶対URLが必要
@@ -350,7 +343,6 @@ export default async function PublicGameResultPage({
                 lineup={gameLineups}
                 plays={playByPlays}
                 totalInnings={game.total_innings ?? 7}
-                showPlayerNames={showPlayerNames !== false}
               />
             </CardContent>
           </Card>
