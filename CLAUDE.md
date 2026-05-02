@@ -218,9 +218,10 @@
 | 状態管理 | TanStack Query |
 | フォーム | React Hook Form + Zod |
 | グラフ | Recharts |
+| 繰り返しルール | rrule（iCalendar RFC5545準拠の繰り返しイベント展開） |
 | 認証・DB | Supabase (PostgreSQL + Auth + Storage) |
 | LINE連携 | LINE LIFF SDK + Messaging API |
-| AI/LLM | Anthropic Claude API（スコアブック解析） |
+| AI/LLM | Google Gemini API / gemini-2.5-flash（スコアブック解析） |
 | ホスティング | Vercel |
 | ソース管理 | GitHub |
 
