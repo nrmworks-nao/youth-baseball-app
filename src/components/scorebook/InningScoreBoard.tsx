@@ -1,0 +1,107 @@
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Game } from "@/types";
+
+interface InningScoreBoardProps {
+  game: Game;
+  totalHits: number;
+  totalErrors: number;
+}
+
+export default function InningScoreBoard({
+  game,
+  totalHits,
+  totalErrors,
+}: InningScoreBoardProps) {
+  const inningScores = game.inning_scores ?? [];
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm">イニングスコアボード</CardTitle>
+      </CardHeader>
+      <CardContent className="px-2 pb-4">
+        <div className="overflow-x-auto">
+          <table className="w-full text-center text-xs">
+            <thead>
+              <tr className="border-b border-gray-200">
+                <th
+                  scope="col"
+                  className="w-20 px-2 py-1.5 text-left font-medium text-gray-500"
+                >
+                  チーム
+                </th>
+                {inningScores.map((s) => (
+                  <th
+                    key={s.inning}
+                    scope="col"
+                    className="min-w-[24px] px-1 py-1.5 font-medium text-gray-500"
+                  >
+                    {s.inning}
+                  </th>
+                ))}
+                <th
+                  scope="col"
+                  className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700"
+                >
+                  R
+                </th>
+                <th
+                  scope="col"
+                  className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700"
+                >
+                  H
+                </th>
+                <th
+                  scope="col"
+                  className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700"
+                >
+                  E
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-gray-100">
+                <th
+                  scope="row"
+                  className="px-2 py-1.5 text-left font-medium text-gray-700"
+                >
+                  自チーム
+                </th>
+                {inningScores.map((s) => (
+                  <td key={s.inning} className="px-1 py-1.5 text-gray-900">
+                    {s.score_team}
+                  </td>
+                ))}
+                <td className="px-1 py-1.5 font-bold text-gray-900">
+                  {game.score_team ??
+                    inningScores.reduce((sum, s) => sum + s.score_team, 0)}
+                </td>
+                <td className="px-1 py-1.5 text-gray-700">{totalHits}</td>
+                <td className="px-1 py-1.5 text-gray-700">{totalErrors}</td>
+              </tr>
+              <tr>
+                <th
+                  scope="row"
+                  className="whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700"
+                >
+                  {game.opponent_name}
+                </th>
+                {inningScores.map((s) => (
+                  <td key={s.inning} className="px-1 py-1.5 text-gray-900">
+                    {s.score_opponent}
+                  </td>
+                ))}
+                <td className="px-1 py-1.5 font-bold text-gray-900">
+                  {game.score_opponent ??
+                    inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}
+                </td>
+                <td className="px-1 py-1.5 text-gray-700">-</td>
+                <td className="px-1 py-1.5 text-gray-700">-</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
