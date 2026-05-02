@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-05-03（早稲田式スコアシート表示）
+
+### Added
+- 早稲田式スコアシート表示（DiamondCell, ScoresheetGrid, PitcherStatsPanel, InningScoreBoard）
+  - `src/components/scorebook/DiamondCell.tsx` — 塁線・結果テキスト・打点・盗塁・カウントを描画するSVGコンポーネント
+  - `src/components/scorebook/ScoresheetGrid.tsx` — 打順（行）× イニング（列）のグリッド表示
+  - `src/components/scorebook/PitcherStatsPanel.tsx` — 投手成績パネル（投球回・投球数・被安打・自責点・四球・奪三振・防御率）
+  - `src/components/scorebook/InningScoreBoard.tsx` — イニングスコアボード（R/H/E形式）
+- スコアシートページ（`/games/[gameId]/scoresheet`）の早稲田式ダイヤモンド表示
+  - `plays` データがある場合は早稲田式グリッド、ない場合は従来の打撃成績テーブルにフォールバック
+  - 印刷ボタン（🖨️）追加
+- 公開スコアシートページ（`/public/games/[gameId]`）への早稲田式表示反映
+  - `show_player_names` 設定に従い選手名/番号を表示制御
+- 印刷対応CSS（横向きA4想定）を `src/app/globals.css` に追加
+
+---
+
 ## [Unreleased] - 2026-05-02（F-SCR-004/005 スコアブック入力・試合共有）
 
 ### Added
