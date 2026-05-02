@@ -8,7 +8,6 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
 import { getPlayByPlays } from "@/lib/supabase/queries/scorebook-live";
-import { PLAY_RESULTS } from "@/lib/constants/baseball";
 import InningScoreBoard from "@/components/scorebook/InningScoreBoard";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
