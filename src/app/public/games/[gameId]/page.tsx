@@ -1,0 +1,402 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import ShareButtons from "./share-buttons";
+
+// ============================================================
+// 型定義
+// ============================================================
+
+interface InningScoreRow {
+  inning: number;
+  score_team: number;
+  score_opponent: number;
+}
+
+interface PlayerRow {
+  id: string;
+  name: string;
+  number: number;
+}
+
+interface LineupRow {
+  player_id: string;
+  batting_order: number | null;
+  players: PlayerRow | null;
+}
+
+interface StatRow {
+  player_id: string;
+  at_bats: number;
+  hits: number;
+  rbis: number;
+  walks: number;
+  strikeouts: number;
+  innings_pitched: number;
+  pitches_thrown: number;
+  hits_allowed: number;
+  earned_runs: number;
+  walks_allowed: number;
+  strikeouts_pitched: number;
+  is_winning_pitcher: boolean;
+  is_losing_pitcher: boolean;
+  players: PlayerRow | null;
+}
+
+interface PublicGameData {
+  game: {
+    id: string;
+    opponent_name: string;
+    game_date: string;
+    result: string | null;
+    score_team: number | null;
+    score_opponent: number | null;
+    game_type: string;
+    inning_scores: InningScoreRow[] | null;
+    total_innings: number | null;
+    team_id: string;
+  };
+  team: {
+    id: string;
+    name: string;
+    region: string | null;
+    logo_url: string | null;
+  } | null;
+  lineups: LineupRow[];
+  stats: StatRow[];
+  plays: Array<{
+    inning: number;
+    inning_half: string;
+    play_result: string;
+    batter_id: string;
+    rbis: number;
+    error_by: string | null;
+  }>;
+}
+
+// ============================================================
+// ヘルパー
+// ============================================================
+
+const RESULT_LABEL: Record<string, { label: string; color: string }> = {
+  win: { label: "勝ち", color: "text-green-700" },
+  lose: { label: "負け", color: "text-red-700" },
+  draw: { label: "引分", color: "text-gray-700" },
+};
+
+const GAME_TYPE_LABEL: Record<string, string> = {
+  practice: "練習試合",
+  tournament: "大会",
+  league: "リーグ戦",
+};
+
+function formatInningsPitched(inningsPitched: number): string {
+  const full = Math.floor(inningsPitched);
+  const frac = inningsPitched - full;
+  if (frac === 0) return `${full}`;
+  if (frac < 0.4) return `${full}⅓`;
+  return `${full}⅔`;
+}
+
+async function fetchGameData(gameId: string): Promise<PublicGameData | null> {
+  // サーバーサイドでは絶対URLが必要
+  const baseUrl =
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+
+  try {
+    const res = await fetch(`${baseUrl}/api/public/games/${gameId}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PublicGameData;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================
+// OGP メタデータ
+// ============================================================
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ gameId: string }>;
+}): Promise<Metadata> {
+  const { gameId } = await params;
+  const data = await fetchGameData(gameId);
+
+  if (!data) return { title: "試合結果" };
+
+  const { game, team } = data;
+  const teamName = team?.name ?? "チーム";
+  const resultLabel =
+    game.result ? (RESULT_LABEL[game.result]?.label ?? game.result) : "";
+  const scoreTeam = game.score_team ?? 0;
+  const scoreOpponent = game.score_opponent ?? 0;
+
+  return {
+    title: `${teamName} vs ${game.opponent_name} - 試合結果`,
+    description: `${scoreTeam} - ${scoreOpponent}${resultLabel ? ` (${resultLabel})` : ""}`,
+    openGraph: {
+      title: `${teamName} vs ${game.opponent_name}`,
+      description: `${scoreTeam} - ${scoreOpponent}`,
+    },
+  };
+}
+
+// ============================================================
+// ページ（Server Component）
+// ============================================================
+
+export default async function PublicGameResultPage({
+  params,
+}: {
+  params: Promise<{ gameId: string }>;
+}) {
+  const { gameId } = await params;
+  const data = await fetchGameData(gameId);
+
+  if (!data) notFound();
+
+  const { game, team, lineups, stats, plays } = data;
+  const teamName = team?.name ?? "自チーム";
+  const inningScores = game.inning_scores ?? [];
+
+  const resultConfig = game.result ? RESULT_LABEL[game.result] : null;
+
+  // 打撃成績（stats 優先）
+  const battingStats = stats
+    .filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0)
+    .map((s) => {
+      const batting_order =
+        lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99;
+      return { ...s, batting_order };
+    })
+    .sort((a, b) => a.batting_order - b.batting_order);
+
+  // 投手成績
+  const pitcherStats = stats.filter(
+    (s) => s.innings_pitched > 0 || s.pitches_thrown > 0
+  );
+
+  // 安打数・失策数（PlayByPlay から）
+  const HIT_RESULTS = ["single", "double", "triple", "homerun"];
+  const totalHits =
+    battingStats.length > 0
+      ? battingStats.reduce((sum, s) => sum + s.hits, 0)
+      : plays.filter((p) => HIT_RESULTS.includes(p.play_result)).length;
+  const totalErrors = plays.filter((p) => p.error_by !== null).length;
+
+  const shareTitle = `${teamName} vs ${game.opponent_name} 試合結果 ${game.score_team ?? 0}-${game.score_opponent ?? 0}`;
+
+  // 勝敗集計（この画面は1試合なので wins/losses/draws は不使用）
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* ヘッダー */}
+      <div className="bg-white px-4 py-4 shadow-sm">
+        <div className="mx-auto max-w-md">
+          <p className="text-xs text-gray-500">{game.game_date}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <h1 className="text-base font-bold text-gray-900">
+              {teamName} vs {game.opponent_name}
+            </h1>
+            {resultConfig && (
+              <span className={`text-sm font-bold ${resultConfig.color}`}>
+                [{resultConfig.label}]
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-gray-400">
+            {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+          </p>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-md space-y-4 p-4">
+        {/* スコアボード */}
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-center gap-6 py-2">
+              <div className="text-center">
+                <div className="text-xs text-gray-500">自チーム</div>
+                <div className="text-4xl font-bold text-gray-900">
+                  {game.score_team ?? 0}
+                </div>
+              </div>
+              <div className="text-lg font-bold text-gray-400">-</div>
+              <div className="text-center">
+                <div className="text-xs text-gray-500">{game.opponent_name}</div>
+                <div className="text-4xl font-bold text-gray-900">
+                  {game.score_opponent ?? 0}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* イニングスコアボード */}
+        {inningScores.length > 0 && (
+          <Card>
+            <CardContent className="px-2 py-3">
+              <div className="overflow-x-auto">
+                <table className="w-full text-center text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200">
+                      <th className="px-2 py-1 text-left text-gray-500"></th>
+                      {inningScores.map((s) => (
+                        <th key={s.inning} className="min-w-[22px] px-1 py-1 text-gray-500">
+                          {s.inning}
+                        </th>
+                      ))}
+                      <th className="px-1 py-1 font-bold text-gray-700">R</th>
+                      <th className="px-1 py-1 font-bold text-gray-700">H</th>
+                      <th className="px-1 py-1 font-bold text-gray-700">E</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b border-gray-100">
+                      <td className="px-2 py-1 text-left font-medium text-gray-700">自</td>
+                      {inningScores.map((s) => (
+                        <td key={s.inning} className="px-1 py-1">{s.score_team}</td>
+                      ))}
+                      <td className="px-1 py-1 font-bold">
+                        {game.score_team ?? inningScores.reduce((sum, s) => sum + s.score_team, 0)}
+                      </td>
+                      <td className="px-1 py-1 text-gray-600">{totalHits}</td>
+                      <td className="px-1 py-1 text-gray-600">{totalErrors}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-2 py-1 text-left font-medium text-gray-700">相</td>
+                      {inningScores.map((s) => (
+                        <td key={s.inning} className="px-1 py-1">{s.score_opponent}</td>
+                      ))}
+                      <td className="px-1 py-1 font-bold">
+                        {game.score_opponent ?? inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}
+                      </td>
+                      <td className="px-1 py-1 text-gray-600">-</td>
+                      <td className="px-1 py-1 text-gray-600">-</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 打撃成績 */}
+        {battingStats.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">打撃成績</CardTitle>
+            </CardHeader>
+            <CardContent className="px-2 pb-4">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200">
+                      <th className="px-1 py-1.5 text-center text-gray-500">打順</th>
+                      <th className="px-2 py-1.5 text-left text-gray-500">選手</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">打数</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">安打</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">打点</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">四球</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">打率</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {battingStats.map((s) => (
+                      <tr key={s.player_id} className="border-b border-gray-50">
+                        <td className="px-1 py-1.5 text-center text-gray-500">
+                          {s.batting_order < 99 ? s.batting_order : "-"}
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <span className="font-medium text-gray-900">
+                            {s.players?.name ?? "不明"}
+                          </span>
+                          <span className="ml-1 text-gray-400">
+                            #{s.players?.number ?? "-"}
+                          </span>
+                        </td>
+                        <td className="px-1 py-1.5 text-center">{s.at_bats}</td>
+                        <td className="px-1 py-1.5 text-center font-medium">{s.hits}</td>
+                        <td className="px-1 py-1.5 text-center">{s.rbis}</td>
+                        <td className="px-1 py-1.5 text-center">{s.walks}</td>
+                        <td className="px-1 py-1.5 text-center font-medium text-green-700">
+                          {s.at_bats > 0
+                            ? (s.hits / s.at_bats).toFixed(3)
+                            : "---"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 投手成績 */}
+        {pitcherStats.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">投手成績</CardTitle>
+            </CardHeader>
+            <CardContent className="px-2 pb-4">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200">
+                      <th className="px-2 py-1.5 text-left text-gray-500">投手</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">投球回</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">投球数</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">被安打</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">自責</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">四球</th>
+                      <th className="px-1 py-1.5 text-center text-gray-500">三振</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pitcherStats.map((s) => (
+                      <tr key={s.player_id} className="border-b border-gray-50">
+                        <td className="px-2 py-1.5">
+                          <span className="font-medium text-gray-900">
+                            {s.players?.name ?? "不明"}
+                          </span>
+                          {s.is_winning_pitcher && (
+                            <span className="ml-1 text-green-600">(勝)</span>
+                          )}
+                          {s.is_losing_pitcher && (
+                            <span className="ml-1 text-red-600">(敗)</span>
+                          )}
+                        </td>
+                        <td className="px-1 py-1.5 text-center">
+                          {formatInningsPitched(s.innings_pitched)}
+                        </td>
+                        <td className="px-1 py-1.5 text-center">{s.pitches_thrown}</td>
+                        <td className="px-1 py-1.5 text-center">{s.hits_allowed}</td>
+                        <td className="px-1 py-1.5 text-center">{s.earned_runs}</td>
+                        <td className="px-1 py-1.5 text-center">{s.walks_allowed}</td>
+                        <td className="px-1 py-1.5 text-center">{s.strikeouts_pitched}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* シェアボタン */}
+        <Card>
+          <CardContent className="p-4">
+            <p className="mb-3 text-xs font-medium text-gray-500">試合結果をシェア</p>
+            <ShareButtons gameId={gameId} title={shareTitle} />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
