@@ -11,6 +11,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getShopProduct, getTeamPinnedProducts, pinProduct, unpinProduct } from "@/lib/supabase/queries/shop";
+import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { supabase } from "@/lib/supabase/client";
 import type { ShopProduct, TeamPinnedProduct } from "@/types";
@@ -72,18 +73,31 @@ export default function ProductDetailPage() {
   const handlePin = async () => {
     if (!currentTeam || !pinComment.trim()) return;
     setIsSaving(true);
+    const commentText = pinComment.trim();
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       await pinProduct({
         team_id: currentTeam.id,
         product_id: productId,
-        comment: pinComment.trim(),
+        comment: commentText,
         pinned_by: user.id,
       });
       setPinComment("");
       setShowPinForm(false);
       await fetchData();
+      sendNotification({
+        team_id: currentTeam.id,
+        notification_type: "shop",
+        title: `おすすめ商品: ${product?.name ?? ""}`,
+        message_body: commentText.slice(0, 100),
+        link: `/shop/${productId}`,
+        meta: {
+          author_name: user.user_metadata?.display_name ?? "",
+          product_name: product?.name ?? "",
+          comment: commentText.slice(0, 50),
+        },
+      });
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
