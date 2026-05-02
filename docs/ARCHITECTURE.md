@@ -203,6 +203,28 @@ Vercel Cron → POST /api/cron/monthly-review
   ← クライアント: 結果プレビュー表示 → 手動修正 → 確定で player_game_stats に保存
 ```
 
+#### LINE通知・アプリ内通知（F-NOTIF-001〜003）
+
+```
+クライアント（各アクション画面）
+  → src/lib/notifications/send.ts（sendLineNotification ヘルパー）
+  → POST /api/notifications/line
+    Authorization: Bearer {Supabase JWT} で認証
+    → 入力: { type, title, message, target_user_ids?（個別通知時） }
+    → Supabase Auth でJWT検証
+    → team_members で team membership 確認
+    → team_line_config から LINE group_id / notify_* フラグ取得
+    → notify_* フラグが有効な場合: LINE Messaging API へグループ通知送信
+    → target_user_ids が指定された場合: 対象ユーザーの LINE アカウントへ個別送信
+    → notifications テーブルへアプリ内通知レコード作成（全対象ユーザー）
+  ← クライアント: 通知一覧 /notifications で未読バッジ表示・既読処理
+
+LINE Webhook（Botグループ参加時）
+  → POST /api/webhooks/line
+    X-Line-Signature ヘッダーで署名検証（HMAC-SHA256）
+    → join イベント: team_line_config.group_id を自動保存
+```
+
 ---
 
 ## 4. DBテーブル一覧
@@ -293,6 +315,8 @@ Vercel Cron → POST /api/cron/monthly-review
 | `20260501000001_fix_events_rls.sql` | events テーブルRLSポリシー修正（captain + vice_president統一・WITH CHECK追加） |
 | `20260501000002_fix_event_attendances_rls.sql` | event_attendances テーブルRLSポリシー修正（captain追加・WITH CHECK・is_active統一） |
 | `20260502000001_fix_scorebooks_storage_policy.sql` | scorebooks Storageポリシーをdirectorとcoachに限定・team_id_from_path検証追加 |
+| `20260502000003_shop_team_supply.sql` | `shop_products` テーブルに `is_team_supply` カラム追加（チーム備品フラグ） |
+| `20260502000004_fix_shop_products_update_policy.sql` | `shop_products` UPDATE RLSポリシーに `WITH CHECK` 追加 |
 
 ---
 

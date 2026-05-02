@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- {F-NOTIF-001}: LINEグループ通知連携（投稿・イベント・請求作成・入金確認・表彰作成時に自動通知）
+- {F-NOTIF-002}: 個別LINE通知（`target_user_ids` パラメータで特定ユーザーへの通知送信。入金確認時の対象保護者への通知対応）
+- {F-NOTIF-003}: アプリ内通知（通知一覧 `src/app/(main)/notifications/page.tsx`・未読バッジ・既読処理・全既読・遷移リンク対応）
+- {F-NOTIF-001}: LINE連携設定画面（`src/app/(main)/settings/line/page.tsx`）— `is_active` トグル・通知項目別ON/OFF（投稿/イベント/会計/ショップ）
+- {F-NOTIF-001}: LINE Webhook でBotグループ参加時の `group_id` 自動保存（`src/app/api/webhooks/line/route.ts`）
+- {F-NOTIF-001}: 通知送信ヘルパー `src/lib/notifications/send.ts` 新規作成（Authorization Bearerトークン付きAPI呼び出し）
+- {F-SHOP-004}: おすすめ商品のお知らせ表示（ダッシュボードにピン留め商品セクション追加・最新3件）
+- {F-SHOP-004}: ピン留め時のLINE通知（`shop` タイプ通知）送信対応
+- {F-SHOP-005}: `is_team_supply BOOLEAN NOT NULL DEFAULT false` カラムを `shop_products` テーブルに追加（`supabase/migrations/20260502000003_shop_team_supply.sql`）
+- {F-SHOP-005}: 商品管理画面にチーム備品トグルUI追加
+- {F-SHOP-005}: 商品一覧・詳細画面にチーム備品バッジ表示追加
+
+### Security
+- 通知APIに認証チェックを追加（JWT検証 + team membership確認）（`src/app/api/notifications/line/route.ts`）
+- `shop_products` UPDATE RLSポリシーに `WITH CHECK` を追加（`supabase/migrations/20260502000004_fix_shop_products_update_policy.sql`）
+- `canPinProduct` 権限グループを `["director", "coach"]` に修正（`src/hooks/usePermission.ts`）— RLSポリシーとの整合性確保
+
 - {F-SCR-002}: スコアブックAI解析機能を実装（Google Gemini API gemini-2.5-flash 使用）
 - {F-SCR-002}: スコアブック画像のAI解析UI（解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー）
 - {F-SCR-002}: `POST /api/scorebook/analyze` エンドポイント追加（director/coach限定、Bearer認証、レート制限10回/時間）

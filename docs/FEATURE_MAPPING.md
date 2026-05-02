@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-02（F-SCR-002 スコアブックAI解析実装）
+> 最終更新: 2026-05-02（F-NOTIF-001〜003, F-SHOP-004/005 実装）
 > 仕様書バージョン: v3.0
 
 ---
@@ -31,8 +31,8 @@
 | 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
 | チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
 | 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
-| ショップ | 3 | 0 | 0 | 3 | 6 | 50% |
-| **合計** | **43** | **10** | **0** | **3** | **56** | **77%** |
+| ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
+| **合計** | **45** | **10** | **0** | **1** | **56** | **80%** |
 
 ---
 
@@ -150,8 +150,8 @@
 | F-SHOP-001 | 商品管理（システム管理者専用） | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | 商品登録・編集・削除・画像管理・購入リンク管理対応 |
 | F-SHOP-002 | 商品一覧・詳細表示 | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx`、`src/lib/supabase/queries/shop.ts` | カテゴリ別フィルタ・商品詳細・EC購入リンク対応 |
 | F-SHOP-003 | チームおすすめ（ピン留め+コメント） | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | ピン留め・おすすめコメント・解除対応 |
-| F-SHOP-004 | おすすめ商品のお知らせ表示 | ❌ 未実装 | — | ホーム画面にお知らせ表示なし |
-| F-SHOP-005 | チーム備品・定期購入おすすめ | ❌ 未実装 | — | 定期購入バッジ等の機能なし |
+| F-SHOP-004 | おすすめ商品のお知らせ表示 | ✅ 実装済 | `src/app/(main)/home/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx` | ダッシュボードにピン留め商品セクション表示（最新3件）。ピン留め時のLINE通知（shop type）対応 |
+| F-SHOP-005 | チーム備品・定期購入おすすめ | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/app/(main)/shop/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx`、`src/lib/supabase/queries/shop.ts`、`supabase/migrations/20260502000003_shop_team_supply.sql` | `is_team_supply` カラム追加（`shop_products` テーブル）。管理画面でトグルUI、商品一覧・詳細にチーム備品バッジ表示 |
 | F-SHOP-006 | 将来的なEC機能への拡張準備 | ❌ 未実装 | — | スコープ外（仕様書でも将来対応と明記） |
 
 ---
