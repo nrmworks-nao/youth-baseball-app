@@ -27,7 +27,6 @@ const eslintConfig = defineConfig([
   // to avoid breaking the build due to pre-existing issues
   {
     rules: {
-      "@typescript-eslint/no-explicit-any": "warn",
       "prefer-const": "warn",
     },
   },

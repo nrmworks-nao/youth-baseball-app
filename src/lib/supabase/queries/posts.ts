@@ -1,6 +1,9 @@
 import { supabase } from "@/lib/supabase/client";
 import type { Post, PostComment, PostPriority, PostCategory, LatestPost } from "@/types";
 
+type PostRow = { id: string; author_id: string; [key: string]: unknown };
+type UserRow = { id: string; display_name: string; avatar_url: string | null };
+
 /** 投稿一覧取得（分割クエリ：リレーション構文回避） */
 export async function getPosts(teamId: string) {
   // 1. posts を取得（リレーションなし）
@@ -12,8 +15,10 @@ export async function getPosts(teamId: string) {
   if (error) throw error;
   if (!posts || posts.length === 0) return [];
 
+  const typedPosts = posts as PostRow[];
+
   // 2. 投稿ごとのコメント数を取得
-  const postIds = posts.map((p: any) => p.id);
+  const postIds = typedPosts.map((p) => p.id);
   const { data: commentCounts } = await supabase
     .from("post_comments")
     .select("post_id")
@@ -38,7 +43,7 @@ export async function getPosts(teamId: string) {
   }
 
   // 4. 著者情報を取得
-  const authorIds = [...new Set(posts.map((p: any) => p.author_id).filter(Boolean))];
+  const authorIds = [...new Set(typedPosts.map((p) => p.author_id).filter(Boolean))];
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (authorIds.length > 0) {
     const { data: users } = await supabase
@@ -46,12 +51,12 @@ export async function getPosts(teamId: string) {
       .select("id, display_name, avatar_url")
       .in("id", authorIds);
     if (users) {
-      usersMap = Object.fromEntries(users.map((u: any) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
+      usersMap = Object.fromEntries((users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
     }
   }
 
   // 5. マージ（UIが期待する形式に合わせる）
-  return posts.map((p: any) => ({
+  return typedPosts.map((p) => ({
     ...p,
     users: usersMap[p.author_id] || null,
     post_comments: [{ count: commentCountMap[p.id] || 0 }],
@@ -71,8 +76,10 @@ export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestP
   if (error) throw error;
   if (!posts || posts.length === 0) return [];
 
+  const typedPosts = posts as PostRow[];
+
   // 2. 著者情報を取得
-  const authorIds = [...new Set(posts.map((p: any) => p.author_id).filter(Boolean))];
+  const authorIds = [...new Set(typedPosts.map((p) => p.author_id).filter(Boolean))];
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (authorIds.length > 0) {
     const { data: users } = await supabase
@@ -80,13 +87,13 @@ export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestP
       .select("id, display_name, avatar_url")
       .in("id", authorIds);
     if (users) {
-      usersMap = Object.fromEntries(users.map((u: any) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
+      usersMap = Object.fromEntries((users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
     }
   }
 
   // 3. マージ
-  return posts.map((p: any): LatestPost => ({
-    id: p.id as string,
+  return typedPosts.map((p): LatestPost => ({
+    id: p.id,
     title: p.title as string,
     priority: p.priority as PostPriority,
     category: p.category as string,
@@ -162,6 +169,8 @@ export async function updatePost(
   return post as Post;
 }
 
+type CommentRow = { user_id: string; [key: string]: unknown };
+
 /** コメント一覧取得（分割クエリ：リレーション構文回避） */
 export async function getComments(postId: string) {
   // 1. コメントを取得
@@ -173,8 +182,10 @@ export async function getComments(postId: string) {
   if (error) throw error;
   if (!comments || comments.length === 0) return [];
 
+  const typedComments = comments as CommentRow[];
+
   // 2. ユーザー情報を取得
-  const userIds = [...new Set(comments.map((c: any) => c.user_id).filter(Boolean))];
+  const userIds = [...new Set(typedComments.map((c) => c.user_id).filter(Boolean))];
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (userIds.length > 0) {
     const { data: users } = await supabase
@@ -182,12 +193,12 @@ export async function getComments(postId: string) {
       .select("id, display_name, avatar_url")
       .in("id", userIds);
     if (users) {
-      usersMap = Object.fromEntries(users.map((u: any) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
+      usersMap = Object.fromEntries((users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
     }
   }
 
   // 3. マージ
-  return comments.map((c: any) => ({
+  return typedComments.map((c) => ({
     ...c,
     users: usersMap[c.user_id] || null,
   }));
@@ -277,6 +288,8 @@ export async function getUnreadCount(teamId: string, userId: string) {
   return postIds.filter((id) => !readPostIds.has(id)).length;
 }
 
+type ReadStatusRow = { user_id: string; [key: string]: unknown };
+
 /** 投稿の既読状況取得（管理者向け）（分割クエリ：リレーション構文回避） */
 export async function getReadStatuses(postId: string) {
   // 1. 既読データを取得
@@ -287,8 +300,10 @@ export async function getReadStatuses(postId: string) {
   if (error) throw error;
   if (!statuses || statuses.length === 0) return [];
 
+  const typedStatuses = statuses as ReadStatusRow[];
+
   // 2. ユーザー情報を取得
-  const userIds = [...new Set(statuses.map((s: any) => s.user_id).filter(Boolean))];
+  const userIds = [...new Set(typedStatuses.map((s) => s.user_id).filter(Boolean))];
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (userIds.length > 0) {
     const { data: users } = await supabase
@@ -296,12 +311,12 @@ export async function getReadStatuses(postId: string) {
       .select("id, display_name, avatar_url")
       .in("id", userIds);
     if (users) {
-      usersMap = Object.fromEntries(users.map((u: any) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
+      usersMap = Object.fromEntries((users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
     }
   }
 
   // 3. マージ
-  return statuses.map((s: any) => ({
+  return typedStatuses.map((s) => ({
     ...s,
     users: usersMap[s.user_id] || null,
   }));

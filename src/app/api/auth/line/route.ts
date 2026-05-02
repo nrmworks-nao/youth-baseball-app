@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 
@@ -240,9 +240,8 @@ export async function POST(req: Request) {
 /**
  * usersテーブルにUPSERTし、遷移先を決定する
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function determineRedirect(
-  supabaseAdmin: any,
+  supabaseAdmin: SupabaseClient,
   authUserId: string,
   lineUserId: string,
   displayName: string,
