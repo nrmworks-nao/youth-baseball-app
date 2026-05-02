@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ShareButtons from "./share-buttons";
+import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
+import type { GameLineup } from "@/types";
+import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
 
 // ============================================================
 // 型定義
@@ -198,6 +201,49 @@ export default async function PublicGameResultPage({
 
   const shareTitle = `${teamName} vs ${game.opponent_name} 試合結果 ${game.score_team ?? 0}-${game.score_opponent ?? 0}`;
 
+  // 早稲田式スコアシート用データ変換
+  // plays → PlayByPlay[] に変換（不足フィールドはデフォルト値で補完）
+  const playByPlays: PlayByPlay[] = plays.map((p, i) => ({
+    game_id: game.id,
+    team_id: game.team_id,
+    inning: p.inning,
+    inning_half: p.inning_half as InningHalf,
+    play_number: i + 1,
+    batter_id: p.batter_id,
+    pitcher_id: "",
+    play_result: p.play_result as PlayResult,
+    balls_before: 0,
+    strikes_before: 0,
+    outs_before: 0,
+    runners_before: { first: null, second: null, third: null },
+    runners_after: { first: null, second: null, third: null },
+    outs_after: 0,
+    score_team_after: 0,
+    score_opponent_after: 0,
+    rbis: p.rbis,
+    pitch_count: 0,
+    error_by: p.error_by ?? undefined,
+  }));
+
+  // lineups → GameLineup[] に変換
+  const gameLineups: GameLineup[] = lineups.map((l) => ({
+    id: l.player_id,
+    game_id: game.id,
+    team_id: game.team_id,
+    player_id: l.player_id,
+    batting_order: l.batting_order ?? undefined,
+    is_starter: true,
+    created_at: "",
+    players: l.players
+      ? {
+          id: l.players.id,
+          name: showPlayerNames !== false ? l.players.name : `#${l.players.number}`,
+          number: l.players.number,
+          position: "",
+        }
+      : null,
+  })) as GameLineup[];
+
   // 勝敗集計（この画面は1試合なので wins/losses/draws は不使用）
 
   return (
@@ -289,6 +335,23 @@ export default async function PublicGameResultPage({
                   </tbody>
                 </table>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 早稲田式スコアシート */}
+        {playByPlays.length > 0 && gameLineups.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">スコアシート（早稲田式）</CardTitle>
+            </CardHeader>
+            <CardContent className="overflow-x-auto p-2">
+              <ScoresheetGrid
+                lineup={gameLineups}
+                plays={playByPlays}
+                totalInnings={game.total_innings ?? 7}
+                showPlayerNames={showPlayerNames !== false}
+              />
             </CardContent>
           </Card>
         )}
