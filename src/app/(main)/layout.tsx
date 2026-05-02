@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getRoleLabel } from "@/lib/utils/roles";
+import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
@@ -110,7 +111,14 @@ const TAB_ITEMS = [
   },
 ];
 
-const SIDEBAR_ITEMS: { href: string; label: string; icon: LucideIcon; iconColor: string; bgColor: string }[] = [
+const SIDEBAR_ITEMS: {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  iconColor: string;
+  bgColor: string;
+  requiredPermissions?: PermissionGroup[];
+}[] = [
   { href: "/home", label: "ホーム", icon: Home, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/calendar", label: "カレンダー", icon: Calendar, iconColor: "text-blue-500", bgColor: "bg-blue-50" },
   { href: "/posts", label: "連絡", icon: MessageSquare, iconColor: "text-orange-500", bgColor: "bg-orange-50" },
@@ -121,7 +129,14 @@ const SIDEBAR_ITEMS: { href: string; label: string; icon: LucideIcon; iconColor:
   { href: "/ranking", label: "ランキング", icon: BarChart3, iconColor: "text-purple-500", bgColor: "bg-purple-50" },
   { href: "/accounting", label: "会計", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/shop", label: "ショップ", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
-  { href: "/teams/search", label: "チーム検索", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50" },
+  {
+    href: "/teams/search",
+    label: "チーム検索",
+    icon: Search,
+    iconColor: "text-cyan-500",
+    bgColor: "bg-cyan-50",
+    requiredPermissions: ["director", "president", "vice_president"],
+  },
   { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
   { href: "/settings", label: "設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
@@ -460,6 +475,15 @@ export default function MainLayout({
   const unreadNotificationCount = useUnreadNotificationCount();
   const { isLoading: guardLoading, hasTeam } = useTeamMembershipGuard();
   const userLabel = useCurrentUserDisplay();
+  const { currentMembership } = useCurrentTeam();
+  const isAdminUser = currentMembership?.is_admin ?? false;
+  const permissionGroup = currentMembership?.permission_group ?? null;
+  const visibleSidebarItems = SIDEBAR_ITEMS.filter((item) => {
+    if (!item.requiredPermissions) return true;
+    if (isAdminUser) return true;
+    if (!permissionGroup) return false;
+    return item.requiredPermissions.includes(permissionGroup);
+  });
 
   if (guardLoading || !hasTeam) {
     return (
@@ -485,7 +509,7 @@ export default function MainLayout({
           )}
           <nav className="flex-1 overflow-y-auto px-3 py-4">
             <ul className="space-y-1">
-              {SIDEBAR_ITEMS.map((item) => {
+              {visibleSidebarItems.map((item) => {
                 const isActive =
                   pathname === item.href ||
                   pathname.startsWith(item.href + "/");
