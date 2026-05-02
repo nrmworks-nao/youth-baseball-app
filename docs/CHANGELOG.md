@@ -98,6 +98,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-05-02（XSS対策・セキュリティ強化）
+
+### Fixed
+- `shop/[productId]/page.tsx`・`admin/shop/page.tsx`: `dangerouslySetInnerHTML` に `DOMPurify.sanitize()` を適用（アフィリエイトHTMLのXSSリスクを排除）
+- `shop/[productId]/page.tsx`: 購入リンク href に `https?://` スキームチェックを追加（`javascript:` プロトコルインジェクション防止）
+
+### Security
+- `shop/[productId]/page.tsx`・`admin/shop/page.tsx`: DOMPurify（v3.4.2）によるHTMLサニタイズを適用し、管理者入力HTMLが全ユーザーのブラウザで任意スクリプトを実行できるXSS脆弱性を修正
+- `shop/[productId]/page.tsx`: `javascript:` URLスキームのインジェクション防止（`https?://` 以外のhrefを無効化）
+
+---
+
 ## [Unreleased] - 2026-05-02（全体レビュー品質改善）
 
 ### Added

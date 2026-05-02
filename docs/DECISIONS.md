@@ -230,6 +230,31 @@ Claude API に代えて Google Gemini API（`gemini-2.5-flash`）を採用し、
 
 ---
 
+## ADR-0011: dangerouslySetInnerHTML のサニタイズに DOMPurify を採用
+
+- **ステータス**: Accepted
+- **日付**: 2026-05-02
+
+### コンテキスト
+
+ショップ機能（F-SHOP-001〜004）では、管理者がアフィリエイトリンクのHTML（バナー・ボタン等）を自由に入力し、`dangerouslySetInnerHTML` で商品詳細画面・管理画面プレビューに直接埋め込む仕様となっていた。管理者が悪意あるHTMLを入力した場合、または管理者アカウントが侵害された場合に、全ユーザーのブラウザで任意スクリプトが実行されるXSS脆弱性が存在していた。また href 属性に `javascript:` スキームを埋め込むことでも任意スクリプトが実行可能な状態だった。
+
+### 決定
+
+クライアントサイドHTMLサニタイザとして `dompurify@^3.4.2` を採用し、`dangerouslySetInnerHTML` に渡す全てのHTMLを事前にサニタイズする。型定義は `@types/dompurify` を `devDependencies` に配置する。
+
+- `src/app/(main)/shop/[productId]/page.tsx`: `DOMPurify.sanitize(html)` 適用
+- `src/app/(main)/admin/shop/page.tsx`: プレビュー表示の `DOMPurify.sanitize(html)` 適用
+- `src/app/(main)/shop/[productId]/page.tsx`: URLモード `href` に `https?://` スキームチェックを追加し `javascript:` プロトコルを無効化
+
+### 結果
+
+- **メリット**: script タグ・イベントハンドラ属性・`javascript:` URL 等の危険なコンテンツをブラウザ実行前に除去できる。軽量かつブラウザネイティブの DOM パーサをベースにした実績あるライブラリ。
+- **デメリット**: サーバーサイドレンダリング（SSR）時には `window` オブジェクトが存在しないため、SSR環境では別途 `isomorphic-dompurify` 等の対応が必要になる場合がある（現状はクライアントコンポーネントのため問題なし）。
+- **代替案**: sanitize-html（サーバーサイド向け、より高機能だが依存が重い）、手動ホワイトリストフィルタ（メンテナンスコストが高く漏れが発生しやすい）
+
+---
+
 ## ADR-0007: 選手写真の自動リサイズ実装
 
 - **ステータス**: Accepted
