@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { sendNotification } from "@/lib/notifications/send";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -159,6 +160,16 @@ function EditEventModal({
         items_to_bring: itemsToBring.trim() || null,
         rsvp_deadline: rsvpDeadlineDate ? `${rsvpDeadlineDate}T${rsvpDeadlineTime}:00` : null,
         recurrence_rule: rrule ?? null,
+      });
+
+      // 通知（非同期・失敗許容）
+      sendNotification({
+        team_id: event.team_id,
+        notification_type: "event",
+        title: `予定変更: ${title.trim()}`,
+        message_body: `${date} ${startTime}〜${endTime}`,
+        link: `/calendar/${event.id}`,
+        meta: { event_title: title.trim() },
       });
 
       onUpdated();
