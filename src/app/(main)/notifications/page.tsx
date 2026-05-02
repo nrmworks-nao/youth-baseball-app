@@ -37,7 +37,7 @@ const NOTIFICATION_LINKS: Record<string, string> = {
 };
 
 function isSafeLink(url: string): boolean {
-  if (url.startsWith("/")) return true;
+  if (url.startsWith("/") && !url.startsWith("//")) return true;
   try {
     const parsed = new URL(url);
     return parsed.protocol === "https:" || parsed.protocol === "http:";
