@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -107,7 +108,7 @@ function RegisterForm() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6">
       <div className="w-full max-w-sm space-y-8">
         <div className="text-center">
-          <img src="/app-icon.png" alt="Youth Baseball Team Hub" className="w-20 h-20 mx-auto" />
+          <Image src="/app-icon.png" alt="Youth Baseball Team Hub" width={80} height={80} className="mx-auto" />
           <h1 className="mt-4 text-2xl font-bold text-gray-900">新規登録</h1>
           <p className="mt-2 text-sm text-gray-500">
             アカウントを作成してチームに参加しましょう

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
@@ -228,7 +229,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm space-y-8">
         {/* ロゴ・タイトル */}
         <div className="text-center">
-          <img src="/app-icon.png" alt="Youth Baseball Team Hub" className="w-20 h-20 mx-auto" />
+          <Image src="/app-icon.png" alt="Youth Baseball Team Hub" width={80} height={80} className="mx-auto" />
           <h1 className="mt-4 text-2xl font-bold text-gray-900">
             Youth Baseball
           </h1>
