@@ -7,7 +7,7 @@ import type { AppNotification, TeamLineConfig } from "@/types";
 export async function getNotifications(userId: string, limit = 50) {
   const { data, error } = await supabase
     .from("notifications")
-    .select("*")
+    .select("id, team_id, user_id, title, body, notification_type, reference_type, reference_id, is_read, read_at, link, is_sent_line, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(limit);
