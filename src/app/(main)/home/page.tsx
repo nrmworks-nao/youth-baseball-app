@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
+import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import { supabase } from "@/lib/supabase/client";
-import type { PostPriority, LatestPost } from "@/types";
+import type { PostPriority, LatestPost, TeamPinnedProduct } from "@/types";
 
 const TEAM_CHALLENGE = {
   title: "チーム全員で100本ノック達成！",
@@ -92,6 +93,7 @@ export default function HomePage() {
     meeting_time: string | null;
     meeting_place: string | null;
   }[]>([]);
+  const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -99,14 +101,16 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, events] = await Promise.all([
+      const [posts, count, events, pinned] = await Promise.all([
         getLatestPosts(currentTeam.id, 3),
         getUnreadCount(currentTeam.id, user.id),
         getUpcomingEventsWithMeeting(currentTeam.id, 3),
+        getTeamPinnedProducts(currentTeam.id),
       ]);
       setLatestPosts(posts);
       setUnreadCount(count);
       setUpcomingEvents(events);
+      setPinnedProducts(pinned.slice(0, 3));
     } catch {
       // ホーム画面ではエラーを静かに処理
     }
@@ -262,6 +266,51 @@ export default function HomePage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* おすすめ商品 */}
+      {pinnedProducts.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>おすすめ商品</CardTitle>
+              <Link href="/shop" className="text-xs font-medium text-green-600">
+                すべて見る
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {pinnedProducts.map((pin) => {
+                const product = pin.product;
+                const pinnerName = pin.pinner?.display_name ?? "メンバー";
+                const imageUrl = product?.images?.[0]?.image_url;
+                return (
+                  <Link
+                    key={pin.id}
+                    href={`/shop/${pin.product_id}`}
+                    className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
+                  >
+                    <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 overflow-hidden">
+                      {imageUrl ? (
+                        <img src={imageUrl} alt={product?.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-xl">🛍️</span>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-sm font-medium text-gray-900">{product?.name}</p>
+                      <p className="text-xs text-gray-500">{pinnerName}さんおすすめ</p>
+                      {pin.comment && (
+                        <p className="truncate text-xs text-gray-400">&ldquo;{pin.comment}&rdquo;</p>
+                      )}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* チームチャレンジ */}
       <Card>
