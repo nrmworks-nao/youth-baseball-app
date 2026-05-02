@@ -68,11 +68,12 @@ function isOut(result: PlayResult): boolean {
   return OUT_RESULTS.includes(result);
 }
 
-// 安打かどうか（打数カウント対象: 四球・死球・犠打・犠飛は打数に含まない）
+// 打数カウント対象: 四球・死球・犠打・犠飛・盗塁死は打数に含まない
 function countsAsAtBat(result: PlayResult): boolean {
   return !WALK_RESULTS.includes(result) &&
     result !== "sacrifice_bunt" &&
-    result !== "sacrifice_fly";
+    result !== "sacrifice_fly" &&
+    result !== "caught_stealing";
 }
 
 // 投球回の表記（1/3, 2/3）
@@ -111,8 +112,8 @@ function accumulateBatting(
   }
 
   for (const play of plays) {
-    // stolen_base / caught_stealing は打撃成績とは別
-    if (play.play_result === "stolen_base") continue;
+    // stolen_base / caught_stealing は打席行為でないため除外
+    if (play.play_result === "stolen_base" || play.play_result === "caught_stealing") continue;
 
     let entry = map.get(play.batter_id);
     if (!entry) {
@@ -268,27 +269,28 @@ function InningScoreboard({
           <table className="w-full text-center text-xs">
             <thead>
               <tr className="border-b border-gray-200">
-                <th className="w-20 px-2 py-1.5 text-left font-medium text-gray-500">
+                <th scope="col" className="w-20 px-2 py-1.5 text-left font-medium text-gray-500">
                   チーム
                 </th>
                 {innings.map((row) => (
                   <th
                     key={row.inning}
+                    scope="col"
                     className="min-w-[24px] px-1 py-1.5 font-medium text-gray-500"
                   >
                     {row.inning}
                   </th>
                 ))}
-                <th className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">R</th>
-                <th className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">H</th>
-                <th className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">E</th>
+                <th scope="col" className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">R</th>
+                <th scope="col" className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">H</th>
+                <th scope="col" className="min-w-[28px] px-1 py-1.5 font-bold text-gray-700">E</th>
               </tr>
             </thead>
             <tbody>
               <tr className="border-b border-gray-100">
-                <td className="px-2 py-1.5 text-left font-medium text-gray-700">
+                <th scope="row" className="px-2 py-1.5 text-left font-medium text-gray-700">
                   自チーム
-                </td>
+                </th>
                 {innings.map((row) => (
                   <td key={row.inning} className="px-1 py-1.5 text-gray-900">
                     {row.scoreTeam}
@@ -301,9 +303,9 @@ function InningScoreboard({
                 <td className="px-1 py-1.5 text-gray-700">{totalErrors}</td>
               </tr>
               <tr>
-                <td className="whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700">
+                <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700">
                   {game.opponent_name}
-                </td>
+                </th>
                 {innings.map((row) => (
                   <td key={row.inning} className="px-1 py-1.5 text-gray-900">
                     {row.scoreOpponent}
@@ -598,14 +600,14 @@ export default function ScoresheetPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">#</th>
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">選手</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">打数</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">安打</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">打点</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">四球</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">三振</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">打率</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">#</th>
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">選手</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">打数</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">安打</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">打点</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">四球</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">三振</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">打率</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -648,13 +650,13 @@ export default function ScoresheetPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">投手</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">投球回</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">投球数</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">被安打</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">自責点</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">四球</th>
-                      <th className="px-1 py-1.5 text-center font-medium text-gray-500">三振</th>
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">投手</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">投球回</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">投球数</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">被安打</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">自責点</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">四球</th>
+                      <th scope="col" className="px-1 py-1.5 text-center font-medium text-gray-500">三振</th>
                     </tr>
                   </thead>
                   <tbody>

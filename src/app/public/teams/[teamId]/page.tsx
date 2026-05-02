@@ -237,9 +237,9 @@ export default async function PublicTeamPage({
                       {/* 詳細リンク */}
                       <Link
                         href={`/public/games/${game.id}`}
-                        className="shrink-0 text-[10px] text-blue-600 underline-offset-2 hover:underline"
+                        className="flex min-h-[44px] shrink-0 items-center px-3 text-[10px] text-blue-600 underline-offset-2 hover:underline"
                       >
-                        詳細
+                        詳細 →
                       </Link>
                     </div>
                   );

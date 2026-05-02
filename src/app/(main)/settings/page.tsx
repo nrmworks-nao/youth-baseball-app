@@ -161,14 +161,14 @@ export default function SettingsPage() {
   const handleTogglePublicPage = async () => {
     if (!team) return;
     const newValue = !publicSettings.public_page_enabled;
+    setPublicSettings((prev) => ({ ...prev, public_page_enabled: newValue })); // 楽観的更新
     try {
       await supabase
         .from("teams")
         .update({ public_page_enabled: newValue })
         .eq("id", team.id);
-      setPublicSettings((prev) => ({ ...prev, public_page_enabled: newValue }));
     } catch {
-      // エラー表示は省略
+      setPublicSettings((prev) => ({ ...prev, public_page_enabled: !newValue })); // ロールバック
     }
   };
 
@@ -177,14 +177,14 @@ export default function SettingsPage() {
   ) => {
     if (!team) return;
     const newValue = !publicSettings[key];
+    setPublicSettings((prev) => ({ ...prev, [key]: newValue })); // 楽観的更新
     try {
       await supabase
         .from("teams")
         .update({ [key]: newValue })
         .eq("id", team.id);
-      setPublicSettings((prev) => ({ ...prev, [key]: newValue }));
     } catch {
-      // エラー表示は省略
+      setPublicSettings((prev) => ({ ...prev, [key]: !newValue })); // ロールバック
     }
   };
 
@@ -500,11 +500,12 @@ export default function SettingsPage() {
                   <p className="text-xs text-gray-500">チームの試合結果を外部公開します</p>
                 </div>
                 <button
+                  role="switch"
+                  aria-checked={publicSettings.public_page_enabled}
                   onClick={handleTogglePublicPage}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
                     publicSettings.public_page_enabled ? "bg-green-500" : "bg-gray-300"
                   }`}
-                  aria-pressed={publicSettings.public_page_enabled}
                 >
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
@@ -539,11 +540,12 @@ export default function SettingsPage() {
                       <p className="text-xs text-gray-500">公開ページに選手名を表示します</p>
                     </div>
                     <button
+                      role="switch"
+                      aria-checked={publicSettings.show_player_names}
                       onClick={() => handleToggleSetting("show_player_names")}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
                         publicSettings.show_player_names ? "bg-green-500" : "bg-gray-300"
                       }`}
-                      aria-pressed={publicSettings.show_player_names}
                     >
                       <span
                         className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
@@ -560,11 +562,12 @@ export default function SettingsPage() {
                       <p className="text-xs text-gray-500">打率・防御率などの個人成績を公開します</p>
                     </div>
                     <button
+                      role="switch"
+                      aria-checked={publicSettings.show_player_stats}
                       onClick={() => handleToggleSetting("show_player_stats")}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
                         publicSettings.show_player_stats ? "bg-green-500" : "bg-gray-300"
                       }`}
-                      aria-pressed={publicSettings.show_player_stats}
                     >
                       <span
                         className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${

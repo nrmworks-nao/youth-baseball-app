@@ -40,7 +40,7 @@ import type {
   LiveGameState,
   RunnerAdvance,
 } from "@/types/scorebook";
-import type { Game, Player, GameResult } from "@/types";
+import type { Game, GameResult } from "@/types";
 
 // ============================================================
 // 定数
@@ -274,7 +274,7 @@ function RunnerAdvanceModal({
                     <button
                       key={String(opt.value)}
                       onClick={() => setAdvance(e.runnerId, opt.value)}
-                      className={`min-h-[36px] rounded-md px-3 text-sm font-medium transition-colors ${
+                      className={`min-h-[44px] rounded-md px-3 text-sm font-medium transition-colors ${
                         advances[e.runnerId] === opt.value
                           ? "bg-green-600 text-white"
                           : "bg-gray-100 text-gray-700"
@@ -384,9 +384,16 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
 // SubstitutionModal
 // ============================================================
 
+interface BenchPlayer {
+  id: string;
+  name: string;
+  number: number | null;
+  position?: string | null;
+}
+
 interface SubstitutionModalProps {
   lineup: LineupEntry[];
-  benchPlayers: Player[];
+  benchPlayers: BenchPlayer[];
   gameId: string;
   teamId: string;
   currentInning: number;
@@ -451,7 +458,7 @@ function SubstitutionModal({
               <button
                 key={t.value}
                 onClick={() => setSubType(t.value)}
-                className={`min-h-[36px] rounded-md px-3 text-sm font-medium ${
+                className={`min-h-[44px] rounded-md px-3 text-sm font-medium ${
                   subType === t.value ? "bg-green-600 text-white" : "bg-gray-100 text-gray-700"
                 }`}
               >
@@ -710,7 +717,7 @@ export default function LiveScoreBookPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [gameData, setGameData] = useState<Game | null>(null);
-  const [benchPlayers, setBenchPlayers] = useState<Player[]>([]);
+  const [benchPlayers, setBenchPlayers] = useState<BenchPlayer[]>([]);
   const [isPublic, setIsPublic] = useState(false);
   const [shareToken, setShareToken] = useState<string | undefined>(undefined);
 
@@ -739,7 +746,16 @@ export default function LiveScoreBookPage() {
           .sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
         const bench = lineups.filter((l) => !l.is_starter);
 
-        setBenchPlayers(bench.map((l) => l.players as unknown as Player).filter(Boolean));
+        setBenchPlayers(
+          bench
+            .filter((l) => l.players != null)
+            .map((l) => ({
+              id: l.player_id,
+              name: l.players?.name ?? "不明",
+              number: l.players?.number ?? null,
+              position: l.position ?? null,
+            }))
+        );
 
         const lineupEntries: LineupEntry[] = starters.map((l) => ({
           player_id: l.player_id,
@@ -767,9 +783,8 @@ export default function LiveScoreBookPage() {
             await updateGameStatus(gameId, "in_progress");
           }
         }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "不明なエラー";
-        setError(`試合データの取得に失敗しました: ${message}`);
+      } catch {
+        setError("試合データの取得に失敗しました");
       } finally {
         setIsLoading(false);
       }
@@ -823,7 +838,7 @@ export default function LiveScoreBookPage() {
 
         if (isPublic && gameData.opponent_name) {
           const resultUrl = `${window.location.origin}/public/games/${gameId}`;
-          await sendNotification({
+          void sendNotification({
             team_id: currentTeam.id,
             notification_type: "game_result",
             title: `試合結果: ${finalState.scoreTeam}-${finalState.scoreOpponent} vs ${gameData.opponent_name}`,
@@ -833,9 +848,8 @@ export default function LiveScoreBookPage() {
         }
 
         router.push(`/games/${gameId}/scoresheet`);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "不明なエラー";
-        setError(`試合終了処理に失敗しました: ${message}`);
+      } catch {
+        setError("試合終了処理に失敗しました。再試行してください。");
         setIsSaving(false);
       }
     },
@@ -861,9 +875,8 @@ export default function LiveScoreBookPage() {
             setGameState(advanceInning(newState));
           }
         }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "不明なエラー";
-        setError(`プレー記録に失敗しました: ${message}`);
+      } catch {
+        setError("保存に失敗しました。再試行してください。");
       } finally {
         setIsSaving(false);
         setPendingResult(null);
@@ -1022,9 +1035,8 @@ export default function LiveScoreBookPage() {
         };
         const savedPlay = await savePlayByPlay(play);
         setAllPlays((prev) => [...prev, savedPlay]);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "不明なエラー";
-        setError(`盗塁記録に失敗しました: ${message}`);
+      } catch {
+        setError("保存に失敗しました。再試行してください。");
       } finally {
         setIsSaving(false);
       }
@@ -1043,9 +1055,8 @@ export default function LiveScoreBookPage() {
       const newState = undoLastPlay(gameState, lastPlay);
       setGameState(newState);
       setAllPlays((prev) => prev.slice(0, -1));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "不明なエラー";
-      setError(`取り消しに失敗しました: ${message}`);
+    } catch {
+      setError("取り消しに失敗しました。再試行してください。");
     } finally {
       setIsSaving(false);
     }
@@ -1066,9 +1077,8 @@ export default function LiveScoreBookPage() {
         setGameState(newState);
         // 控えリストから除外
         setBenchPlayers((prev) => prev.filter((p) => p.id !== sub.player_in_id));
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "不明なエラー";
-        setError(`選手交代の記録に失敗しました: ${message}`);
+      } catch {
+        setError("保存に失敗しました。再試行してください。");
       } finally {
         setIsSaving(false);
         setShowSubModal(false);
@@ -1337,7 +1347,7 @@ export default function LiveScoreBookPage() {
                 isSaving ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
-              className="min-h-[36px] rounded-lg bg-green-600 text-xs font-bold text-white disabled:opacity-40"
+              className="min-h-[44px] rounded-lg bg-green-600 text-xs font-bold text-white disabled:opacity-40"
             >
               盗塁
             </button>
@@ -1347,7 +1357,7 @@ export default function LiveScoreBookPage() {
                 isSaving ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
-              className="min-h-[36px] rounded-lg bg-orange-500 text-xs font-bold text-white disabled:opacity-40"
+              className="min-h-[44px] rounded-lg bg-orange-500 text-xs font-bold text-white disabled:opacity-40"
             >
               盗塁死
             </button>
@@ -1434,9 +1444,9 @@ export default function LiveScoreBookPage() {
             setShowMenuModal(false);
             setShowShareModal(true);
           }}
-          onGameEnd={() => {
+          onGameEnd={async () => {
             setShowMenuModal(false);
-            handleGameEnd(gameState);
+            await handleGameEnd(gameState);
           }}
           onSuspend={() => {
             setShowMenuModal(false);

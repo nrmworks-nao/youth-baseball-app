@@ -163,27 +163,28 @@ export default function GameDetailPage() {
                 <table className="w-full text-center text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">
                         &nbsp;
                       </th>
                       {game.inning_scores.map((is: InningScore) => (
                         <th
                           key={is.inning}
+                          scope="col"
                           className="min-w-[24px] px-1 py-1.5 font-medium text-gray-500"
                         >
                           {is.inning}
                         </th>
                       ))}
-                      <th className="min-w-[32px] px-2 py-1.5 font-bold text-gray-700">
+                      <th scope="col" className="min-w-[32px] px-2 py-1.5 font-bold text-gray-700">
                         計
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr className="border-b border-gray-100">
-                      <td className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
+                      <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
                         自チーム
-                      </td>
+                      </th>
                       {game.inning_scores.map((is: InningScore) => (
                         <td key={is.inning} className="px-1 py-1.5 text-gray-900">
                           {is.score_team}
@@ -194,9 +195,9 @@ export default function GameDetailPage() {
                       </td>
                     </tr>
                     <tr>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
+                      <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
                         {game.opponent_name}
-                      </td>
+                      </th>
                       {game.inning_scores.map((is: InningScore) => (
                         <td key={is.inning} className="px-1 py-1.5 text-gray-900">
                           {is.score_opponent}
@@ -223,13 +224,13 @@ export default function GameDetailPage() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-200">
-                    <th className="w-8 px-2 py-1.5 text-center font-medium text-gray-500">
+                    <th scope="col" className="w-8 px-2 py-1.5 text-center font-medium text-gray-500">
                       打順
                     </th>
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
+                    <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">
                       守備位置
                     </th>
-                    <th className="px-2 py-1.5 text-left font-medium text-gray-500">
+                    <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">
                       選手名
                     </th>
                   </tr>
@@ -330,22 +331,22 @@ export default function GameDetailPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">
                         選手
                       </th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">
                         打数
                       </th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">
                         安打
                       </th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">
                         打点
                       </th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">
                         四球
                       </th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">
                         打率
                       </th>
                     </tr>
@@ -393,12 +394,12 @@ export default function GameDetailPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">投手</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">投球回</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">被安打</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">奪三振</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">四球</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">自責点</th>
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">投手</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">投球回</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">被安打</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">奪三振</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">四球</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">自責点</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -437,10 +438,10 @@ export default function GameDetailPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left font-medium text-gray-500">選手</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">刺殺</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">補殺</th>
-                      <th className="px-2 py-1.5 text-center font-medium text-gray-500">失策</th>
+                      <th scope="col" className="px-2 py-1.5 text-left font-medium text-gray-500">選手</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">刺殺</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">補殺</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">失策</th>
                     </tr>
                   </thead>
                   <tbody>

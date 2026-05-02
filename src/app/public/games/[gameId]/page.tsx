@@ -72,6 +72,7 @@ interface PublicGameData {
     rbis: number;
     error_by: string | null;
   }>;
+  showPlayerNames?: boolean;
 }
 
 // ============================================================
@@ -160,9 +161,15 @@ export default async function PublicGameResultPage({
 
   if (!data) notFound();
 
-  const { game, team, lineups, stats, plays } = data;
+  const { game, team, lineups, stats, plays, showPlayerNames } = data;
   const teamName = team?.name ?? "自チーム";
   const inningScores = game.inning_scores ?? [];
+
+  // show_player_names 設定に応じて選手名を表示制御
+  const displayName = (player: { name: string; number: number } | null): string => {
+    if (!player) return "不明";
+    return showPlayerNames !== false ? player.name : `#${player.number}`;
+  };
 
   const resultConfig = game.result ? RESULT_LABEL[game.result] : null;
 
@@ -245,20 +252,20 @@ export default async function PublicGameResultPage({
                 <table className="w-full text-center text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1 text-left text-gray-500"></th>
+                      <th scope="col" className="px-2 py-1 text-left text-gray-500"></th>
                       {inningScores.map((s) => (
-                        <th key={s.inning} className="min-w-[22px] px-1 py-1 text-gray-500">
+                        <th key={s.inning} scope="col" className="min-w-[22px] px-1 py-1 text-gray-500">
                           {s.inning}
                         </th>
                       ))}
-                      <th className="px-1 py-1 font-bold text-gray-700">R</th>
-                      <th className="px-1 py-1 font-bold text-gray-700">H</th>
-                      <th className="px-1 py-1 font-bold text-gray-700">E</th>
+                      <th scope="col" className="px-1 py-1 font-bold text-gray-700">R</th>
+                      <th scope="col" className="px-1 py-1 font-bold text-gray-700">H</th>
+                      <th scope="col" className="px-1 py-1 font-bold text-gray-700">E</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr className="border-b border-gray-100">
-                      <td className="px-2 py-1 text-left font-medium text-gray-700">自</td>
+                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">自</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">{s.score_team}</td>
                       ))}
@@ -269,7 +276,7 @@ export default async function PublicGameResultPage({
                       <td className="px-1 py-1 text-gray-600">{totalErrors}</td>
                     </tr>
                     <tr>
-                      <td className="px-2 py-1 text-left font-medium text-gray-700">相</td>
+                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">相</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">{s.score_opponent}</td>
                       ))}
@@ -297,13 +304,13 @@ export default async function PublicGameResultPage({
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-1 py-1.5 text-center text-gray-500">打順</th>
-                      <th className="px-2 py-1.5 text-left text-gray-500">選手</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">打数</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">安打</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">打点</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">四球</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">打率</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">打順</th>
+                      <th scope="col" className="px-2 py-1.5 text-left text-gray-500">選手</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">打数</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">安打</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">打点</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">四球</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">打率</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -314,11 +321,13 @@ export default async function PublicGameResultPage({
                         </td>
                         <td className="px-2 py-1.5">
                           <span className="font-medium text-gray-900">
-                            {s.players?.name ?? "不明"}
+                            {displayName(s.players)}
                           </span>
-                          <span className="ml-1 text-gray-400">
-                            #{s.players?.number ?? "-"}
-                          </span>
+                          {showPlayerNames !== false && (
+                            <span className="ml-1 text-gray-400">
+                              #{s.players?.number ?? "-"}
+                            </span>
+                          )}
                         </td>
                         <td className="px-1 py-1.5 text-center">{s.at_bats}</td>
                         <td className="px-1 py-1.5 text-center font-medium">{s.hits}</td>
@@ -349,13 +358,13 @@ export default async function PublicGameResultPage({
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1.5 text-left text-gray-500">投手</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">投球回</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">投球数</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">被安打</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">自責</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">四球</th>
-                      <th className="px-1 py-1.5 text-center text-gray-500">三振</th>
+                      <th scope="col" className="px-2 py-1.5 text-left text-gray-500">投手</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">投球回</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">投球数</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">被安打</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">自責</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">四球</th>
+                      <th scope="col" className="px-1 py-1.5 text-center text-gray-500">三振</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -363,7 +372,7 @@ export default async function PublicGameResultPage({
                       <tr key={s.player_id} className="border-b border-gray-50">
                         <td className="px-2 py-1.5">
                           <span className="font-medium text-gray-900">
-                            {s.players?.name ?? "不明"}
+                            {displayName(s.players)}
                           </span>
                           {s.is_winning_pitcher && (
                             <span className="ml-1 text-green-600">(勝)</span>

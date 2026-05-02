@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -135,7 +135,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const res = await fetch(`/api/public/games/${gameId}`, { cache: "no-store" });
       if (!res.ok) {
@@ -153,14 +153,13 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
     } catch {
       setFetchError("データの取得に失敗しました");
     }
-  };
+  }, [gameId, router]);
 
   useEffect(() => {
     void fetchData();
     const interval = setInterval(() => void fetchData(), 30000);
     return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameId]);
+  }, [fetchData]);
 
   if (fetchError) {
     return (
@@ -222,18 +221,18 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                 <table className="w-full text-center text-xs">
                   <thead>
                     <tr className="border-b border-gray-200">
-                      <th className="px-2 py-1 text-left text-gray-500"></th>
+                      <th scope="col" className="px-2 py-1 text-left text-gray-500"></th>
                       {inningScores.map((s) => (
-                        <th key={s.inning} className="min-w-[22px] px-1 py-1 text-gray-500">
+                        <th key={s.inning} scope="col" className="min-w-[22px] px-1 py-1 text-gray-500">
                           {s.inning}
                         </th>
                       ))}
-                      <th className="px-1 py-1 font-bold text-gray-700">計</th>
+                      <th scope="col" className="px-1 py-1 font-bold text-gray-700">計</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr className="border-b border-gray-100">
-                      <td className="px-2 py-1 text-left font-medium text-gray-700">自</td>
+                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">自</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">
                           {s.score_team}
@@ -244,7 +243,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                       </td>
                     </tr>
                     <tr>
-                      <td className="px-2 py-1 text-left font-medium text-gray-700">相</td>
+                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">相</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">
                           {s.score_opponent}
