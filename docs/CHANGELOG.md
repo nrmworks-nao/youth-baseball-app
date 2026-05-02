@@ -10,16 +10,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - 早稲田式スコアシート表示（DiamondCell, ScoresheetGrid, PitcherStatsPanel, InningScoreBoard）
-  - `src/components/scorebook/DiamondCell.tsx` — 塁線・結果テキスト・打点・盗塁・カウントを描画するSVGコンポーネント
-  - `src/components/scorebook/ScoresheetGrid.tsx` — 打順（行）× イニング（列）のグリッド表示
+  - `src/components/scorebook/DiamondCell.tsx` — 塁線・結果テキスト・打点・カウントを描画するSVGコンポーネント（塁線色分け: 安打=赤/四死球=青/エラー=緑）
+  - `src/components/scorebook/ScoresheetGrid.tsx` — 打順（行）× イニング（列）のグリッド表示。各打席セルに `aria-label`（日本語）を付与
   - `src/components/scorebook/PitcherStatsPanel.tsx` — 投手成績パネル（投球回・投球数・被安打・自責点・四球・奪三振・防御率）
   - `src/components/scorebook/InningScoreBoard.tsx` — イニングスコアボード（R/H/E形式）
+  - `src/lib/utils/baseball.ts` — `formatInningsPitched`（投球回の分数表記変換）を共通ユーティリティとして実装
 - スコアシートページ（`/games/[gameId]/scoresheet`）の早稲田式ダイヤモンド表示
-  - `plays` データがある場合は早稲田式グリッド、ない場合は従来の打撃成績テーブルにフォールバック
-  - 印刷ボタン（🖨️）追加
+  - `game_play_by_play` データがある場合は早稲田式グリッド、ない場合は従来の打撃成績テーブルにフォールバック
+  - 印刷ボタン追加
 - 公開スコアシートページ（`/public/games/[gameId]`）への早稲田式表示反映
   - `show_player_names` 設定に従い選手名/番号を表示制御
 - 印刷対応CSS（横向きA4想定）を `src/app/globals.css` に追加
+
+### Changed
+- `DiamondCell.tsx`: `stolenBases` Dead prop を削除（表示に使用しない冗長な prop を排除）
+- `ScoresheetGrid.tsx`: `showPlayerNames` prop を削除し、呼び出し元でマスキング済みの名前を渡す方式に一本化（責務の整理）
+- `ScoresheetGrid.tsx`: `style.minWidth` インラインスタイルを Tailwind `min-w-[56px]` クラスに変更
+- `ScoresheetGrid.tsx`: `thead th` に `sticky top-0 bg-white z-10` を追加（スクロール時のヘッダー固定）
+- `PitcherStatsPanel.tsx`・`public/games/[gameId]/page.tsx`: `formatInningsPitched` の重複定義を削除し `src/lib/utils/baseball.ts` からインポートに変更（DRY化）
+- `DiamondCell.tsx`: 不要な `"use client"` ディレクティブを削除（サーバーコンポーネントとして利用可能に）
+- 印刷ボタン絵文字に `aria-hidden="true"` を付与（スクリーンリーダー向けアクセシビリティ改善）
 
 ---
 

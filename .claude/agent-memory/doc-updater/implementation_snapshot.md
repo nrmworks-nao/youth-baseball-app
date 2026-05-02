@@ -1,16 +1,27 @@
 ---
-name: 実装状況スナップショット（2026-05-02 最終更新）
-description: 2026-05-02時点での機能実装状況の概要。F-SCR-004/005 スコアブック入力・試合共有実装完了後の最終状態
+name: 実装状況スナップショット（2026-05-03 最終更新）
+description: 2026-05-03時点での機能実装状況の概要。早稲田式スコアシート表示コンポーネント実装・全レビュワー純粋APPROVE後の最終状態
 type: project
 ---
 
-## 2026-05-02時点の実装状況（F-SCR-004/005 実装後）
+## 2026-05-03時点の実装状況（早稲田式スコアシート表示後）
 
 **全体進捗: 47/58機能が実装済（81%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
 ※ F-AUTH-001b・001c を含む58機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
 ※ 仕様書ベースの機能IDは56個（F-AUTH-001/001b/001c + 残り53）。F-SHOP-006 除く55機能が実装対象
 
-### 最新の変更内容（F-SCR-004/005 スコアブック入力・試合共有）
+### 最新の変更内容（早稲田式スコアシート表示）
+- F-SCR-004 スコアシート表示を早稲田式ダイヤモンド表示に拡充
+  - `src/components/scorebook/DiamondCell.tsx` — 塁線SVGコンポーネント（色分け: 安打=赤/四死球=青/エラー=緑）
+  - `src/components/scorebook/ScoresheetGrid.tsx` — 打順×イニンググリッド（aria-label日本語付き・sticky header）
+  - `src/components/scorebook/PitcherStatsPanel.tsx` — 投手成績パネル
+  - `src/components/scorebook/InningScoreBoard.tsx` — R/H/Eイニングスコアボード
+  - `src/lib/utils/baseball.ts` — `formatInningsPitched` 共通ユーティリティ（重複定義をDRY化）
+  - game_play_by_play なし時は従来テーブルにフォールバック・印刷対応CSS追加
+- F-SCR-005 公開ページ（/public/games/[gameId]）にも早稲田式スコアシートを反映
+  - show_player_names 設定により選手名/背番号を表示制御
+
+### 前回の変更内容（F-SCR-004/005 スコアブック入力・試合共有）
 - F-SCR-004: リアルタイムスコアブック入力 ✅実装済
   - ライブ入力画面（/games/[gameId]/live）・スコアシート表示（/games/[gameId]/scoresheet）
   - ゲームエンジン（純粋関数）・統計計算・プレーバイプレーDB保存・中断再開対応
@@ -76,6 +87,6 @@ type: project
 - ADR-0012: スコアブックゲームエンジンを React 非依存の純粋関数として実装
 - ADR-0013: 試合速報ページのデータ更新方式としてポーリング（30秒間隔）を採用
 
-**Why:** F-SCR-004/005 スコアブック入力・試合共有実装完了後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE 後の最終状態。
+**Why:** 早稲田式スコアシート表示コンポーネント実装後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE（3回反復修正）後の最終状態。
 
 **How to apply:** 新機能を実装するたびにFEATURE_MAPPINGを更新し、このスナップショットも合わせて更新する。
