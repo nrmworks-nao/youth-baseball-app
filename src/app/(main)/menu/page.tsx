@@ -14,6 +14,9 @@ import {
   Settings,
   User,
   LogOut,
+  MessageSquare,
+  CalendarDays,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -57,6 +60,9 @@ export default function MenuPage() {
     { href: "/accounting", label: "会計", description: "会費・請求管理", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50", visible: () => canViewLedger() || canManageFees() },
     { href: "/shop", label: "ショップ", description: "おすすめ商品", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
     { href: "/teams/search", label: "チーム検索", description: "他チームを探す", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
+    { href: "/teams/messages", label: "チーム間メッセージ", description: "他チームとメッセージ交換", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
+    { href: "/teams/matches", label: "練習試合", description: "練習試合の申し込み・管理", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
+    { href: "/teams/records", label: "対戦成績", description: "チーム別の勝敗記録", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
     { href: "/settings", label: "設定", description: "チーム設定・招待", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50", visible: () => canManageSettings() || canManageMembersPage() },
     { href: "/mypage", label: "マイページ", description: "プロフィール・通知設定", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
   ], [canViewLedger, canManageFees, canManageInterTeam, canManageSettings, canManageMembersPage]);
@@ -121,11 +127,6 @@ export default function MenuPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-medium text-foreground">{item.label}</p>
-                    {item.href === "/albums" && (
-                      <span className="rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-medium text-gray-500">
-                        準備中
-                      </span>
-                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">{item.description}</p>
                 </div>

@@ -18,6 +18,8 @@ import {
   Settings,
   User,
   LogOut,
+  CalendarDays,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -121,6 +123,9 @@ const SIDEBAR_ITEMS: { href: string; label: string; icon: LucideIcon; iconColor:
   { href: "/accounting", label: "会計", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/shop", label: "ショップ", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
   { href: "/teams/search", label: "チーム検索", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50" },
+  { href: "/teams/messages", label: "チーム間メッセージ", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50" },
+  { href: "/teams/matches", label: "練習試合", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50" },
+  { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
   { href: "/settings", label: "設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
 ];
@@ -439,10 +444,8 @@ function useTeamMembershipGuard() {
 
   useEffect(() => {
     if (isLoading) return;
-    console.log("TeamMembershipGuard - teams:", teams.length, "isLoading:", isLoading);
     if (teams.length === 0) {
       // ユーザーがどのチームにも所属していない場合、オンボーディングへリダイレクト
-      console.log("TeamMembershipGuard - チーム未所属、/onboardingへリダイレクト");
       router.replace("/onboarding");
     }
   }, [isLoading, teams, router]);
@@ -490,7 +493,6 @@ export default function MainLayout({
                   pathname === item.href ||
                   pathname.startsWith(item.href + "/");
                 const showBadge = item.href === "/posts" && unreadPostCount > 0;
-                const showComingSoon = item.href === "/albums";
                 return (
                   <li key={item.href}>
                     <Link
@@ -507,11 +509,6 @@ export default function MainLayout({
                           <item.icon className={cn("h-5 w-5", item.iconColor)} />
                         </div>
                         {item.label}
-                        {showComingSoon && (
-                          <span className="rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-medium text-gray-500">
-                            準備中
-                          </span>
-                        )}
                       </div>
                       {showBadge && (
                         <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">
