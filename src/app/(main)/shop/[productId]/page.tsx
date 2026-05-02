@@ -170,7 +170,14 @@ export default function ProductDetailPage() {
       <div className="space-y-4 px-4 py-4">
         {/* 商品情報 */}
         <div>
-          {categoryName && <Badge variant="default">{categoryName}</Badge>}
+          <div className="flex items-center gap-2 flex-wrap">
+            {categoryName && <Badge variant="default">{categoryName}</Badge>}
+            {product.is_team_supply && (
+              <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
+                🔄 チーム備品
+              </span>
+            )}
+          </div>
           <h1 className="mt-2 text-lg font-bold text-gray-900 break-words">{product.name}</h1>
           <p className="text-sm text-gray-500">{product.brand}</p>
           {product.price_min != null && (

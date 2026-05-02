@@ -203,9 +203,16 @@ export default function ShopPage() {
                     <div className="flex flex-1 flex-col justify-center min-w-0 overflow-hidden">
                       <p className="line-clamp-2 text-sm font-medium text-gray-900">{product.name}</p>
                       <p className="truncate text-xs text-gray-500">{product.brand}</p>
-                      <span className="mt-1 text-xs font-medium text-gray-900">
-                        ¥{product.price_min?.toLocaleString()}〜
-                      </span>
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-medium text-gray-900">
+                          ¥{product.price_min?.toLocaleString()}〜
+                        </span>
+                        {product.is_team_supply && (
+                          <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
+                            🔄 チーム備品
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {/* PC: 従来のカード型縦並び表示 */}
@@ -222,10 +229,15 @@ export default function ShopPage() {
                     <div className="overflow-hidden p-2">
                       <p className="line-clamp-2 text-sm font-medium text-gray-900">{product.name}</p>
                       <p className="truncate text-xs text-gray-500">{product.brand}</p>
-                      <div className="mt-1 flex items-center justify-between">
+                      <div className="mt-1 flex items-center flex-wrap gap-1.5">
                         <span className="text-xs font-medium text-gray-900">
                           ¥{product.price_min?.toLocaleString()}〜
                         </span>
+                        {product.is_team_supply && (
+                          <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
+                            🔄 チーム備品
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -784,6 +784,7 @@ export interface ShopProduct {
   price_max?: number;
   age_group?: string;
   is_active: boolean;
+  is_team_supply: boolean;
   created_at: string;
   updated_at: string;
   // 結合データ

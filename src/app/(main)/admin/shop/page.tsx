@@ -58,6 +58,7 @@ export default function AdminShopPage() {
   const [priceMin, setPriceMin] = useState("");
   const [priceMax, setPriceMax] = useState("");
   const [productLinkForms, setProductLinkForms] = useState<ProductLinkForm[]>([]);
+  const [isTeamSupply, setIsTeamSupply] = useState(false);
   const [existingImages, setExistingImages] = useState<ShopProductImage[]>([]);
   const [newImageFiles, setNewImageFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -107,6 +108,7 @@ export default function AdminShopPage() {
     setPriceMin("");
     setPriceMax("");
     setProductLinkForms([]);
+    setIsTeamSupply(false);
     setExistingImages([]);
     setNewImageFiles([]);
     setEditingProductId(null);
@@ -124,6 +126,7 @@ export default function AdminShopPage() {
         description: productDescription.trim() || undefined,
         price_min: priceMin ? Number(priceMin) : undefined,
         price_max: priceMax ? Number(priceMax) : undefined,
+        is_team_supply: isTeamSupply,
       };
 
       const validLinks = productLinkForms
@@ -188,6 +191,7 @@ export default function AdminShopPage() {
     setProductDescription(product.description ?? "");
     setPriceMin(product.price_min?.toString() ?? "");
     setPriceMax(product.price_max?.toString() ?? "");
+    setIsTeamSupply(product.is_team_supply ?? false);
     setShowProductForm(true);
     try {
       const [links, images] = await Promise.all([
@@ -334,6 +338,18 @@ export default function AdminShopPage() {
                   <div className="grid grid-cols-2 gap-2">
                     <Input label="最低価格" type="number" value={priceMin} onChange={(e) => setPriceMin(e.target.value)} />
                     <Input label="最高価格" type="number" value={priceMax} onChange={(e) => setPriceMax(e.target.value)} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="is-team-supply"
+                      type="checkbox"
+                      checked={isTeamSupply}
+                      onChange={(e) => setIsTeamSupply(e.target.checked)}
+                      className="h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500"
+                    />
+                    <label htmlFor="is-team-supply" className="text-sm text-gray-700">
+                      チーム備品（定期購入おすすめ）
+                    </label>
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-gray-700">
@@ -505,11 +521,16 @@ export default function AdminShopPage() {
                       </div>
                       <div className="flex flex-1 items-center justify-between min-w-0 overflow-hidden">
                         <div className="min-w-0 overflow-hidden">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="truncate text-sm font-medium text-gray-900">{product.name}</h4>
                             <Badge variant={product.is_active ? "primary" : "default"}>
                               {product.is_active ? "公開" : "非公開"}
                             </Badge>
+                            {product.is_team_supply && (
+                              <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-orange-50 text-orange-600 border border-orange-200">
+                                🔄 チーム備品
+                              </span>
+                            )}
                           </div>
                           <p className="truncate text-xs text-gray-500">
                             {product.brand}{catName ? ` · ${catName}` : ""}{product.price_min != null ? ` · ¥${product.price_min.toLocaleString()}〜` : ""}

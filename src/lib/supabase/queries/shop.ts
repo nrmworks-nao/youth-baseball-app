@@ -110,6 +110,7 @@ export async function createShopProduct(data: {
   price_min?: number;
   price_max?: number;
   age_group?: string;
+  is_team_supply?: boolean;
 }) {
   const { data: product, error } = await supabase
     .from("shop_products")
@@ -132,6 +133,7 @@ export async function updateShopProduct(
     price_max: number;
     age_group: string;
     is_active: boolean;
+    is_team_supply: boolean;
   }>
 ) {
   const { data: product, error } = await supabase
