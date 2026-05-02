@@ -98,6 +98,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-05-02（全体レビュー品質改善）
+
+### Added
+- `docs/DEPLOY_CHECKLIST.md` 新規作成（Vercel / Supabase / LINE 環境変数・デプロイ設定チェックリスト）
+
+### Changed
+- `CLAUDE.md` の技術スタック AI/LLM 欄を `Anthropic Claude API` → `Google Gemini API`（gemini-2.5-flash）に修正
+- `CLAUDE.md` に `rrule` ライブラリを技術スタックへ追記
+
+### Fixed
+- 全 API Route（`api/users/profile`・`api/teams/players`・`api/teams/leave`・`api/auth/email`・`api/teams/create`）のエラーメッセージ漏洩を固定文言に置換（`err.message` 露出を防止）
+- ESLint 警告 59 件を全解消:
+  - 未使用 import・変数の削除（19 ファイル）
+  - `<img>` タグを Next.js `<Image />` コンポーネントに変換（20 ファイル）
+  - `react-hooks/exhaustive-deps` 違反を修正
+  - `prefer-const` 違反を修正
+- blob URL を `<Image>` に渡す箇所へ `unoptimized` prop を追加（Next.js 警告解消）
+- サムネイル画像の `width`/`height` prop を統一
+- 記事画像に `max-w-full` クラスを追加（レイアウト崩れ防止）
+
+### Security
+- `api/users/profile`・`api/teams/players`・`api/teams/leave`・`api/auth/email`・`api/teams/create`: `catch` 節の `err.message` を固定メッセージに置換し、サーバー内部情報の漏洩を防止
+
+---
+
 ## [0.4.0] - 2026-05-01（Claude Code 移行以降のバグ修正群）
 
 ### Fixed
