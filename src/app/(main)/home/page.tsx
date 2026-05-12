@@ -9,14 +9,14 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
+import { getTeamChallenges } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
-import type { PostPriority, LatestPost, TeamPinnedProduct } from "@/types";
-
-const TEAM_CHALLENGE = {
-  title: "チーム全員で100本ノック達成！",
-  current: 67,
-  target: 100,
-};
+import type {
+  PostPriority,
+  LatestPost,
+  TeamPinnedProduct,
+  TeamChallenge,
+} from "@/types";
 
 const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
   practice: { label: "練習", className: "bg-green-100 text-green-700" },
@@ -95,6 +95,7 @@ export default function HomePage() {
     meeting_place: string | null;
   }[]>([]);
   const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
+  const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -102,16 +103,18 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, events, pinned] = await Promise.all([
+      const [posts, count, events, pinned, challenges] = await Promise.all([
         getLatestPosts(currentTeam.id, 3),
         getUnreadCount(currentTeam.id, user.id),
         getUpcomingEventsWithMeeting(currentTeam.id, 3),
         getTeamPinnedProducts(currentTeam.id),
+        getTeamChallenges(currentTeam.id),
       ]);
       setLatestPosts(posts);
       setUnreadCount(count);
       setUpcomingEvents(events);
       setPinnedProducts(pinned.slice(0, 3));
+      setTeamChallenges(challenges);
     } catch {
       // ホーム画面ではエラーを静かに処理
     }
@@ -313,36 +316,50 @@ export default function HomePage() {
         </Card>
       )}
 
-      {/* チームチャレンジ */}
-      <Card>
-        <CardHeader>
-          <CardTitle>チームチャレンジ</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-gray-700">{TEAM_CHALLENGE.title}</p>
-          <div className="mt-3">
-            <div className="flex justify-between text-xs text-gray-500">
-              <span>
-                {TEAM_CHALLENGE.current} / {TEAM_CHALLENGE.target}
-              </span>
-              <span>
-                {Math.round(
-                  (TEAM_CHALLENGE.current / TEAM_CHALLENGE.target) * 100
-                )}
-                %
-              </span>
-            </div>
-            <div className="mt-1 h-3 overflow-hidden rounded-full bg-gray-200">
-              <div
-                className="h-full rounded-full bg-green-500 transition-all"
-                style={{
-                  width: `${(TEAM_CHALLENGE.current / TEAM_CHALLENGE.target) * 100}%`,
-                }}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {/* チームチャレンジ（アクティブな先頭1件のみ表示） */}
+      {(() => {
+        const activeChallenge = teamChallenges.find(
+          (c) => c.current_value < c.target_value
+        );
+        if (!activeChallenge) return null;
+        const ratio =
+          activeChallenge.target_value > 0
+            ? activeChallenge.current_value / activeChallenge.target_value
+            : 0;
+        const percent = Math.min(Math.round(ratio * 100), 100);
+        return (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle>チームチャレンジ</CardTitle>
+                <Link
+                  href="/kids/team-challenge"
+                  className="text-xs font-medium text-green-600"
+                >
+                  すべて見る
+                </Link>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-gray-700">{activeChallenge.title}</p>
+              <div className="mt-3">
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>
+                    {activeChallenge.current_value} / {activeChallenge.target_value}
+                  </span>
+                  <span>{percent}%</span>
+                </div>
+                <div className="mt-1 h-3 overflow-hidden rounded-full bg-gray-200">
+                  <div
+                    className="h-full rounded-full bg-green-500 transition-all"
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
 
     </div>
   );
