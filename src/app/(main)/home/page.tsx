@@ -9,7 +9,11 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
-import { getTeamChallenges } from "@/lib/supabase/queries/kids";
+import {
+  getTeamChallenges,
+  getMyChildrenActiveGoals,
+  type MyChildGoal,
+} from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
 import type {
   PostPriority,
@@ -96,6 +100,7 @@ export default function HomePage() {
   }[]>([]);
   const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
   const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
+  const [myChildGoals, setMyChildGoals] = useState<MyChildGoal[]>([]);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -103,18 +108,20 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, events, pinned, challenges] = await Promise.all([
+      const [posts, count, events, pinned, challenges, myGoals] = await Promise.all([
         getLatestPosts(currentTeam.id, 3),
         getUnreadCount(currentTeam.id, user.id),
         getUpcomingEventsWithMeeting(currentTeam.id, 3),
         getTeamPinnedProducts(currentTeam.id),
         getTeamChallenges(currentTeam.id),
+        getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
       ]);
       setLatestPosts(posts);
       setUnreadCount(count);
       setUpcomingEvents(events);
       setPinnedProducts(pinned.slice(0, 3));
       setTeamChallenges(challenges);
+      setMyChildGoals(myGoals);
     } catch {
       // ホーム画面ではエラーを静かに処理
     }
@@ -309,6 +316,81 @@ export default function HomePage() {
                       )}
                     </div>
                   </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* マイチャレンジ（自分の子供の進行中目標、最大3件） */}
+      {myChildGoals.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>マイチャレンジ</CardTitle>
+              {myChildGoals[0]?.player && (
+                <Link
+                  href={`/kids/goals/${myChildGoals[0].player.id}`}
+                  className="text-xs font-medium text-green-600"
+                >
+                  すべて見る
+                </Link>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {myChildGoals.map((goal) => {
+                const target = Number(goal.target_value ?? 0);
+                const current = Number(goal.current_value ?? 0);
+                const hasProgress = target > 0;
+                const percent = hasProgress
+                  ? Math.min(Math.round((current / target) * 100), 100)
+                  : 0;
+                const deadlineStr = goal.deadline ?? null;
+                return (
+                  <div
+                    key={goal.id}
+                    className="rounded-lg border border-gray-100 bg-gray-50 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        {goal.player && (
+                          <p className="text-xs text-gray-500">
+                            {goal.player.name}
+                            <span className="ml-1 text-gray-400">
+                              #{goal.player.number}
+                            </span>
+                          </p>
+                        )}
+                        <p className="mt-0.5 truncate text-sm font-medium text-gray-900">
+                          {goal.title}
+                        </p>
+                      </div>
+                      {deadlineStr && (
+                        <span className="whitespace-nowrap text-[10px] text-gray-400">
+                          〆{deadlineStr}
+                        </span>
+                      )}
+                    </div>
+                    {hasProgress && (
+                      <div className="mt-2">
+                        <div className="flex justify-between text-[10px] text-gray-500">
+                          <span>
+                            {current} / {target}
+                          </span>
+                          <span>{percent}%</span>
+                        </div>
+                        <div className="mt-0.5 h-2 overflow-hidden rounded-full bg-gray-200">
+                          <div
+                            className="h-full rounded-full bg-blue-500 transition-all"
+                            style={{ width: `${percent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

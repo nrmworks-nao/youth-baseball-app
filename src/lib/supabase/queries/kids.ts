@@ -206,6 +206,39 @@ export async function getPlayerGoals(playerId: string) {
   return data as PlayerGoal[];
 }
 
+// ホーム画面のマイチャレンジ用：自分の子供の進行中目標 + 選手情報
+// status は seed と新規作成で "active" / "in_progress" が混在するため両方を進行中として扱う
+export interface MyChildGoal extends PlayerGoal {
+  player: { id: string; name: string; number: number } | null;
+}
+
+export async function getMyChildrenActiveGoals(
+  userId: string,
+  teamId: string,
+  limit = 3
+): Promise<MyChildGoal[]> {
+  const { data: links, error: linkError } = await supabase
+    .from("user_children")
+    .select("player_id")
+    .eq("user_id", userId)
+    .eq("team_id", teamId);
+  if (linkError) throw linkError;
+  const playerIds = (links ?? [])
+    .map((l: { player_id: string }) => l.player_id)
+    .filter(Boolean);
+  if (playerIds.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("player_goals")
+    .select("*, player:players!player_id(id, name, number)")
+    .in("player_id", playerIds)
+    .in("status", ["active", "in_progress"])
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as MyChildGoal[];
+}
+
 export async function createPlayerGoal(data: {
   player_id: string;
   team_id: string;
