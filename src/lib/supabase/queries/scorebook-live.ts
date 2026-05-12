@@ -7,10 +7,11 @@ import type {
   Substitution,
 } from "@/types/scorebook";
 import type { InningScore, PlayerGameStats, GameResult } from "@/types";
+import { PLAY_RESULTS } from "@/lib/constants/baseball";
 
 // game_play_by_play テーブルの実カラム名（DB スキーマ）。
 // TypeScript 型 PlayByPlay のフィールド名とは異なる（result vs play_result 等）ため
-// getPlayByPlays() 内で正規化する。
+// rowToPlayByPlay() / playByPlayToRow() で双方向に正規化する。
 interface PlayByPlayRow {
   id: string;
   game_id: string;
@@ -20,17 +21,22 @@ interface PlayByPlayRow {
   play_number: number;
   batter_id: string;
   pitcher_id: string;
+  batting_order: number;
   result: PlayResult;
   result_detail: string | null;
   bases_reached: number | null;
-  rbi: number | null;
-  scored: boolean | null;
-  balls: number | null;
-  strikes: number | null;
-  pitch_count: number | null;
+  rbi: number;
+  scored: boolean;
+  stolen_bases: number;
+  caught_stealing: boolean | null;
+  balls: number;
+  strikes: number;
+  pitch_count: number;
+  pitch_sequence: string | null;
   fielding_sequence: string | null;
   error_by: string | null;
-  outs_after: number | null;
+  outs_on_play: number;
+  outs_after: number;
   runners_before: RunnerState | null;
   runners_after: RunnerState | null;
   score_team_after: number | null;
@@ -52,17 +58,18 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
     play_number: row.play_number,
     batter_id: row.batter_id,
     pitcher_id: row.pitcher_id,
+    batting_order: row.batting_order,
     play_result: row.result,
-    balls_before: row.balls ?? 0,
-    strikes_before: row.strikes ?? 0,
-    outs_before: 0,
+    balls_before: row.balls,
+    strikes_before: row.strikes,
+    outs_before: Math.max(0, row.outs_after - row.outs_on_play),
     runners_before: row.runners_before ?? EMPTY_RUNNERS,
     runners_after: row.runners_after ?? EMPTY_RUNNERS,
-    outs_after: row.outs_after ?? 0,
+    outs_after: row.outs_after,
     score_team_after: row.score_team_after ?? 0,
     score_opponent_after: row.score_opponent_after ?? 0,
-    rbis: row.rbi ?? 0,
-    pitch_count: row.pitch_count ?? 0,
+    rbis: row.rbi,
+    pitch_count: row.pitch_count,
     fielding_sequence: row.fielding_sequence ?? row.result_detail ?? undefined,
     error_by: row.error_by ?? undefined,
     created_at: row.created_at,
@@ -71,37 +78,71 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
   };
 }
 
+// 打席結果から DB-only な派生フィールドを算出する。
+function derivedFromResult(result: PlayResult, rbis: number) {
+  const info = PLAY_RESULTS[result];
+  const bases = info?.bases ?? 0;
+  return {
+    bases_reached: bases,
+    scored: result === "homerun" || rbis >= 1 && bases >= 4,
+    stolen_bases: result === "stolen_base" ? 1 : 0,
+    caught_stealing: result === "caught_stealing",
+  };
+}
+
+// TypeScript 型 → DB カラム名に変換。INSERT 用。
+// 注意: id / created_at / updated_at は DB がデフォルト生成するため含めない。
+type PlayByPlayInsert = Omit<
+  PlayByPlayRow,
+  "id" | "created_at" | "batter" | "pitcher"
+>;
+
+function playByPlayToRow(
+  play: Omit<PlayByPlay, "id" | "created_at">
+): PlayByPlayInsert {
+  const derived = derivedFromResult(play.play_result, play.rbis);
+  return {
+    game_id: play.game_id,
+    team_id: play.team_id,
+    inning: play.inning,
+    half: play.inning_half,
+    play_number: play.play_number,
+    batter_id: play.batter_id,
+    pitcher_id: play.pitcher_id,
+    batting_order: play.batting_order,
+    result: play.play_result,
+    result_detail: play.fielding_sequence ?? null,
+    bases_reached: derived.bases_reached,
+    rbi: play.rbis,
+    scored: derived.scored,
+    stolen_bases: derived.stolen_bases,
+    caught_stealing: derived.caught_stealing,
+    balls: play.balls_before,
+    strikes: play.strikes_before,
+    pitch_count: play.pitch_count,
+    pitch_sequence: null,
+    fielding_sequence: play.fielding_sequence ?? null,
+    error_by: play.error_by ?? null,
+    outs_on_play: Math.max(0, play.outs_after - play.outs_before),
+    outs_after: play.outs_after,
+    runners_before: play.runners_before,
+    runners_after: play.runners_after,
+    score_team_after: play.score_team_after,
+    score_opponent_after: play.score_opponent_after,
+  };
+}
+
 /** プレーバイプレーを INSERT */
-export async function savePlayByPlay(play: Omit<PlayByPlay, "id" | "created_at">) {
+export async function savePlayByPlay(
+  play: Omit<PlayByPlay, "id" | "created_at">
+): Promise<PlayByPlay> {
   const { data, error } = await supabase
     .from("game_play_by_play")
-    .insert({
-      game_id: play.game_id,
-      team_id: play.team_id,
-      inning: play.inning,
-      inning_half: play.inning_half,
-      play_number: play.play_number,
-      batter_id: play.batter_id,
-      pitcher_id: play.pitcher_id,
-      play_result: play.play_result,
-      balls_before: play.balls_before,
-      strikes_before: play.strikes_before,
-      outs_before: play.outs_before,
-      runners_before: play.runners_before,
-      runners_after: play.runners_after,
-      outs_after: play.outs_after,
-      score_team_after: play.score_team_after,
-      score_opponent_after: play.score_opponent_after,
-      rbis: play.rbis,
-      pitch_count: play.pitch_count,
-      fielding_sequence: play.fielding_sequence,
-      error_by: play.error_by,
-      notes: play.notes,
-    })
+    .insert(playByPlayToRow(play))
     .select()
     .single();
   if (error) throw error;
-  return data as PlayByPlay;
+  return rowToPlayByPlay(data as PlayByPlayRow);
 }
 
 /** 試合のプレーバイプレーを全取得 */

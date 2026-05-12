@@ -50,6 +50,7 @@ export interface PlayByPlay {
   play_number: number;
   batter_id: string;
   pitcher_id: string;
+  batting_order: number;
   play_result: PlayResult;
   balls_before: number;
   strikes_before: number;

@@ -70,11 +70,16 @@ interface PublicGameData {
   stats: StatRow[];
   plays: Array<{
     inning: number;
-    inning_half: string;
-    play_result: string;
+    half: string;
+    result: string;
     batter_id: string;
-    rbis: number;
+    batting_order: number;
+    rbi: number;
     error_by: string | null;
+    fielding_sequence: string | null;
+    result_detail: string | null;
+    balls: number;
+    strikes: number;
   }>;
   showPlayerNames?: boolean;
 }
@@ -189,32 +194,34 @@ export default async function PublicGameResultPage({
   const totalHits =
     battingStats.length > 0
       ? battingStats.reduce((sum, s) => sum + s.hits, 0)
-      : plays.filter((p) => HIT_RESULTS.includes(p.play_result)).length;
+      : plays.filter((p) => HIT_RESULTS.includes(p.result)).length;
   const totalErrors = plays.filter((p) => p.error_by !== null).length;
 
   const shareTitle = `${teamName} vs ${game.opponent_name} 試合結果 ${game.score_team ?? 0}-${game.score_opponent ?? 0}`;
 
   // 早稲田式スコアシート用データ変換
-  // plays → PlayByPlay[] に変換（不足フィールドはデフォルト値で補完）
+  // plays → PlayByPlay[] に変換（公開APIはDBカラム名そのままを返すため正規化する）
   const playByPlays: PlayByPlay[] = plays.map((p, i) => ({
     game_id: game.id,
     team_id: game.team_id,
     inning: p.inning,
-    inning_half: p.inning_half as InningHalf,
+    inning_half: p.half as InningHalf,
     play_number: i + 1,
     batter_id: p.batter_id,
     pitcher_id: "",
-    play_result: p.play_result as PlayResult,
-    balls_before: 0,
-    strikes_before: 0,
+    batting_order: p.batting_order,
+    play_result: p.result as PlayResult,
+    balls_before: p.balls ?? 0,
+    strikes_before: p.strikes ?? 0,
     outs_before: 0,
     runners_before: { first: null, second: null, third: null },
     runners_after: { first: null, second: null, third: null },
     outs_after: 0,
     score_team_after: 0,
     score_opponent_after: 0,
-    rbis: p.rbis,
+    rbis: p.rbi ?? 0,
     pitch_count: 0,
+    fielding_sequence: p.fielding_sequence ?? p.result_detail ?? undefined,
     error_by: p.error_by ?? undefined,
   }));
 

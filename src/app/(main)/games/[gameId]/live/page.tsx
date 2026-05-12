@@ -1021,6 +1021,7 @@ export default function LiveScoreBookPage() {
           play_number: gameState.playNumber,
           batter_id: currentBatter?.player_id ?? "",
           pitcher_id: gameState.currentPitcherId,
+          batting_order: currentBatter?.batting_order ?? 0,
           play_result: success ? "stolen_base" : "caught_stealing",
           balls_before: gameState.balls,
           strikes_before: gameState.strikes,

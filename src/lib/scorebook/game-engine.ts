@@ -432,6 +432,7 @@ export function recordAtBatResult(
 ): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
   const batter = getCurrentBatter(state);
   const batterId = batter?.player_id ?? "";
+  const battingOrder = batter?.batting_order ?? 0;
 
   // 走者状況の計算
   let finalRunners: RunnerState;
@@ -474,6 +475,7 @@ export function recordAtBatResult(
     play_number: state.playNumber,
     batter_id: batterId,
     pitcher_id: state.currentPitcherId,
+    batting_order: battingOrder,
     play_result: result,
     balls_before: state.balls,
     strikes_before: state.strikes,
