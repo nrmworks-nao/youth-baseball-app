@@ -270,6 +270,30 @@ export async function updatePlayerGoal(
   return data as PlayerGoal;
 }
 
+export async function deletePlayerGoal(goalId: string) {
+  const { error } = await supabase
+    .from("player_goals")
+    .delete()
+    .eq("id", goalId);
+  if (error) throw error;
+}
+
+// 自分が保護者として紐づいている子供の player_id 一覧（チーム指定）
+export async function getMyChildPlayerIds(
+  userId: string,
+  teamId: string
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("user_children")
+    .select("player_id")
+    .eq("user_id", userId)
+    .eq("team_id", teamId);
+  if (error) throw error;
+  return (data ?? [])
+    .map((l: { player_id: string }) => l.player_id)
+    .filter(Boolean);
+}
+
 export async function getGoalComments(goalId: string) {
   const { data, error } = await supabase
     .from("goal_comments")

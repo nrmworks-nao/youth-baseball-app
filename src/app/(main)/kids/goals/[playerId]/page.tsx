@@ -7,7 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { getPlayerGoals, createPlayerGoal } from "@/lib/supabase/queries/kids";
+import {
+  getPlayerGoals,
+  createPlayerGoal,
+  updatePlayerGoal,
+  deletePlayerGoal,
+  getMyChildPlayerIds,
+} from "@/lib/supabase/queries/kids";
+import { supabase } from "@/lib/supabase/client";
 import type { PlayerGoal, GoalStatus } from "@/types";
 
 const STATUS_CONFIG: Record<GoalStatus, { label: string; color: string }> = {
@@ -19,15 +26,21 @@ const STATUS_CONFIG: Record<GoalStatus, { label: string; color: string }> = {
 export default function GoalsPage() {
   const params = useParams();
   const playerId = params.playerId as string;
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const [goals, setGoals] = useState<PlayerGoal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newTarget, setNewTarget] = useState("");
-  const [newDeadline, setNewDeadline] = useState("");
+  const [editingGoal, setEditingGoal] = useState<PlayerGoal | null>(null);
+  const [formTitle, setFormTitle] = useState("");
+  const [formTarget, setFormTarget] = useState("");
+  const [formCurrent, setFormCurrent] = useState("");
+  const [formDeadline, setFormDeadline] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [isParent, setIsParent] = useState(false);
+
+  const isAdmin = currentMembership?.is_admin ?? false;
+  const canManageGoals = isAdmin || isParent;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -46,34 +59,105 @@ export default function GoalsPage() {
     loadData();
   }, [loadData]);
 
+  // ログインユーザーがこの選手の保護者か判定
+  useEffect(() => {
+    if (!currentTeam) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const ids = await getMyChildPlayerIds(user.id, currentTeam.id);
+        if (!cancelled) setIsParent(ids.includes(playerId));
+      } catch {
+        if (!cancelled) setIsParent(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeam, playerId]);
+
   const activeGoals = goals.filter((g) => g.status === "active");
   const achievedGoals = goals.filter((g) => g.status === "achieved");
   const expiredGoals = goals.filter((g) => g.status === "expired");
 
-  const handleCreate = async () => {
-    if (!newTitle || !newTarget || !currentTeam) return;
-    setSubmitting(true);
-    try {
-      const goal = await createPlayerGoal({
-        player_id: playerId,
-        team_id: currentTeam.id,
-        title: newTitle,
-        target_value: parseInt(newTarget),
-        deadline: newDeadline || undefined,
-      });
-      setGoals((prev) => [goal, ...prev]);
-    } catch {
-      setError("目標の追加に失敗しました");
-    }
-    setSubmitting(false);
-    setNewTitle("");
-    setNewTarget("");
-    setNewDeadline("");
+  const resetForm = () => {
+    setFormTitle("");
+    setFormTarget("");
+    setFormCurrent("");
+    setFormDeadline("");
+    setEditingGoal(null);
     setShowForm(false);
   };
 
+  const openCreateForm = () => {
+    setEditingGoal(null);
+    setFormTitle("");
+    setFormTarget("");
+    setFormCurrent("0");
+    setFormDeadline("");
+    setShowForm(true);
+  };
+
+  const openEditForm = (goal: PlayerGoal) => {
+    setEditingGoal(goal);
+    setFormTitle(goal.title);
+    setFormTarget(String(goal.target_value));
+    setFormCurrent(String(goal.current_value));
+    setFormDeadline(goal.deadline ?? "");
+    setShowForm(true);
+  };
+
+  const handleSubmit = async () => {
+    if (!formTitle || !formTarget || !currentTeam) return;
+    setSubmitting(true);
+    try {
+      if (editingGoal) {
+        const updated = await updatePlayerGoal(editingGoal.id, {
+          title: formTitle,
+          target_value: parseInt(formTarget),
+          current_value: parseInt(formCurrent || "0"),
+          deadline: formDeadline || undefined,
+        });
+        setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+      } else {
+        const goal = await createPlayerGoal({
+          player_id: playerId,
+          team_id: currentTeam.id,
+          title: formTitle,
+          target_value: parseInt(formTarget),
+          deadline: formDeadline || undefined,
+        });
+        setGoals((prev) => [goal, ...prev]);
+      }
+      setError(null);
+      resetForm();
+    } catch {
+      setError(editingGoal ? "目標の更新に失敗しました" : "目標の追加に失敗しました");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (goal: PlayerGoal) => {
+    if (!window.confirm(`「${goal.title}」を削除しますか？\nこの操作は元に戻せません。`)) {
+      return;
+    }
+    try {
+      await deletePlayerGoal(goal.id);
+      setGoals((prev) => prev.filter((g) => g.id !== goal.id));
+      setError(null);
+    } catch {
+      setError("目標の削除に失敗しました");
+    }
+  };
+
   if (teamLoading || loading) return <Loading />;
-  if (error && goals.length === 0) return <ErrorDisplay message={error} onRetry={loadData} />;
+  if (error && goals.length === 0)
+    return <ErrorDisplay message={error} onRetry={loadData} />;
 
   return (
     <div className="flex flex-col">
@@ -85,9 +169,14 @@ export default function GoalsPage() {
             アクティブ: {activeGoals.length}/3
           </p>
         </div>
-        {activeGoals.length < 3 && (
-          <Button size="sm" onClick={() => setShowForm(!showForm)}>
-            {showForm ? "キャンセル" : "目標追加"}
+        {!showForm && canManageGoals && activeGoals.length < 3 && (
+          <Button size="sm" onClick={openCreateForm}>
+            目標追加
+          </Button>
+        )}
+        {showForm && (
+          <Button size="sm" variant="secondary" onClick={resetForm}>
+            キャンセル
           </Button>
         )}
       </div>
@@ -98,32 +187,60 @@ export default function GoalsPage() {
         </div>
       )}
 
-      {/* 目標作成フォーム */}
+      {/* 目標作成・編集フォーム */}
       {showForm && (
         <div className="border-b border-gray-200 bg-green-50 p-4 space-y-3">
+          <p className="text-xs font-medium text-green-700">
+            {editingGoal ? "目標を編集" : "新しい目標を追加"}
+          </p>
           <input
             type="text"
             placeholder="目標タイトル（例: 打率を.300にする）"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
           />
-          <input
-            type="number"
-            placeholder="目標値（数値）"
-            value={newTarget}
-            onChange={(e) => setNewTarget(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
-          />
-          <input
-            type="date"
-            placeholder="期限（任意）"
-            value={newDeadline}
-            onChange={(e) => setNewDeadline(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
-          />
-          <Button onClick={handleCreate} className="w-full" disabled={!newTitle || !newTarget || submitting}>
-            {submitting ? "追加中..." : "目標を追加"}
+          <label className="flex flex-col gap-1 text-xs text-gray-600">
+            目標値（数値）
+            <input
+              type="number"
+              value={formTarget}
+              onChange={(e) => setFormTarget(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+            />
+          </label>
+          {editingGoal && (
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              現在値（進捗）
+              <input
+                type="number"
+                value={formCurrent}
+                onChange={(e) => setFormCurrent(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+              />
+            </label>
+          )}
+          <label className="flex flex-col gap-1 text-xs text-gray-600">
+            期限（任意）
+            <input
+              type="date"
+              value={formDeadline}
+              onChange={(e) => setFormDeadline(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+            />
+          </label>
+          <Button
+            onClick={handleSubmit}
+            className="w-full"
+            disabled={!formTitle || !formTarget || submitting}
+          >
+            {submitting
+              ? editingGoal
+                ? "更新中..."
+                : "追加中..."
+              : editingGoal
+              ? "目標を更新"
+              : "目標を追加"}
           </Button>
         </div>
       )}
@@ -132,7 +249,11 @@ export default function GoalsPage() {
         {goals.length === 0 ? (
           <EmptyState
             title="まだ目標が設定されていません"
-            description="「目標追加」ボタンから新しい目標を設定しよう"
+            description={
+              canManageGoals
+                ? "「目標追加」ボタンから新しい目標を設定しよう"
+                : "保護者が目標を設定するとここに表示されます"
+            }
           />
         ) : (
           <>
@@ -185,6 +306,25 @@ export default function GoalsPage() {
                               </span>
                             )}
                           </div>
+
+                          {canManageGoals && (
+                            <div className="mt-3 flex justify-end gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => openEditForm(goal)}
+                              >
+                                編集
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => handleDelete(goal)}
+                              >
+                                削除
+                              </Button>
+                            </div>
+                          )}
                         </CardContent>
                       </Card>
                     );
@@ -208,9 +348,20 @@ export default function GoalsPage() {
                               {goal.title}
                             </span>
                           </div>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CONFIG.achieved.color}`}>
-                            達成！
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CONFIG.achieved.color}`}>
+                              達成！
+                            </span>
+                            {canManageGoals && (
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => handleDelete(goal)}
+                              >
+                                削除
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
@@ -229,9 +380,20 @@ export default function GoalsPage() {
                       <CardContent className="p-3">
                         <div className="flex items-center justify-between">
                           <span className="text-sm text-gray-500">{goal.title}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CONFIG.expired.color}`}>
-                            期限切れ
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CONFIG.expired.color}`}>
+                              期限切れ
+                            </span>
+                            {canManageGoals && (
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => handleDelete(goal)}
+                              >
+                                削除
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </CardContent>
                     </Card>
