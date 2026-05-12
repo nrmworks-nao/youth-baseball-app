@@ -1,6 +1,75 @@
 import { supabase } from "@/lib/supabase/client";
-import type { PlayByPlay, Substitution } from "@/types/scorebook";
+import type {
+  PlayByPlay,
+  PlayResult,
+  InningHalf,
+  RunnerState,
+  Substitution,
+} from "@/types/scorebook";
 import type { InningScore, PlayerGameStats, GameResult } from "@/types";
+
+// game_play_by_play テーブルの実カラム名（DB スキーマ）。
+// TypeScript 型 PlayByPlay のフィールド名とは異なる（result vs play_result 等）ため
+// getPlayByPlays() 内で正規化する。
+interface PlayByPlayRow {
+  id: string;
+  game_id: string;
+  team_id: string;
+  inning: number;
+  half: InningHalf;
+  play_number: number;
+  batter_id: string;
+  pitcher_id: string;
+  result: PlayResult;
+  result_detail: string | null;
+  bases_reached: number | null;
+  rbi: number | null;
+  scored: boolean | null;
+  balls: number | null;
+  strikes: number | null;
+  pitch_count: number | null;
+  fielding_sequence: string | null;
+  error_by: string | null;
+  outs_after: number | null;
+  runners_before: RunnerState | null;
+  runners_after: RunnerState | null;
+  score_team_after: number | null;
+  score_opponent_after: number | null;
+  created_at: string;
+  batter?: { id: string; name: string; number: number } | null;
+  pitcher?: { id: string; name: string; number: number } | null;
+}
+
+const EMPTY_RUNNERS: RunnerState = { first: null, second: null, third: null };
+
+function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
+  return {
+    id: row.id,
+    game_id: row.game_id,
+    team_id: row.team_id,
+    inning: row.inning,
+    inning_half: row.half,
+    play_number: row.play_number,
+    batter_id: row.batter_id,
+    pitcher_id: row.pitcher_id,
+    play_result: row.result,
+    balls_before: row.balls ?? 0,
+    strikes_before: row.strikes ?? 0,
+    outs_before: 0,
+    runners_before: row.runners_before ?? EMPTY_RUNNERS,
+    runners_after: row.runners_after ?? EMPTY_RUNNERS,
+    outs_after: row.outs_after ?? 0,
+    score_team_after: row.score_team_after ?? 0,
+    score_opponent_after: row.score_opponent_after ?? 0,
+    rbis: row.rbi ?? 0,
+    pitch_count: row.pitch_count ?? 0,
+    fielding_sequence: row.fielding_sequence ?? row.result_detail ?? undefined,
+    error_by: row.error_by ?? undefined,
+    created_at: row.created_at,
+    batter: row.batter ?? undefined,
+    pitcher: row.pitcher ?? undefined,
+  };
+}
 
 /** プレーバイプレーを INSERT */
 export async function savePlayByPlay(play: Omit<PlayByPlay, "id" | "created_at">) {
@@ -36,7 +105,7 @@ export async function savePlayByPlay(play: Omit<PlayByPlay, "id" | "created_at">
 }
 
 /** 試合のプレーバイプレーを全取得 */
-export async function getPlayByPlays(gameId: string) {
+export async function getPlayByPlays(gameId: string): Promise<PlayByPlay[]> {
   const { data, error } = await supabase
     .from("game_play_by_play")
     .select(`
@@ -48,7 +117,7 @@ export async function getPlayByPlays(gameId: string) {
     .order("inning", { ascending: true })
     .order("play_number", { ascending: true });
   if (error) throw error;
-  return data as PlayByPlay[];
+  return (data as PlayByPlayRow[]).map(rowToPlayByPlay);
 }
 
 /** Undo用に最後のプレーを削除 */
