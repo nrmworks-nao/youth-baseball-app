@@ -274,7 +274,7 @@ export default async function PublicGameResultPage({
           <CardContent className="p-4">
             <div className="flex items-center justify-center gap-6 py-2">
               <div className="text-center">
-                <div className="text-xs text-gray-500">自チーム</div>
+                <div className="text-xs text-gray-500">{teamName}</div>
                 <div className="text-4xl font-bold text-gray-900">
                   {game.score_team ?? 0}
                 </div>
@@ -311,7 +311,7 @@ export default async function PublicGameResultPage({
                   </thead>
                   <tbody>
                     <tr className="border-b border-gray-100">
-                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">自</th>
+                      <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-medium text-gray-700">{teamName}</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">{s.score_team}</td>
                       ))}
@@ -322,7 +322,7 @@ export default async function PublicGameResultPage({
                       <td className="px-1 py-1 text-gray-600">{totalErrors}</td>
                     </tr>
                     <tr>
-                      <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">相</th>
+                      <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-medium text-gray-700">{game.opponent_name}</th>
                       {inningScores.map((s) => (
                         <td key={s.inning} className="px-1 py-1">{s.score_opponent}</td>
                       ))}

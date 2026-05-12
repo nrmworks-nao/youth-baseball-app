@@ -8,6 +8,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
 import { getPlayByPlays } from "@/lib/supabase/queries/scorebook-live";
+import { getTeam } from "@/lib/supabase/queries/teams";
 import InningScoreBoard from "@/components/scorebook/InningScoreBoard";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
@@ -129,6 +130,7 @@ export default function ScoresheetPage() {
   const gameId = params.gameId as string;
 
   const [game, setGame] = useState<Game | null>(null);
+  const [teamName, setTeamName] = useState<string>("自チーム");
   const [lineups, setLineups] = useState<GameLineup[]>([]);
   const [stats, setStats] = useState<PlayerGameStats[]>([]);
   const [plays, setPlays] = useState<PlayByPlay[]>([]);
@@ -148,6 +150,14 @@ export default function ScoresheetPage() {
         setLineups(lineupData);
         setStats(statsData);
         setPlays(playsData);
+        if (gameData?.team_id) {
+          try {
+            const team = await getTeam(gameData.team_id);
+            if (team?.name) setTeamName(team.name);
+          } catch {
+            // チーム名取得失敗時はフォールバック「自チーム」のまま
+          }
+        }
       } catch {
         setError("スコアシートデータの取得に失敗しました");
       } finally {
@@ -224,7 +234,7 @@ export default function ScoresheetPage() {
         <div className="text-center">
           <p className="text-xs text-gray-500">{game.game_date}</p>
           <p className="mt-0.5 text-sm font-bold text-gray-800">
-            自チーム vs {game.opponent_name}
+            {teamName} vs {game.opponent_name}
           </p>
           {game.venue && (
             <p className="mt-0.5 text-xs text-gray-400">{game.venue}</p>
@@ -234,6 +244,7 @@ export default function ScoresheetPage() {
         {/* イニングスコアボード */}
         <InningScoreBoard
           game={game}
+          teamName={teamName}
           totalHits={totalHits}
           totalErrors={totalErrors}
         />

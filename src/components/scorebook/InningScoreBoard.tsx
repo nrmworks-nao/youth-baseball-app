@@ -3,12 +3,14 @@ import type { Game } from "@/types";
 
 interface InningScoreBoardProps {
   game: Game;
+  teamName: string;
   totalHits: number;
   totalErrors: number;
 }
 
 export default function InningScoreBoard({
   game,
+  teamName,
   totalHits,
   totalErrors,
 }: InningScoreBoardProps) {
@@ -63,9 +65,9 @@ export default function InningScoreBoard({
               <tr className="border-b border-gray-100">
                 <th
                   scope="row"
-                  className="px-2 py-1.5 text-left font-medium text-gray-700"
+                  className="whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700"
                 >
-                  自チーム
+                  {teamName}
                 </th>
                 {inningScores.map((s) => (
                   <td key={s.inning} className="px-1 py-1.5 text-gray-900">
