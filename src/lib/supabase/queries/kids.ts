@@ -267,6 +267,7 @@ export async function createTeamChallenge(data: {
   target_value: number;
   start_date: string;
   end_date: string;
+  created_by: string;
 }) {
   const { data: challenge, error } = await supabase
     .from("team_challenges")

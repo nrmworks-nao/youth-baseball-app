@@ -8,6 +8,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { TeamChallengeBar } from "@/components/features/kids/TeamChallengeBar";
 import { getTeamChallenges, createTeamChallenge } from "@/lib/supabase/queries/kids";
+import { supabase } from "@/lib/supabase/client";
 import type { TeamChallenge } from "@/types";
 
 export default function TeamChallengePage() {
@@ -55,6 +56,13 @@ export default function TeamChallengePage() {
     if (!newTitle || !newTarget || !newEndDate || !currentTeam) return;
     setSubmitting(true);
     try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        setError("ログインが必要です");
+        return;
+      }
       const challenge = await createTeamChallenge({
         team_id: currentTeam.id,
         title: newTitle,
@@ -62,17 +70,20 @@ export default function TeamChallengePage() {
         target_value: parseInt(newTarget),
         start_date: new Date().toISOString().split("T")[0],
         end_date: newEndDate,
+        created_by: user.id,
       });
       setChallenges((prev) => [challenge, ...prev]);
+      setError(null);
+      setNewTitle("");
+      setNewDescription("");
+      setNewTarget("");
+      setNewEndDate("");
+      setShowForm(false);
     } catch {
       setError("チャレンジの作成に失敗しました");
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
-    setNewTitle("");
-    setNewDescription("");
-    setNewTarget("");
-    setNewEndDate("");
-    setShowForm(false);
   };
 
   if (teamLoading || loading) return <Loading />;
