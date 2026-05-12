@@ -7,21 +7,31 @@ import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { TeamChallengeBar } from "@/components/features/kids/TeamChallengeBar";
-import { getTeamChallenges, createTeamChallenge } from "@/lib/supabase/queries/kids";
+import {
+  getTeamChallenges,
+  createTeamChallenge,
+  updateTeamChallenge,
+  deleteTeamChallenge,
+} from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
 import type { TeamChallenge } from "@/types";
 
 export default function TeamChallengePage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canCreateTeamChallenge } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canCreateTeamChallenge, canManageTeamChallenge } = usePermission(
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
   const [challenges, setChallenges] = useState<TeamChallenge[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newDescription, setNewDescription] = useState("");
-  const [newTarget, setNewTarget] = useState("");
-  const [newEndDate, setNewEndDate] = useState("");
+  const [editingChallenge, setEditingChallenge] = useState<TeamChallenge | null>(null);
+  const [formTitle, setFormTitle] = useState("");
+  const [formDescription, setFormDescription] = useState("");
+  const [formTarget, setFormTarget] = useState("");
+  const [formCurrent, setFormCurrent] = useState("");
+  const [formEndDate, setFormEndDate] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -51,43 +61,125 @@ export default function TeamChallengePage() {
   );
 
   const canCreate = canCreateTeamChallenge();
+  const canManage = canManageTeamChallenge();
 
-  const handleCreate = async () => {
-    if (!newTitle || !newTarget || !newEndDate || !currentTeam) return;
+  const resetForm = () => {
+    setFormTitle("");
+    setFormDescription("");
+    setFormTarget("");
+    setFormCurrent("");
+    setFormEndDate("");
+    setEditingChallenge(null);
+    setShowForm(false);
+  };
+
+  const openCreateForm = () => {
+    setEditingChallenge(null);
+    setFormTitle("");
+    setFormDescription("");
+    setFormTarget("");
+    setFormCurrent("0");
+    setFormEndDate("");
+    setShowForm(true);
+  };
+
+  const openEditForm = (challenge: TeamChallenge) => {
+    setEditingChallenge(challenge);
+    setFormTitle(challenge.title);
+    setFormDescription(challenge.description ?? "");
+    setFormTarget(String(challenge.target_value));
+    setFormCurrent(String(challenge.current_value));
+    setFormEndDate(challenge.end_date);
+    setShowForm(true);
+  };
+
+  const handleSubmit = async () => {
+    if (!formTitle || !formTarget || !formEndDate || !currentTeam) return;
     setSubmitting(true);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        setError("ログインが必要です");
-        return;
+      if (editingChallenge) {
+        const updated = await updateTeamChallenge(editingChallenge.id, {
+          title: formTitle,
+          description: formDescription || undefined,
+          target_value: parseInt(formTarget),
+          current_value: parseInt(formCurrent || "0"),
+          end_date: formEndDate,
+        });
+        setChallenges((prev) =>
+          prev.map((c) => (c.id === updated.id ? updated : c))
+        );
+      } else {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) {
+          setError("ログインが必要です");
+          return;
+        }
+        const challenge = await createTeamChallenge({
+          team_id: currentTeam.id,
+          title: formTitle,
+          description: formDescription || undefined,
+          target_value: parseInt(formTarget),
+          start_date: new Date().toISOString().split("T")[0],
+          end_date: formEndDate,
+          created_by: user.id,
+        });
+        setChallenges((prev) => [challenge, ...prev]);
       }
-      const challenge = await createTeamChallenge({
-        team_id: currentTeam.id,
-        title: newTitle,
-        description: newDescription || undefined,
-        target_value: parseInt(newTarget),
-        start_date: new Date().toISOString().split("T")[0],
-        end_date: newEndDate,
-        created_by: user.id,
-      });
-      setChallenges((prev) => [challenge, ...prev]);
       setError(null);
-      setNewTitle("");
-      setNewDescription("");
-      setNewTarget("");
-      setNewEndDate("");
-      setShowForm(false);
+      resetForm();
     } catch {
-      setError("チャレンジの作成に失敗しました");
+      setError(
+        editingChallenge
+          ? "チャレンジの更新に失敗しました"
+          : "チャレンジの作成に失敗しました"
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleDelete = async (challenge: TeamChallenge) => {
+    if (!window.confirm(`「${challenge.title}」を削除しますか？\nこの操作は元に戻せません。`)) {
+      return;
+    }
+    try {
+      await deleteTeamChallenge(challenge.id);
+      setChallenges((prev) => prev.filter((c) => c.id !== challenge.id));
+      setError(null);
+    } catch {
+      setError("チャレンジの削除に失敗しました");
+    }
+  };
+
+  const renderChallengeRow = (challenge: TeamChallenge) => (
+    <div key={challenge.id} className="space-y-1.5">
+      <TeamChallengeBar challenge={challenge} />
+      {canManage && (
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openEditForm(challenge)}
+          >
+            編集
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => handleDelete(challenge)}
+          >
+            削除
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
   if (teamLoading || loading) return <Loading />;
-  if (error && challenges.length === 0) return <ErrorDisplay message={error} onRetry={loadData} />;
+  if (error && challenges.length === 0)
+    return <ErrorDisplay message={error} onRetry={loadData} />;
 
   return (
     <div className="flex flex-col">
@@ -99,9 +191,14 @@ export default function TeamChallengePage() {
             みんなで達成しよう！（最大2つ）
           </p>
         </div>
-        {canCreate && activeChallenges.length < 2 && (
-          <Button size="sm" onClick={() => setShowForm(!showForm)}>
-            {showForm ? "キャンセル" : "作成"}
+        {!showForm && canCreate && activeChallenges.length < 2 && (
+          <Button size="sm" onClick={openCreateForm}>
+            作成
+          </Button>
+        )}
+        {showForm && (
+          <Button size="sm" variant="secondary" onClick={resetForm}>
+            キャンセル
           </Button>
         )}
       </div>
@@ -112,44 +209,69 @@ export default function TeamChallengePage() {
         </div>
       )}
 
-      {/* 作成フォーム */}
+      {/* 作成・編集フォーム */}
       {showForm && (
         <div className="border-b border-gray-200 bg-blue-50 p-4 space-y-3">
-          <p className="text-xs text-blue-700 font-medium">
-            サイト管理者のみ作成できます
+          <p className="text-xs font-medium text-blue-700">
+            {editingChallenge ? "チャレンジを編集" : "新しいチャレンジを作成"}
           </p>
           <input
             type="text"
             placeholder="チャレンジタイトル"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
           />
           <textarea
             placeholder="説明（任意）"
-            value={newDescription}
-            onChange={(e) => setNewDescription(e.target.value)}
+            value={formDescription}
+            onChange={(e) => setFormDescription(e.target.value)}
             rows={2}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
           />
           <div className="grid grid-cols-2 gap-2">
-            <input
-              type="number"
-              placeholder="目標値"
-              value={newTarget}
-              onChange={(e) => setNewTarget(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            />
-            <input
-              type="date"
-              placeholder="終了日"
-              value={newEndDate}
-              onChange={(e) => setNewEndDate(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            />
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              目標値
+              <input
+                type="number"
+                value={formTarget}
+                onChange={(e) => setFormTarget(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              終了日
+              <input
+                type="date"
+                value={formEndDate}
+                onChange={(e) => setFormEndDate(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </label>
           </div>
-          <Button onClick={handleCreate} className="w-full" disabled={!newTitle || !newTarget || !newEndDate || submitting}>
-            {submitting ? "作成中..." : "チャレンジを作成"}
+          {editingChallenge && (
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              現在値（進捗）
+              <input
+                type="number"
+                value={formCurrent}
+                onChange={(e) => setFormCurrent(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+          )}
+          <Button
+            onClick={handleSubmit}
+            className="w-full"
+            disabled={!formTitle || !formTarget || !formEndDate || submitting}
+          >
+            {submitting
+              ? editingChallenge
+                ? "更新中..."
+                : "作成中..."
+              : editingChallenge
+              ? "チャレンジを更新"
+              : "チャレンジを作成"}
           </Button>
         </div>
       )}
@@ -162,9 +284,7 @@ export default function TeamChallengePage() {
               チャレンジ中
             </h3>
             <div className="space-y-3">
-              {activeChallenges.map((challenge) => (
-                <TeamChallengeBar key={challenge.id} challenge={challenge} />
-              ))}
+              {activeChallenges.map((challenge) => renderChallengeRow(challenge))}
             </div>
           </div>
         )}
@@ -195,9 +315,7 @@ export default function TeamChallengePage() {
               達成済みチャレンジ
             </h3>
             <div className="space-y-3">
-              {completedChallenges.map((challenge) => (
-                <TeamChallengeBar key={challenge.id} challenge={challenge} />
-              ))}
+              {completedChallenges.map((challenge) => renderChallengeRow(challenge))}
             </div>
           </div>
         )}

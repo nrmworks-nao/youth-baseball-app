@@ -100,6 +100,17 @@ export function usePermission(
     return hasPermission(["director"]);
   }, [hasPermission]);
 
+  // チームチャレンジ修正・削除権限（DB RLS と整合）
+  const canManageTeamChallenge = useCallback((): boolean => {
+    return hasPermission([
+      "director",
+      "coach",
+      "captain",
+      "vice_president",
+      "president",
+    ]);
+  }, [hasPermission]);
+
   // 設定管理権限（is_adminのみ）
   const canManageSettings = useCallback((): boolean => {
     return isAdminFlag;
@@ -200,6 +211,7 @@ export function usePermission(
     canViewLedger,
     canCreateAwards,
     canCreateTeamChallenge,
+    canManageTeamChallenge,
     canManageSettings,
     canManageMembersPage,
     // 後方互換

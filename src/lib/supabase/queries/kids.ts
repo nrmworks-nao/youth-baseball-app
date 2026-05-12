@@ -324,6 +324,14 @@ export async function updateTeamChallenge(
   return data as TeamChallenge;
 }
 
+export async function deleteTeamChallenge(challengeId: string) {
+  const { error } = await supabase
+    .from("team_challenges")
+    .delete()
+    .eq("id", challengeId);
+  if (error) throw error;
+}
+
 // === ベストプレー ===
 
 export async function getBestPlays(teamId: string) {
