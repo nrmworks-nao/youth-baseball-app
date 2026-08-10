@@ -27,6 +27,7 @@ export interface NotificationSettings {
   schedule: boolean;
   post: boolean;
   accounting: boolean;
+  ranking: boolean;
 }
 
 // チームとロール情報の複合型

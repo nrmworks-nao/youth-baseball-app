@@ -80,6 +80,7 @@ const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   schedule: true,
   post: true,
   accounting: true,
+  ranking: true,
 };
 
 export default function MyPage() {
@@ -148,9 +149,11 @@ export default function MyPage() {
       setProfile(profileData);
       setDisplayName(profileData.display_name || "");
       setPhone(profileData.phone || "");
-      setNotificationSettings(
-        profileData.notification_settings || DEFAULT_NOTIFICATION_SETTINGS
-      );
+      // 既存ユーザーの JSONB に ranking キーが無い場合はデフォルト（ON）で補完
+      setNotificationSettings({
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...(profileData.notification_settings || {}),
+      });
       setMyTeams(teamsData);
       setChildren(childrenData);
     } catch (err) {
@@ -457,6 +460,11 @@ export default function MyPage() {
       key: "accounting" as const,
       label: "会計通知",
       value: notificationSettings.accounting,
+    },
+    {
+      key: "ranking" as const,
+      label: "ランキング通知",
+      value: notificationSettings.ranking,
     },
   ];
 

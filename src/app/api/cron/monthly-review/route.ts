@@ -188,3 +188,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Vercel Cron は GET で起動するため（vercel.json で登録）
+export { POST as GET };

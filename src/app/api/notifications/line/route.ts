@@ -20,6 +20,7 @@ const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
   shop: "post", // ショップ通知は post カテゴリに含める
   match_request: "schedule", // 練習試合は schedule カテゴリ
   badge: "post", // バッジ通知は post カテゴリ
+  ranking: "ranking", // 週次ランキング通知（F-RANK-002）
 };
 
 /**
