@@ -10,6 +10,7 @@ import type {
   GoalComment,
   BestPlay,
   TeamChallenge,
+  PlayerGameStats,
 } from "@/types";
 
 // === バッジ ===
@@ -386,4 +387,100 @@ export async function createBestPlay(data: {
     .single();
   if (error) throw error;
   return play as BestPlay;
+}
+
+/**
+ * 試合成績からベストプレーを自動検出して登録する（F-KIDS-009）
+ *
+ * 検出条件:
+ * 1. 猛打賞: 3打数3安打以上
+ * 2. 決勝打: 勝利試合で打点があり、得点差が打点以内
+ * 3. 無失点投球: 4イニング以上を自責点0
+ * 4. 複数盗塁: 1試合2盗塁以上
+ *
+ * 同一試合・同一選手・同一タイトルの自動登録済みプレーはスキップする
+ * （成績の再保存時に重複しないようにするため）
+ */
+export async function autoDetectBestPlays(gameId: string, teamId: string) {
+  // 試合情報を取得
+  const { data: game, error: gameError } = await supabase
+    .from("games")
+    .select("id, game_date, score_team, score_opponent")
+    .eq("id", gameId)
+    .single();
+  if (gameError || !game) return;
+
+  // 該当試合の全選手成績を取得
+  const { data: stats, error: statsError } = await supabase
+    .from("player_game_stats")
+    .select("*")
+    .eq("game_id", gameId);
+  if (statsError || !stats || stats.length === 0) return;
+
+  // 既存の自動登録済みプレーを取得（重複防止）
+  const { data: existing } = await supabase
+    .from("best_plays")
+    .select("player_id, title")
+    .eq("game_id", gameId)
+    .eq("is_auto", true);
+  const existingKeys = new Set(
+    ((existing ?? []) as { player_id: string; title: string }[]).map(
+      (e) => `${e.player_id}:${e.title}`
+    )
+  );
+
+  const scoreTeam = game.score_team ?? 0;
+  const scoreOpponent = game.score_opponent ?? 0;
+  const teamWon = scoreTeam > scoreOpponent;
+  const scoreDiff = scoreTeam - scoreOpponent;
+
+  const candidates: { player_id: string; title: string; description: string }[] = [];
+
+  for (const s of stats as PlayerGameStats[]) {
+    // 猛打賞: 3打数3安打以上
+    if (s.at_bats >= 3 && s.hits >= 3) {
+      candidates.push({
+        player_id: s.player_id,
+        title: "猛打賞",
+        description: `${s.at_bats}打数${s.hits}安打の大活躍！すごいバッティングだったね！`,
+      });
+    }
+    // 決勝打: 勝利試合で打点があり、得点差が打点以内
+    if (teamWon && s.rbis > 0 && scoreDiff <= s.rbis) {
+      candidates.push({
+        player_id: s.player_id,
+        title: "決勝打",
+        description: `${s.rbis}打点でチームの勝利に貢献！ここぞの場面で打てるのはすごい！`,
+      });
+    }
+    // 無失点投球: 4イニング以上を自責点0
+    if (s.innings_pitched >= 4 && s.earned_runs === 0) {
+      candidates.push({
+        player_id: s.player_id,
+        title: "無失点の好投",
+        description: `${s.innings_pitched}回を投げて自責点0のナイスピッチング！`,
+      });
+    }
+    // 複数盗塁: 1試合2盗塁以上
+    if (s.stolen_bases >= 2) {
+      candidates.push({
+        player_id: s.player_id,
+        title: "スピードスター",
+        description: `1試合で${s.stolen_bases}盗塁の快足！走塁センスが光ったね！`,
+      });
+    }
+  }
+
+  for (const c of candidates) {
+    if (existingKeys.has(`${c.player_id}:${c.title}`)) continue;
+    await createBestPlay({
+      team_id: teamId,
+      game_id: gameId,
+      player_id: c.player_id,
+      title: c.title,
+      description: c.description,
+      is_auto: true,
+      play_date: game.game_date,
+    });
+  }
 }

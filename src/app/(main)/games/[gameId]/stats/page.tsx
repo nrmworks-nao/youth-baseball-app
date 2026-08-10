@@ -14,6 +14,7 @@ import {
   getGameStats,
   upsertPlayerGameStats,
 } from "@/lib/supabase/queries/games";
+import { autoDetectBestPlays } from "@/lib/supabase/queries/kids";
 
 type StatsTab = "batting" | "pitching" | "fielding";
 
@@ -231,6 +232,13 @@ export default function GameStatsPage() {
           is_losing_pitcher: pitchData?.is_losing_pitcher ?? false,
         });
       }
+      // ベストプレー自動ピックアップ（失敗しても成績保存には影響させない）
+      try {
+        await autoDetectBestPlays(gameId, currentTeam.id);
+      } catch (detectError) {
+        console.error("ベストプレー自動検出に失敗しました:", detectError);
+      }
+
       setSaveMessage("成績を保存しました");
       setTimeout(() => setSaveMessage(null), 3000);
     } catch {
