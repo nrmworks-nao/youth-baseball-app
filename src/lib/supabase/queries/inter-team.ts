@@ -246,7 +246,7 @@ export async function updateMatchRequestStatus(
         data: { session },
       } = await supabase.auth.getSession();
       if (session?.access_token) {
-        await fetch("/api/inter-team/calendar", {
+        const res = await fetch("/api/inter-team/calendar", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -254,6 +254,9 @@ export async function updateMatchRequestStatus(
           },
           body: JSON.stringify({ match_request_id: requestId }),
         });
+        if (!res.ok) {
+          console.error("カレンダー自動登録に失敗:", res.status);
+        }
       }
     } catch (calendarError) {
       console.error("カレンダー自動登録の呼び出しに失敗しました:", calendarError);

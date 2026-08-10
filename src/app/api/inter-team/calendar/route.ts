@@ -69,15 +69,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 呼び出し元が承認側（申し込み先チーム）のアクティブメンバーであることを確認
-    const { data: membership } = await supabase
+    // 呼び出し元が承認側（申し込み先チーム）のアクティブメンバーであり、
+    // かつ練習試合承認の RLS（match_requests_update）と同一の権限グループ
+    // （director / vice_president / coach または is_admin）であることを確認
+    const { data: membershipData } = await supabase
       .from("team_members")
-      .select("id")
+      .select("id, permission_group, is_admin")
       .eq("team_id", matchRequest.to_team_id)
       .eq("user_id", callerUser.id)
       .eq("is_active", true)
       .single();
-    if (!membership) {
+    const membership = membershipData as {
+      id: string;
+      permission_group: string;
+      is_admin: boolean;
+    } | null;
+    const allowedGroups = ["director", "vice_president", "coach"];
+    if (
+      !membership ||
+      (!allowedGroups.includes(membership.permission_group) &&
+        !membership.is_admin)
+    ) {
       return NextResponse.json(
         { error: "このリクエストを操作する権限がありません" },
         { status: 403 }
@@ -153,7 +165,42 @@ export async function POST(request: NextRequest) {
       },
     ];
 
-    const { error: insertError } = await supabase.from("events").insert(events);
+    // 冪等性ガード: 承認の二度押し・リトライで重複イベントを作らない
+    // （同一チーム・同一日・同一タイトル・practice_game の既存イベントがあればスキップ）
+    const { data: existingData, error: existingError } = await supabase
+      .from("events")
+      .select("id, team_id, title")
+      .in("team_id", [matchRequest.from_team_id, matchRequest.to_team_id])
+      .eq("event_type", "practice_game")
+      .gte("start_at", `${selectedDate.proposed_date}T00:00:00`)
+      .lte("start_at", `${selectedDate.proposed_date}T23:59:59`);
+    if (existingError) {
+      console.error("既存イベントの確認エラー:", existingError);
+      return NextResponse.json(
+        { error: "イベントの作成に失敗しました" },
+        { status: 500 }
+      );
+    }
+    const existingEvents = (existingData ?? []) as {
+      id: string;
+      team_id: string;
+      title: string;
+    }[];
+    const eventsToInsert = events.filter(
+      (ev) =>
+        !existingEvents.some(
+          (ex) => ex.team_id === ev.team_id && ex.title === ev.title
+        )
+    );
+
+    if (eventsToInsert.length === 0) {
+      // 既に登録済み（重複呼び出し）: 何もせず成功を返す
+      return NextResponse.json({ success: true, skipped: true });
+    }
+
+    const { error: insertError } = await supabase
+      .from("events")
+      .insert(eventsToInsert);
     if (insertError) {
       console.error("カレンダー自動登録エラー:", insertError);
       return NextResponse.json(
