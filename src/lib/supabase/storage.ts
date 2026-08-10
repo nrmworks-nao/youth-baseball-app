@@ -6,13 +6,20 @@ const AVATARS_BUCKET = "avatars";
 const MAX_DIMENSION = 800;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic", "image/heif"];
 
-/** 署名URLのデフォルト有効期限（秒） */
-const SIGNED_URL_EXPIRES_IN = 3600;
+/** 署名URLのデフォルト有効期限（秒）。表示側の失効前リフレッシュでも参照する */
+export const SIGNED_URL_EXPIRES_IN = 3600;
 
 /**
  * 署名URLで解決する対象バケット（private 運用）。
  * これ以外のバケット（post-images / team-assets 等）は public 継続のため
  * 保存済み URL をそのままパススルーする。
+ *
+ * TODO: 既存の team-assets/{teamId}/players/* の選手顔写真は
+ *       scripts/migrate-player-photos.mjs で avatars バケットへ移設し、
+ *       表示確認後に --delete で元ファイルを削除する
+ *       （実施までの間、既存の子供の顔写真は public のまま残る）。
+ * TODO: post-images（連絡投稿の画像。子供が写る可能性がある）の
+ *       private 化は別途検討する。
  */
 const SIGNED_URL_BUCKETS: readonly string[] = ["albums", "avatars", "scorebooks"];
 
