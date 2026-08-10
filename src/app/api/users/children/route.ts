@@ -63,13 +63,13 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const {
-      userId,
+      userId: bodyUserId,
       teamId,
       player,
       relationship,
       existingPlayerId,
     } = body as {
-      userId: string;
+      userId?: string;
       teamId: string;
       player?: {
         name: string;
@@ -83,12 +83,34 @@ export async function POST(req: Request) {
       existingPlayerId?: string;
     };
 
-    if (!userId) {
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+
+    // Authorizationヘッダーのトークンでリクエスタを検証（なりすまし防止）
+    const authHeader = req.headers.get("authorization");
+    const token = authHeader?.replace("Bearer ", "");
+    if (!token) {
+      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+    }
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authUser) {
       return NextResponse.json(
-        { error: "ログインが必要です" },
+        { error: "認証に失敗しました" },
         { status: 401 }
       );
     }
+    // userId はセッション由来に一本化。旧クライアントが body で userId を
+    // 送ってきた場合は、セッションと一致することを確認する
+    if (bodyUserId && bodyUserId !== authUser.id) {
+      return NextResponse.json({ error: "権限がありません" }, { status: 403 });
+    }
+    const userId = authUser.id;
 
     if (!teamId || (!existingPlayerId && !player?.name?.trim())) {
       return NextResponse.json(
@@ -105,11 +127,26 @@ export async function POST(req: Request) {
       );
     }
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
+    // リクエスタが対象チームの在籍メンバー（is_active = TRUE）であることを検証。
+    // これがないと existingPlayerId 経路で他チームの子供への自己リンクが
+    // 作成でき、avatars 書き込み・player_measurements 閲覧の越境が生じる。
+    // 承認待ちメンバー（is_active = FALSE）の子供登録は招待フロー
+    // （/api/teams/join、招待コード所持で認可）側で行われるため、
+    // 本APIは在籍メンバー限定でよい（20260810000005 の設計判断と整合）
+    const { data: membership } = await supabaseAdmin
+      .from("team_members")
+      .select("id")
+      .eq("team_id", teamId)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle();
+    if (!membership) {
+      return NextResponse.json(
+        { error: "このチームへのアクセス権限がありません" },
+        { status: 403 }
+      );
+    }
 
     let playerId: string;
 
@@ -203,8 +240,8 @@ export async function POST(req: Request) {
 export async function PUT(req: Request) {
   try {
     const body = await req.json();
-    const { userId, playerId, data } = body as {
-      userId: string;
+    const { userId: bodyUserId, playerId, data } = body as {
+      userId?: string;
       playerId: string;
       data: {
         name?: string;
@@ -216,12 +253,34 @@ export async function PUT(req: Request) {
       };
     };
 
-    if (!userId) {
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+
+    // Authorizationヘッダーのトークンでリクエスタを検証（なりすまし防止）
+    const authHeader = req.headers.get("authorization");
+    const token = authHeader?.replace("Bearer ", "");
+    if (!token) {
+      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+    }
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authUser) {
       return NextResponse.json(
-        { error: "ログインが必要です" },
+        { error: "認証に失敗しました" },
         { status: 401 }
       );
     }
+    // userId はセッション由来に一本化。旧クライアントが body で userId を
+    // 送ってきた場合は、セッションと一致することを確認する
+    if (bodyUserId && bodyUserId !== authUser.id) {
+      return NextResponse.json({ error: "権限がありません" }, { status: 403 });
+    }
+    const userId = authUser.id;
 
     if (!playerId) {
       return NextResponse.json(
@@ -238,13 +297,11 @@ export async function PUT(req: Request) {
       );
     }
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
-
     // 権限チェック: この選手が自分の子供であることを確認
+    // 注: PUT は user_children の紐づき（自分の子）のみを認可根拠とし、
+    // team_members.is_active は課さない。承認待ちメンバーが招待フローで
+    // 登録した自分の子の情報を修正する正規フローを保つため
+    // （20260810000005 の avatars ポリシー「自分の子」枝の設計判断と整合）
     const { data: relation } = await supabaseAdmin
       .from("user_children")
       .select("id")

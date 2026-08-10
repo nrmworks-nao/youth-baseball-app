@@ -76,8 +76,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const {
-      teamId,
-      userId,
+      inviteCode,
+      teamId: bodyTeamId,
+      userId: bodyUserId,
       displayName,
       phone,
       children,
@@ -85,8 +86,9 @@ export async function POST(req: Request) {
       relationship: legacyRelationship,
       players: legacyPlayers,
     } = body as {
-      teamId: string;
-      userId: string;
+      inviteCode?: string;
+      teamId?: string;
+      userId?: string;
       displayName: string;
       phone?: string;
       children?: ChildEntry[];
@@ -102,13 +104,42 @@ export async function POST(req: Request) {
       }[];
     };
 
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+
+    // Authorizationヘッダーのトークンでリクエスタを検証（なりすまし防止）
+    const authHeader = req.headers.get("authorization");
+    const token = authHeader?.replace("Bearer ", "");
+    if (!token) {
+      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+    }
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authUser) {
+      return NextResponse.json(
+        { error: "認証に失敗しました" },
+        { status: 401 }
+      );
+    }
+    // userId はセッション由来に一本化。旧クライアントが body で userId を
+    // 送ってきた場合は、セッションと一致することを確認する
+    if (bodyUserId && bodyUserId !== authUser.id) {
+      return NextResponse.json({ error: "権限がありません" }, { status: 403 });
+    }
+    const userId = authUser.id;
+
     // 新形式と旧形式を統合
     const childEntries: ChildEntry[] | undefined = children ?? legacyPlayers?.map((p): ChildEntry => ({
       newPlayer: p,
       relationship: legacyRelationship || "父",
     }));
 
-    if (!teamId || !userId || !displayName || !childEntries?.length) {
+    if (!inviteCode || !displayName || !childEntries?.length) {
       return NextResponse.json(
         { error: "必須項目が不足しています" },
         { status: 400 }
@@ -125,11 +156,37 @@ export async function POST(req: Request) {
       }
     }
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
+    // 招待コードからチームをサーバーサイドで解決する。
+    // クライアントが送る teamId をそのまま信用すると、招待リンクを持たない
+    // 認証ユーザーが任意のチームへ参加し、existingPlayerId 経由で他チームの
+    // 子供への自己リンクを作成できてしまう。招待コードの所持をもって
+    // 当該チームへの参加権限（既存選手との紐づけを含む）とみなす。
+    // 承認制チーム（require_approval）では is_active = FALSE で登録され、
+    // 管理者承認までチームデータへのアクセスは制限される
+    const { data: team, error: teamError } = await supabaseAdmin
+      .from("teams")
+      .select("id, require_approval, invite_expires_at")
+      .eq("invite_code", inviteCode)
+      .single();
+
+    if (
+      teamError ||
+      !team ||
+      (team.invite_expires_at &&
+        new Date(team.invite_expires_at) < new Date())
+    ) {
+      return NextResponse.json(
+        { error: "招待リンクが無効か期限切れです" },
+        { status: 404 }
+      );
+    }
+
+    // 旧クライアントが body で teamId を送ってきた場合は、
+    // 招待コードのチームと一致することを確認する
+    if (bodyTeamId && bodyTeamId !== team.id) {
+      return NextResponse.json({ error: "権限がありません" }, { status: 403 });
+    }
+    const teamId = team.id;
 
     // 既に別チームに所属しているかチェック（1ユーザー1チーム制限）
     const { data: existingMemberships } = await supabaseAdmin
@@ -149,20 +206,6 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "既に別のチームに所属しています。先に現在のチームを退会してください。" },
         { status: 409 }
-      );
-    }
-
-    // チームの承認設定を確認
-    const { data: team, error: teamError } = await supabaseAdmin
-      .from("teams")
-      .select("require_approval")
-      .eq("id", teamId)
-      .single();
-
-    if (teamError || !team) {
-      return NextResponse.json(
-        { error: "チームが見つかりません" },
-        { status: 404 }
       );
     }
 

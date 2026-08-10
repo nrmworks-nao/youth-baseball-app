@@ -89,51 +89,7 @@ export async function updateNotificationSettings(
   }
 }
 
-/** 子供追加（API経由） */
-export async function addChild(
-  userId: string,
-  teamId: string,
-  player: {
-    name: string;
-    number?: number;
-    grade?: number;
-    position?: string;
-    throwing_hand?: string;
-    batting_hand?: string;
-  },
-  relationship: string
-): Promise<void> {
-  const res = await fetch("/api/users/children", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId, teamId, player, relationship }),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || "子供の追加に失敗しました");
-  }
-}
-
-/** 子供情報更新（API経由） */
-export async function updateChild(
-  userId: string,
-  playerId: string,
-  data: {
-    name?: string;
-    number?: number;
-    grade?: number;
-    position?: string;
-    throwing_hand?: string;
-    batting_hand?: string;
-  }
-): Promise<void> {
-  const res = await fetch("/api/users/children", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId, playerId, data }),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || "選手情報の更新に失敗しました");
-  }
-}
+// 注: 子供の追加・更新は /api/users/children（Bearer 認証必須）を
+// 各ページから直接呼び出す。旧ヘルパー addChild / updateChild は
+// 呼び出し元ゼロのデッドコードであり、認証ヘッダを持たない古い
+// API 契約のまま残すと誤用リスクになるため削除済み

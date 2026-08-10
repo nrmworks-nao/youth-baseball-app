@@ -272,7 +272,6 @@ export default function MyPage() {
     setIsAddingChild(true);
     try {
       const requestBody: Record<string, unknown> = {
-        userId,
         teamId: addChildForm.teamId,
         relationship: addChildForm.relationship,
       };
@@ -290,9 +289,18 @@ export default function MyPage() {
         };
       }
 
+      // 認証トークンを付与（API側でセッション検証・チーム所属検証を行う）
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+
       const res = await fetch("/api/users/children", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify(requestBody),
       });
       const data = await res.json();
@@ -341,11 +349,19 @@ export default function MyPage() {
     }
     setIsSavingChild(true);
     try {
+      // 認証トークンを付与（API側でセッション検証・自分の子であることの検証を行う）
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+
       const res = await fetch("/api/users/children", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({
-          userId,
           playerId: editingChild.player.id,
           data: {
             name: editChildForm.name,

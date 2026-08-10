@@ -430,12 +430,20 @@ export default function InvitePage() {
         }
       }
 
+      // 認証トークンを付与（API側でセッション検証・招待コード検証を行う）
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+
       const response = await fetch("/api/teams/join", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({
-          teamId: team.id,
-          userId,
+          inviteCode: code,
           displayName,
           phone: phone || undefined,
           children,
