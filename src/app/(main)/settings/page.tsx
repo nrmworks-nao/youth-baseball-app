@@ -650,6 +650,14 @@ export default function SettingsPage() {
                   </label>
                 ))}
               </div>
+              {hiddenMetrics.length === RANKING_METRIC_KEYS.length && (
+                <p
+                  role="alert"
+                  className="rounded-lg bg-yellow-50 p-2 text-xs text-yellow-800"
+                >
+                  すべての指標が非表示です。ランキングページには何も表示されなくなります
+                </p>
+              )}
             </CardContent>
           </Card>
         )}

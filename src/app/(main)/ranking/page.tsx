@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
-import { ErrorDisplay } from "@/components/ui/error-display";
+import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 
 const StatsBarChart = dynamic(
@@ -94,12 +94,12 @@ export default function RankingPage() {
     [currentTeam]
   );
 
-  // 選択中の指標が非表示になった場合は先頭の表示可能な指標へフォールバック
-  useEffect(() => {
-    if (visibleMetrics.length > 0 && !visibleMetrics.includes(metric)) {
-      setMetric(visibleMetrics[0]);
-    }
-  }, [visibleMetrics, metric]);
+  // 選択中の指標が非表示になった場合は先頭の表示可能な指標へレンダー時にフォールバック
+  // （useEffect による遅延切替だと非表示指標が1フレーム描画されるためレンダー時に導出する）
+  // 全指標が非表示の場合は null となり、ランキングの計算・描画をスキップする
+  const effectiveMetric: RankingMetric | null = visibleMetrics.includes(metric)
+    ? metric
+    : (visibleMetrics[0] ?? null);
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
@@ -121,6 +121,8 @@ export default function RankingPage() {
   }, [currentTeam, teamLoading]);
 
   const rankings = useMemo((): RankingEntry[] => {
+    if (!effectiveMetric) return [];
+    const metric = effectiveMetric;
     const isFitnessMetric = ["throw_distance", "sprint_50m"].includes(metric);
 
     if (isFitnessMetric) {
@@ -275,10 +277,16 @@ export default function RankingPage() {
 
     filtered.sort((a, b) => b.value - a.value);
     return filtered;
-  }, [allStats, fitnessRecords, metric, period]);
+  }, [allStats, fitnessRecords, effectiveMetric, period]);
 
-  const config = useMemo(() => METRIC_CONFIG[metric], [metric]);
-  const isBattingMetric = useMemo(() => ["batting_avg", "ops"].includes(metric), [metric]);
+  const config = useMemo(
+    () => (effectiveMetric ? METRIC_CONFIG[effectiveMetric] : null),
+    [effectiveMetric]
+  );
+  const isBattingMetric = useMemo(
+    () => effectiveMetric !== null && ["batting_avg", "ops"].includes(effectiveMetric),
+    [effectiveMetric]
+  );
 
   const chartData = useMemo(
     () => rankings.map((r) => ({ name: `#${r.number} ${r.name}`, value: r.value })),
@@ -287,6 +295,21 @@ export default function RankingPage() {
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} />;
+
+  // 監督が全指標を非表示にした場合はランキングを一切表示しない（F-RANK-002）
+  if (visibleMetrics.length === 0 || !effectiveMetric || !config) {
+    return (
+      <div className="flex flex-col">
+        <div className="border-b border-gray-200 bg-white px-4 py-3">
+          <h2 className="text-base font-bold text-gray-900">ランキング</h2>
+        </div>
+        <EmptyState
+          title="ランキングは現在公開されていません"
+          description="チームの設定によりランキングの表示を停止しています"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
@@ -303,7 +326,7 @@ export default function RankingPage() {
               <button
                 key={key}
                 onClick={() => setPeriod(key)}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`min-h-[44px] rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   period === key
                     ? "bg-green-600 text-white"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -321,8 +344,8 @@ export default function RankingPage() {
             <button
               key={key}
               onClick={() => setMetric(key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                metric === key
+              className={`min-h-[44px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                effectiveMetric === key
                   ? "bg-green-100 text-green-700 ring-1 ring-green-300"
                   : "bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50"
               }`}

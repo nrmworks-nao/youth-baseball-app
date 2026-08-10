@@ -123,7 +123,7 @@ export async function updateTeam(
   if (error) throw error;
 }
 
-/** ランキング表示設定更新（F-RANK-002、RLS: director / is_admin のみ） */
+/** ランキング表示設定更新（F-RANK-002、RLS: director / vice_president / is_admin） */
 export async function updateTeamRankingConfig(
   teamId: string,
   config: RankingConfig

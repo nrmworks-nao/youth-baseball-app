@@ -7,7 +7,8 @@
 --
 -- RLS:
 --   読み取り: 既存の teams_select_member（チームメンバー全員）
---   更新:     既存の teams_update_admin（director / is_admin のみ）
+--   更新:     既存の teams_update_admin / teams_update_admin_vp
+--             （director / vice_president / is_admin）
 --   → 新規ポリシーの追加は不要
 -- ============================================================
 
