@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-10（週次ランキング通知・不適切写真の報告フロー）
+
+### Added
+- **F-RANK-002 週次ランキング通知（通知ON/OFF付き）**
+  - `src/app/api/cron/weekly-ranking/route.ts` — 直近7日間の試合成績からチームごとに指標別上位3名を算出し、LINEグループ + アプリ内通知（`notification_type: 'ranking'`）で配信。集計はランキングページと同じ計算式・足切り（規定打席10）を `baseball.ts` 共通関数で実施し、`ranking_config.hidden_metrics` の非表示指標を除外。チーム単位の try-catch で失敗を分離
+  - `vercel.json` — Vercel Cron を新規登録（週次ランキング: 毎週月曜 9:00 UTC、月次ふりかえり: 毎月1日 9:00 UTC）。週1・月1実行のため Hobby プランの「1日1回まで」制限内
+  - `notification_settings` に `ranking` キーを追加（既存ユーザーの JSONB に無い場合はデフォルトONで補完）。マイページに「ランキング通知」トグルを追加し、配信時フィルタの対応表に `ranking` を登録
+  - `monthly-review` に GET エクスポートを追加（Vercel Cron は GET で起動するため）
+- **F-ALB-003 不適切写真の報告フロー**
+  - `supabase/migrations/20260810000002_photo_reports.sql` — `photo_reports` テーブル（pending / resolved_deleted / resolved_dismissed）。RLS: 報告はチームのアクティブメンバー本人のみ、閲覧は報告者本人と director / is_admin、対応（更新）は director / is_admin のみ
+  - `reportPhoto` / `getPhotoReports` / `resolvePhotoReport` / `getPendingReportCount`（`src/lib/supabase/queries/albums.ts`）— 写真の所属チーム検証つき、分割クエリパターン
+  - アルバム詳細のライトボックスに報告ボタン＋理由選択モーダル（不適切な内容 / 個人情報 / 無関係 / その他（詳細必須））＋完了トースト
+  - 管理者向け報告一覧ページ `/albums/reports` — 未対応一覧（サムネイル・報告者・理由・日時）、写真の削除 / 却下、対応済み履歴の折りたたみ表示
+  - アルバム一覧に報告一覧リンク（未対応件数の赤バッジ付き、director / is_admin のみ）
+  - 報告作成時に管理者へアプリ内個別通知（`photo_report` はプライバシー保護のためグループLINEに送信しない）
+
+---
+
 ## [Unreleased] - 2026-08-10（部分実装6機能の完成）
 
 ### Added

@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-10（部分実装6機能の完成: F-INTER-004 / F-NOTIF-002 / F-KIDS-009 / F-RANK-002 / F-ALB-003 / F-STAT-003・004）
+> 最終更新: 2026-08-10（週次ランキング通知・不適切写真の報告フローを実装、F-RANK-002 / F-ALB-003 が完成）
 > 仕様書バージョン: v3.0
 
 ---
@@ -25,14 +25,14 @@
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 5 | 100% |
 | 成績・成長 | 4 | 1 | 0 | 0 | 5 | 80% |
-| ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
+| ランキング | 2 | 0 | 0 | 0 | 2 | 100% |
 | キッズ機能 | 9 | 0 | 0 | 0 | 9 | 100% |
-| アルバム | 2 | 1 | 0 | 0 | 3 | 67% |
+| アルバム | 3 | 0 | 0 | 0 | 3 | 100% |
 | 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
 | チーム間連携 | 5 | 0 | 0 | 0 | 5 | 100% |
 | 通知 | 3 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
-| **合計** | **54** | **3** | **0** | **1** | **58** | **93%** |
+| **合計** | **56** | **1** | **0** | **1** | **58** | **97%** |
 
 ---
 
@@ -94,7 +94,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-RANK-001 | チーム内ランキング | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/lib/supabase/queries/players.ts` | 打率・本塁打・打点・盗塁・OPS・遠投・ベースランのランキング表示対応 |
-| F-RANK-002 | ランキング表示設定 | 🔧 部分実装 | `src/app/(main)/ranking/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/lib/utils/ranking-metrics.ts` | 指標切り替えに加え、監督（director / is_admin）による指標非表示設定を実装（`teams.ranking_config`）。週次通知は未実装 |
+| F-RANK-002 | ランキング表示設定 | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/lib/utils/ranking-metrics.ts`、`src/app/api/cron/weekly-ranking/route.ts` | 指標切り替え、監督による指標非表示設定（`teams.ranking_config`）、週次ランキング通知（毎週月曜、LINEグループ+アプリ内、個人ON/OFF対応）まで実装 |
 
 ### 3.7 キッズ機能
 
@@ -116,7 +116,7 @@
 |--------|-------|----------|---------|------|
 | F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装。EXIF メタデータ自動除去（Canvas 再描画方式）。アップロード権限チェック（`canManageAlbums`）。ObjectURL のメモリリーク対策（cleanup）実装 |
 | F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応。ARIA 属性（`role="button"`, `aria-label`）完備。`ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化 |
-| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/app/(main)/albums/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除、ストレージ使用量表示（director / is_admin、80%/90%警告付き）実装済み。不適切写真の報告フローは未実装 |
+| F-ALB-003 | 写真管理 | ✅ 実装済 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/reports/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除、ストレージ使用量表示（80%/90%警告付き）、不適切写真の報告フロー（報告モーダル→管理者通知→削除/却下、`photo_reports` テーブル）まで実装 |
 
 ### 3.9 会計・集金管理
 
