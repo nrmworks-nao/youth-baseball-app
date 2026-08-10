@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -547,7 +548,7 @@ export default function AlbumDetailPage() {
                 <button
                   aria-label="この写真を報告"
                   onClick={() => setReportTarget(photos[selectedPhoto])}
-                  className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
                 >
                   <svg
                     className="h-5 w-5 text-white"
@@ -566,8 +567,9 @@ export default function AlbumDetailPage() {
                 {/* 削除ボタン */}
                 {canDeletePhoto(photos[selectedPhoto]) && (
                   <button
+                    aria-label="この写真を削除"
                     onClick={() => setDeleteTarget(photos[selectedPhoto])}
-                    className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
                   >
                     <svg
                       className="h-5 w-5 text-white"
@@ -586,8 +588,9 @@ export default function AlbumDetailPage() {
                 )}
                 {/* いいねボタン */}
                 <button
+                  aria-label="いいね"
                   onClick={() => handleToggleLike(selectedPhoto)}
-                  className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
+                  className="flex min-h-[44px] items-center justify-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
                 >
                   <svg
                     className={`h-5 w-5 ${photos[selectedPhoto].is_liked ? "text-red-500" : "text-white"}`}
@@ -651,18 +654,19 @@ export default function AlbumDetailPage() {
                 </label>
               ))}
             </div>
-            <textarea
-              className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-              rows={2}
-              value={reportDetail}
-              onChange={(e) => setReportDetail(e.target.value)}
-              placeholder={
-                reportReason === "その他"
-                  ? "詳細を入力してください（必須）"
-                  : "詳細（任意）"
-              }
-              maxLength={300}
-            />
+            <div className="mt-3">
+              <Textarea
+                id="report-detail"
+                label={reportReason === "その他" ? "詳細（必須）" : "詳細（任意）"}
+                rows={2}
+                className="min-h-0"
+                value={reportDetail}
+                onChange={(e) => setReportDetail(e.target.value)}
+                placeholder="報告の詳細を入力"
+                maxLength={300}
+                aria-required={reportReason === "その他"}
+              />
+            </div>
             <div className="mt-4 flex gap-3">
               <Button
                 variant="outline"
@@ -689,7 +693,10 @@ export default function AlbumDetailPage() {
 
       {/* 報告完了トースト */}
       {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg">
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg"
+        >
           {toastMessage}
         </div>
       )}

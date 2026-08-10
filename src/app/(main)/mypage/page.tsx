@@ -972,6 +972,9 @@ export default function MyPage() {
                 >
                   <span className="text-sm text-gray-700">{item.label}</span>
                   <button
+                    role="switch"
+                    aria-checked={item.value}
+                    aria-label={item.label}
                     onClick={() => handleToggleNotification(item.key)}
                     disabled={isSavingNotification}
                     className={`relative h-6 w-11 rounded-full transition-colors ${
