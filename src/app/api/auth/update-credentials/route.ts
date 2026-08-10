@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { AdminUserAttributes } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { isLineDummyEmail } from "@/lib/utils/auth";
 
 /**
  * ログインクレデンシャル（メールアドレス・パスワード）後設定API
@@ -12,10 +13,13 @@ import { NextResponse } from "next/server";
  * - 認証: Authorization ヘッダーの Bearer トークン（セッション由来の userId のみ使用）
  * - email / password のどちらか一方のみの更新も可
  * - 確認メールは送信しない（admin API で即時変更・email_confirm: true）
+ * - user_metadata のフラグ:
+ *   - email_set_at: 本人が実メールを設定した日時（email 更新時のみ刻印）
+ *   - password_set_at: 本人がパスワードを設定した日時（password 更新時のみ刻印）
+ *   - credential_attempts: レート制限用の試行タイムスタンプ配列（epoch ms）
+ * - password_set_at があるユーザー（=本人がパスワードを知っている）の変更には
+ *   currentPassword による現在パスワード検証を必須とする
  */
-
-/** LINEログイン用ダミーメールのドメイン（詐称防止のため設定不可） */
-const LINE_DUMMY_EMAIL_DOMAIN = "@line.youth-baseball.local";
 
 /** メール形式の簡易チェック（RFC完全準拠ではなく実用上十分な範囲） */
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -24,18 +28,55 @@ const PASSWORD_MIN_LENGTH = 8;
 /** bcrypt の上限に合わせたパスワード最大長 */
 const PASSWORD_MAX_LENGTH = 72;
 
+/** レート制限: 直近15分で5回まで */
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS = 5;
+
 export async function PUT(req: Request) {
   try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    // 1. Authorizationヘッダーのトークンでリクエスタを検証（なりすまし防止）
+    //    未認証リクエストにバリデーション結果を返さないよう、本文検証より先に行う
+    const authHeader = req.headers.get("authorization");
+    const token = authHeader?.replace("Bearer ", "");
+    if (!token) {
+      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+    }
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authUser) {
+      return NextResponse.json(
+        { error: "認証に失敗しました" },
+        { status: 401 }
+      );
+    }
+
+    // 2. 入力バリデーション（固定文言・内部情報を含めない）
     const body: unknown = await req.json();
-    const { email: rawEmail, password: rawPassword } = (body ?? {}) as {
+    const {
+      email: rawEmail,
+      password: rawPassword,
+      currentPassword: rawCurrentPassword,
+    } = (body ?? {}) as {
       email?: unknown;
       password?: unknown;
+      currentPassword?: unknown;
     };
 
-    const email =
-      typeof rawEmail === "string" ? rawEmail.trim() : undefined;
+    const email = typeof rawEmail === "string" ? rawEmail.trim() : undefined;
     const password =
       typeof rawPassword === "string" ? rawPassword : undefined;
+    const currentPassword =
+      typeof rawCurrentPassword === "string" ? rawCurrentPassword : undefined;
 
     if (!email && !password) {
       return NextResponse.json(
@@ -44,7 +85,6 @@ export async function PUT(req: Request) {
       );
     }
 
-    // 入力バリデーション（固定文言・内部情報を含めない）
     if (email !== undefined) {
       if (email.length > 254 || !EMAIL_REGEX.test(email)) {
         return NextResponse.json(
@@ -52,7 +92,7 @@ export async function PUT(req: Request) {
           { status: 400 }
         );
       }
-      if (email.toLowerCase().endsWith(LINE_DUMMY_EMAIL_DOMAIN)) {
+      if (isLineDummyEmail(email)) {
         return NextResponse.json(
           { error: "このメールアドレスは使用できません" },
           { status: 400 }
@@ -75,38 +115,93 @@ export async function PUT(req: Request) {
       }
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    // 3. レート制限（ユーザー単位・user_metadata 方式）
+    //    サーバーレス環境ではインメモリカウンタが機能しないため、
+    //    試行タイムスタンプを user_metadata に保持して判定する
+    const baseMetadata: Record<string, unknown> = {
+      ...(authUser.user_metadata ?? {}),
+    };
+    const now = Date.now();
+    const rawAttempts = baseMetadata.credential_attempts;
+    const recentAttempts = Array.isArray(rawAttempts)
+      ? rawAttempts.filter(
+          (t): t is number =>
+            typeof t === "number" && now - t < ATTEMPT_WINDOW_MS
+        )
+      : [];
 
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    // Authorizationヘッダーのトークンでリクエスタを検証（なりすまし防止）
-    const authHeader = req.headers.get("authorization");
-    const token = authHeader?.replace("Bearer ", "");
-    if (!token) {
-      return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
-    }
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authUser) {
+    if (recentAttempts.length >= MAX_ATTEMPTS) {
       return NextResponse.json(
-        { error: "認証に失敗しました" },
-        { status: 401 }
+        { error: "しばらく時間をおいて再度お試しください" },
+        { status: 429 }
       );
     }
 
-    // 更新属性を組み立て
+    // 今回の試行を先に記録する（現在パスワード検証の失敗もカウントし、
+    // ブルートフォースを抑止するため）。記録失敗時はログのみ残して続行
+    baseMetadata.credential_attempts = [...recentAttempts, now];
+    const { error: attemptError } =
+      await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
+        user_metadata: baseMetadata,
+      });
+    if (attemptError) {
+      console.error("試行記録エラー:", attemptError.message);
+    }
+
+    // 4. 現在パスワード検証
+    //    password_set_at がある = 本人がパスワードを設定済み（知っている）ため、
+    //    セッション奪取だけでの変更を防ぐ目的で現在パスワードの提示を必須にする。
+    //    無い場合は決定的な初期パスワードのみ（本人は知り得ない）のため不要
+    const hasOwnPassword =
+      typeof baseMetadata.password_set_at === "string" &&
+      baseMetadata.password_set_at !== "";
+
+    if (hasOwnPassword) {
+      if (!currentPassword) {
+        return NextResponse.json(
+          { error: "現在のパスワードを入力してください" },
+          { status: 400 }
+        );
+      }
+      if (!authUser.email) {
+        return NextResponse.json(
+          { error: "ログイン設定の更新に失敗しました" },
+          { status: 500 }
+        );
+      }
+      const anonClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { error: signInError } = await anonClient.auth.signInWithPassword({
+        email: authUser.email,
+        password: currentPassword,
+      });
+      if (signInError) {
+        return NextResponse.json(
+          { error: "現在のパスワードが正しくありません" },
+          { status: 403 }
+        );
+      }
+    }
+
+    // 5. 更新属性を組み立て
     // GoTrue の admin update は user_metadata をキー単位でマージするが、
-    // 実装差異に依存しないよう既存 metadata を明示的に引き継いで送る
+    // 実装差異に依存しないよう既存 metadata を明示的に引き継いで送る。
+    // 成功時はレート制限用の試行配列をクリアする
+    const nowIso = new Date().toISOString();
+    const updatedMetadata: Record<string, unknown> = {
+      ...baseMetadata,
+      credential_attempts: [],
+    };
+    if (email !== undefined) {
+      updatedMetadata.email_set_at = nowIso;
+    }
+    if (password !== undefined) {
+      updatedMetadata.password_set_at = nowIso;
+    }
+
     const attributes: AdminUserAttributes = {
-      user_metadata: {
-        ...(authUser.user_metadata ?? {}),
-        credentials_set_at: new Date().toISOString(),
-      },
+      user_metadata: updatedMetadata,
     };
     if (email !== undefined) {
       attributes.email = email;
@@ -138,16 +233,12 @@ export async function PUT(req: Request) {
       );
     }
 
-    // public.users.email も同期（失敗しても認証情報の更新自体は成功しているため続行）
-    if (email !== undefined) {
-      const { error: syncError } = await supabaseAdmin
-        .from("users")
-        .update({ email })
-        .eq("id", authUser.id);
-      if (syncError) {
-        console.error("users.email 同期エラー:", syncError.message);
-      }
-    }
+    // 補足: public.users.email への同期は行わない。
+    // users テーブルは同一チームメンバーに行レベルで公開されており（RLS:
+    // users_select_team_members）、ここで実メールを同期すると保護者の
+    // 個人メールがチームメンバー全員に閲覧可能になるため、auth 側のみを
+    // 正とする（本人への表示は supabase.auth.getUser() で取得できる）。
+    // ※ メール自己登録ユーザーの users.email（登録時に刻印）は既存動作のまま
 
     return NextResponse.json({ success: true });
   } catch (err) {
