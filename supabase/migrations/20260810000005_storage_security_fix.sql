@@ -5,9 +5,21 @@
 -- 本マイグレーションで:
 --   1. 旧 broad ポリシーを削除
 --   2. avatars バケットを作成（選手顔写真の新規保存先、private）
---   3. albums / avatars / scorebooks にチームスコープの SELECT / INSERT ポリシーを適用
+--   3. albums / avatars / scorebooks にチームスコープの SELECT / INSERT / UPDATE ポリシーを適用
 -- ※ post-images / team-assets 系のポリシーは公開継続のため変更しない
 -- ※ バケットの private 化は 20260810000006 で別途手動適用する（末尾コメント参照）
+--
+-- is_active 条件の方針:
+--   - albums の SELECT / INSERT、avatars の SELECT には
+--     team_members.is_active = TRUE を課す（退団済み保護者の閲覧・署名解決を遮断）
+--   - avatars の INSERT / UPDATE には is_active を課さない。
+--     理由: 招待フロー（src/app/(auth)/invite/[code]/page.tsx → /api/teams/join）では、
+--     承認制チーム（teams.require_approval = TRUE）の場合に team_members が
+--     is_active = FALSE（承認待ち）で作成され、その直後にクライアントサイドで
+--     uploadPlayerPhoto が選手写真を avatars にアップロードする。
+--     ここに is_active = TRUE を課すと承認待ちメンバーの写真登録が RLS で失敗する。
+--     閲覧（SELECT）は is_active = TRUE で遮断済みのため、書き込みのみの緩和で
+--     子供の写真の漏洩リスクは増えない。
 
 -- ============================================================
 -- 1. 本番に残存する旧 broad ポリシーを削除
@@ -36,7 +48,7 @@ ON CONFLICT (id) DO NOTHING;
 -- ============================================================
 
 -- ----------------------------------------------------------
--- albums: チームメンバーのみ read / upload
+-- albums: 在籍中（is_active = TRUE）のチームメンバーのみ read / upload
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "albums: team members can read" ON storage.objects;
 
@@ -48,6 +60,7 @@ CREATE POLICY "albums: team members can read"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND team_members.is_active = TRUE
     )
   );
 
@@ -61,11 +74,16 @@ CREATE POLICY "albums: team members can upload"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND team_members.is_active = TRUE
     )
   );
 
 -- ----------------------------------------------------------
--- avatars: チームメンバーのみ read / upload
+-- avatars:
+--   read   … 在籍中（is_active = TRUE）のチームメンバーのみ
+--   upload / update … チームメンバー（is_active 条件なし）
+--   ※ INSERT / UPDATE に is_active を課さない理由はファイル冒頭コメント参照
+--     （承認待ちメンバー is_active = FALSE が招待フローで選手写真をアップロードするため）
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "avatars: team members can read" ON storage.objects;
 
@@ -77,6 +95,7 @@ CREATE POLICY "avatars: team members can read"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND team_members.is_active = TRUE
     )
   );
 
@@ -84,6 +103,30 @@ DROP POLICY IF EXISTS "avatars: team members can upload" ON storage.objects;
 
 CREATE POLICY "avatars: team members can upload"
   ON storage.objects FOR INSERT
+  WITH CHECK (
+    bucket_id = 'avatars'
+    AND EXISTS (
+      SELECT 1 FROM public.team_members
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
+        AND team_members.user_id = auth.uid()
+    )
+  );
+
+-- uploadPlayerPhoto は固定パス {teamId}/{playerId}.{ext} への upsert のため、
+-- 2回目以降の写真差し替えは UPDATE として実行される。UPDATE ポリシーがないと
+-- RLS で差し替えが失敗するため、INSERT と同一条件で明示的に許可する。
+DROP POLICY IF EXISTS "avatars: team members can update" ON storage.objects;
+
+CREATE POLICY "avatars: team members can update"
+  ON storage.objects FOR UPDATE
+  USING (
+    bucket_id = 'avatars'
+    AND EXISTS (
+      SELECT 1 FROM public.team_members
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
+        AND team_members.user_id = auth.uid()
+    )
+  )
   WITH CHECK (
     bucket_id = 'avatars'
     AND EXISTS (
@@ -137,5 +180,16 @@ CREATE POLICY "scorebooks: director or coach can upload"
 --    署名URL対応のアプリコード（本マイグレーションと同時期の変更）が本番デプロイ
 --    された後に、Supabase SQL Editor で 20260810000006 を手動適用すること。
 --    デプロイ前に適用すると全画像が表示されなくなる。
+--    本番適用の完全な手順は 20260810000006 冒頭のコメントを参照。
 --
 -- UPDATE storage.buckets SET public = false WHERE id IN ('albums', 'avatars', 'scorebooks');
+
+-- ============================================================
+-- 5. 残課題（TODO）
+-- ============================================================
+-- TODO: 既存の選手顔写真は public バケット team-assets/{teamId}/players/* に
+--       残っている。scripts/migrate-player-photos.mjs で avatars バケットへ移設し、
+--       表示確認後に --delete フラグで元ファイルを削除すること。
+--       実施までの間、既存の子供の顔写真は未認証で取得可能な状態が継続する。
+-- TODO: post-images バケット（連絡投稿の画像。子供が写る可能性がある）の
+--       private 化は別途検討する。
