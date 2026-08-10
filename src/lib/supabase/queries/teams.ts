@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Team, TeamMember, PermissionGroup } from "@/types";
+import type { Team, TeamMember, PermissionGroup, RankingConfig } from "@/types";
 
 /** チーム作成 */
 export async function createTeam(data: {
@@ -120,5 +120,17 @@ export async function updateTeam(
   data: { name?: string; region?: string; league?: string }
 ) {
   const { error } = await supabase.from("teams").update(data).eq("id", teamId);
+  if (error) throw error;
+}
+
+/** ランキング表示設定更新（F-RANK-002、RLS: director / is_admin のみ） */
+export async function updateTeamRankingConfig(
+  teamId: string,
+  config: RankingConfig
+) {
+  const { error } = await supabase
+    .from("teams")
+    .update({ ranking_config: config })
+    .eq("id", teamId);
   if (error) throw error;
 }

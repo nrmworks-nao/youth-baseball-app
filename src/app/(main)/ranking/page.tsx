@@ -16,53 +16,13 @@ import {
   getTeamAllPlayerStats,
   getTeamFitnessRecords,
 } from "@/lib/supabase/queries/players";
+import { METRIC_CONFIG, getVisibleMetrics } from "@/lib/utils/ranking-metrics";
 import type {
   PlayerGameStats,
   PlayerFitnessRecord,
   RankingMetric,
   RankingPeriod,
 } from "@/types";
-
-const METRIC_CONFIG: Record<
-  RankingMetric,
-  { label: string; unit: string; format: (v: number) => string }
-> = {
-  batting_avg: {
-    label: "打率",
-    unit: "",
-    format: (v) => v.toFixed(3),
-  },
-  home_runs: {
-    label: "本塁打",
-    unit: "本",
-    format: (v) => String(v),
-  },
-  rbis: {
-    label: "打点",
-    unit: "点",
-    format: (v) => String(v),
-  },
-  stolen_bases: {
-    label: "盗塁",
-    unit: "個",
-    format: (v) => String(v),
-  },
-  ops: {
-    label: "OPS",
-    unit: "",
-    format: (v) => v.toFixed(3),
-  },
-  throw_distance: {
-    label: "遠投",
-    unit: "m",
-    format: (v) => v.toFixed(1),
-  },
-  sprint_50m: {
-    label: "50m走",
-    unit: "秒",
-    format: (v) => v.toFixed(2),
-  },
-};
 
 const PERIOD_LABELS: Record<RankingPeriod, string> = {
   all: "通算",
@@ -121,6 +81,19 @@ export default function RankingPage() {
   const [fitnessRecords, setFitnessRecords] = useState<FitnessWithPlayer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // 監督が非表示に設定した指標を除外（F-RANK-002）
+  const visibleMetrics = useMemo(
+    () => getVisibleMetrics(currentTeam?.ranking_config),
+    [currentTeam]
+  );
+
+  // 選択中の指標が非表示になった場合は先頭の表示可能な指標へフォールバック
+  useEffect(() => {
+    if (visibleMetrics.length > 0 && !visibleMetrics.includes(metric)) {
+      setMetric(visibleMetrics[0]);
+    }
+  }, [visibleMetrics, metric]);
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
@@ -331,23 +304,21 @@ export default function RankingPage() {
           )}
         </div>
 
-        {/* 指標切替 */}
+        {/* 指標切替（非表示設定された指標は除外） */}
         <div className="flex flex-wrap gap-2">
-          {(Object.entries(METRIC_CONFIG) as [RankingMetric, typeof config][]).map(
-            ([key, cfg]) => (
-              <button
-                key={key}
-                onClick={() => setMetric(key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  metric === key
-                    ? "bg-green-100 text-green-700 ring-1 ring-green-300"
-                    : "bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50"
-                }`}
-              >
-                {cfg.label}
-              </button>
-            )
-          )}
+          {visibleMetrics.map((key) => (
+            <button
+              key={key}
+              onClick={() => setMetric(key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                metric === key
+                  ? "bg-green-100 text-green-700 ring-1 ring-green-300"
+                  : "bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              {METRIC_CONFIG[key].label}
+            </button>
+          ))}
         </div>
 
         {isBattingMetric && (

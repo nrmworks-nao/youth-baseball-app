@@ -14,9 +14,11 @@ import {
   updateTeam,
   generateInviteCode,
   updateRequireApproval,
+  updateTeamRankingConfig,
 } from "@/lib/supabase/queries/teams";
+import { METRIC_CONFIG, RANKING_METRIC_KEYS } from "@/lib/utils/ranking-metrics";
 import { usePermission } from "@/hooks/usePermission";
-import type { Team, TeamMember } from "@/types";
+import type { Team, TeamMember, RankingMetric } from "@/types";
 
 function getAppUrl() {
   if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL;
@@ -77,11 +79,12 @@ export default function SettingsPage() {
     show_player_names: true,
     show_player_stats: true,
   });
+  const [hiddenMetrics, setHiddenMetrics] = useState<RankingMetric[]>([]);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
-  const { canManageSettings, canManageMembersPage } = usePermission(member?.permission_group ?? null, member?.is_admin ?? false);
+  const { canManageSettings, canManageMembersPage, hasPermission } = usePermission(member?.permission_group ?? null, member?.is_admin ?? false);
 
   useEffect(() => {
     async function loadData() {
@@ -124,6 +127,7 @@ export default function SettingsPage() {
           show_player_names: teamData.show_player_names ?? true,
           show_player_stats: teamData.show_player_stats ?? true,
         });
+        setHiddenMetrics(teamData.ranking_config?.hidden_metrics ?? []);
         setIsLoading(false);
       } catch {
         setError("データの取得に失敗しました");
@@ -190,6 +194,23 @@ export default function SettingsPage() {
         .eq("id", team.id);
     } catch {
       setPublicSettings((prev) => ({ ...prev, [key]: !newValue })); // ロールバック
+      setSaveMessage("保存に失敗しました");
+      setTimeout(() => setSaveMessage(null), 2000);
+    }
+  };
+
+  // ランキング指標の表示/非表示を切り替え（F-RANK-002、楽観的更新）
+  const handleToggleRankingMetric = async (key: RankingMetric) => {
+    if (!team) return;
+    const newHidden = hiddenMetrics.includes(key)
+      ? hiddenMetrics.filter((m) => m !== key)
+      : [...hiddenMetrics, key];
+    const prevHidden = hiddenMetrics;
+    setHiddenMetrics(newHidden);
+    try {
+      await updateTeamRankingConfig(team.id, { hidden_metrics: newHidden });
+    } catch {
+      setHiddenMetrics(prevHidden); // ロールバック
       setSaveMessage("保存に失敗しました");
       setTimeout(() => setSaveMessage(null), 2000);
     }
@@ -592,6 +613,43 @@ export default function SettingsPage() {
                   </div>
                 </>
               )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* ランキング表示設定（F-RANK-002: director / is_admin のみ） */}
+        {hasPermission(["director"]) && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">ランキング表示設定</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-gray-500">
+                チェックを外した指標はランキングページに表示されません（子供のモチベーションに配慮した設定です）
+              </p>
+              <div className="space-y-2">
+                {RANKING_METRIC_KEYS.map((key) => (
+                  <label
+                    key={key}
+                    className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-gray-100 px-3 py-2 hover:bg-gray-50"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded"
+                      checked={!hiddenMetrics.includes(key)}
+                      onChange={() => handleToggleRankingMetric(key)}
+                    />
+                    <span className="text-sm font-medium text-gray-900">
+                      {METRIC_CONFIG[key].label}
+                    </span>
+                    {hiddenMetrics.includes(key) && (
+                      <span className="ml-auto rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-500">
+                        非表示
+                      </span>
+                    )}
+                  </label>
+                ))}
+              </div>
             </CardContent>
           </Card>
         )}

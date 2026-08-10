@@ -60,7 +60,13 @@ export interface Team {
   public_page_enabled?: boolean;
   show_player_names?: boolean;
   show_player_stats?: boolean;
+  ranking_config?: RankingConfig;
   created_at: string;
+}
+
+// ランキング表示設定（F-RANK-002: teams.ranking_config JSONB）
+export interface RankingConfig {
+  hidden_metrics?: RankingMetric[];
 }
 
 // チームメンバー
