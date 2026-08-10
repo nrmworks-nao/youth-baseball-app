@@ -169,21 +169,9 @@ export async function updatePlayer(
   if (error) throw error;
 }
 
-/** 保護者-選手紐づけ */
-export async function linkParentToPlayer(
-  userId: string,
-  playerId: string,
-  teamId: string,
-  relationship?: string
-) {
-  const { error } = await supabase.from("user_children").insert({
-    user_id: userId,
-    player_id: playerId,
-    team_id: teamId,
-    relationship,
-  });
-  if (error) throw error;
-}
+// 保護者-選手紐づけ（linkParentToPlayer）は削除済み。
+// user_children への INSERT は service_role API（/api/teams/join、/api/users/children）
+// 経由でのみ行う（20260810000007 で RLS のクライアント直接 INSERT 枝を遮断）。
 
 /** 選手の保護者情報取得 */
 export async function getPlayerParents(playerId: string) {
