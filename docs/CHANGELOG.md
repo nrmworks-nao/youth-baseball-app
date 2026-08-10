@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-11（メールアドレス・パスワード後設定）
+
+> ブランチ `feature/auth-email-password`（コミット範囲 31d4393..4e0fa5b）。レビュー反復3回で全3レビュワー（security-auditor / ui-reviewer / code-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
+
+### Added
+- **F-AUTH-008 ログイン設定（メールアドレス・パスワードの後設定）**（ADR-0026）: LINEログインユーザー（ダミーメール `line_*@line.youth-baseball.local` + 本人が知らない決定的パスワード）が実メール・パスワードを後から設定し、LINE が使えない環境（PC 等）からもメール/パスワードでログインできるようにする機能
+  - マイページに「ログイン設定」セクション（`src/app/(main)/mypage/page.tsx`）— メールアドレスの設定/変更・パスワードの設定/変更。設定状態に応じた文言・ボタンラベルの切り替え、現在パスワード欄の条件表示、片方のみ設定済みの場合は「両方でログインできる」と誤案内しない成功メッセージ
+  - 新 API `PUT /api/auth/update-credentials` — Bearer 認証（userId はセッション由来に一本化）、email / password の片方のみの更新も可。SMTP 未設定のため確認メールなしの admin API 即時変更（`email_confirm: true`）
+  - 認証まわりの共有ユーティリティ `src/lib/utils/auth.ts` — `hasOwnPassword()` / `isLineDummyEmail()` / `buildLineDummyEmail()`（API とマイページ表示の判定を一本化）
+
+### Changed
+- **LINE 認証のセッション確立方式を変更**（`/api/auth/line`、ADR-0027）: 決定的パスワードでの `signInWithPassword` を廃止し、`users.line_id` 逆引き → auth 側の現在メール取得 → `admin.generateLink(magiclink)` + `verifyOtp`（メール送信なし・SMTP 不要）に統一。メール/パスワード変更後も LINE ログインが動作する
+- `/api/auth/email`: メール自己登録ユーザーのログイン時に `password_set_at` を `app_metadata` へ刻印（`hasOwnPassword()` 判定の明示化。刻印失敗時も推論で同一判定になるため続行）
+
+### Security
+- **LINE 認証の方式3（lineUserId 直送）を完全撤去**（`/api/auth/line`・`src/lib/line/liff.ts`）: LINE userId は公開され得る「識別子」であり本人性を証明する「資格情報」ではないため、無検証で受理すると任意の userId を指定したアカウント乗っ取りが可能だった（旧実装から存在した脆弱性の修正）。受理する認証データを LINE API で検証可能な accessToken / idToken に限定
+- **クレデンシャル更新のレート制限**: ユーザー単位・直近15分で5回まで（`app_metadata.credential_attempts` 方式。サーバーレスで機能しないインメモリカウンタは不使用）。試行は currentPassword 検証前に記録してブルートフォースを抑止し、更新成功時にクリア
+- **既知パスワード保有者への currentPassword 検証**: `hasOwnPassword()` = true のユーザーの変更には現在パスワードの提示を必須化（セッション奪取だけでのメール/パスワード変更＝アカウント固定化を防止）
+- **セキュリティ判定フラグを `app_metadata` に保存**（ADR-0028）: `user_metadata` は本人が書き換え可能で currentPassword 要求・レート制限をバイパスできるため、admin API でのみ書き込める `app_metadata`（`password_set_at` / `email_set_at` / `credential_attempts`）に保存
+- **`public.users.email` へ実メールを同期しない**（ADR-0029）: `users_select_team_members` RLS（行レベル・全カラム公開）により保護者の個人メールがチームメンバー全員に閲覧可能になるため、auth 側のみを正とする
+
+---
+
 ## [Unreleased] - 2026-08-10（Storage セキュリティ修正・署名URL化）
 
 > ブランチ `fix/storage-signed-urls`（コミット範囲 3dea40e..5ef59d3）。レビュー反復5回で全4レビュワー（security-auditor / child-safety-reviewer / code-reviewer / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。

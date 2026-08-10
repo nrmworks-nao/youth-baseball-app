@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-10（Storage セキュリティ修正: 署名URL方式・avatars 移行・バケット private 化・子供紐づけ系 API 認可強化）
+> 最終更新: 2026-08-11（LINE 認証のセッション確立方式変更（magiclink 検証）・メール/パスワード後設定 API 追加）
 
 ---
 
@@ -62,7 +62,7 @@ youth-baseball-app/
 │   │   │   ├── games/[gameId]/      # 試合結果公開（LINE共有・OGP対応）
 │   │   │   └── teams/[teamId]/      # チーム公開ページ（戦績・試合一覧）
 │   │   ├── api/                 # API Routes
-│   │   │   ├── auth/            # 認証 (line, email)
+│   │   │   ├── auth/            # 認証 (line, email, update-credentials)
 │   │   │   ├── cron/            # CRONジョブ (weekly-ranking, monthly-review)
 │   │   │   ├── inter-team/      # チーム間連携 (calendar: 練習試合承認時のカレンダー自動登録)
 │   │   │   ├── notifications/   # LINE通知送信（個人通知設定フィルタ付き）
@@ -140,12 +140,20 @@ youth-baseball-app/
 ブラウザ
   → /login ページ（LINE LIFFログインボタン）
   → LINE LIFF SDK 初期化・ログイン
-  → LIFF から idToken 取得
+  → LIFF から accessToken 取得（取得不可時は idToken にフォールバック。
+    lineUserId 直送は行わない = サーバー側でも受理しない）
   → POST /api/auth/line
-    → サーバーサイド: LINE API で idToken 検証
-    → Supabase Auth にユーザー作成 or ログイン
-    → users テーブルに line_user_id / display_name / avatar_url を保存
-  → セッション確立
+    → サーバーサイド: LINE API でトークン検証しプロフィール取得
+      （accessToken: /v2/profile、idToken: /oauth2/v2.1/verify）
+    → users テーブルを line_id で逆引きして既存ユーザーを特定
+      → 既存: auth 側の現在メールを取得（実メール設定済みでも動作）
+      → 新規: ダミーメール（line_*@line.youth-baseball.local）で
+        Supabase Auth ユーザーを作成
+    → admin.generateLink(magiclink) + verifyOtp でセッション確立
+      （メール送信なし・SMTP 不要。決定的パスワードでの
+        signInWithPassword は廃止、ADR-0027）
+    → users テーブルに line_id / line_display_name / line_picture_url を UPSERT
+  → セッション確立（sb-access-token / sb-refresh-token Cookie）
   → /onboarding または /(main)/home にリダイレクト
 ```
 
@@ -168,6 +176,24 @@ youth-baseball-app/
   → Supabase Auth でユーザー作成
   → users テーブルに保存
   → /onboarding にリダイレクト
+```
+
+#### ログイン設定（メール/パスワードの後設定、F-AUTH-008）
+
+```
+マイページ「ログイン設定」セクション（src/app/(main)/mypage/page.tsx）
+  → PUT /api/auth/update-credentials
+    Authorization: Bearer {Supabase JWT} で認証（userId はセッション由来に一本化）
+    → レート制限: ユーザー単位・直近15分で5回まで
+      （app_metadata.credential_attempts 方式、ADR-0028）
+    → hasOwnPassword()（src/lib/utils/auth.ts）= true の場合は
+      currentPassword による現在パスワード検証を必須化
+    → admin.updateUserById で email / password を即時変更
+      （email_confirm: true・確認メールなし、ADR-0026。片方のみの更新も可）
+    → 判定フラグ（email_set_at / password_set_at）を app_metadata に刻印
+    ※ public.users.email へは同期しない（RLS で保護者の個人メールが
+      チーム全員に見えるため。auth 側を正とする、ADR-0029）
+  ← 以後、メール/パスワードログインと LINE ログインを併用可能
 ```
 
 ### 3.2 データアクセスフロー

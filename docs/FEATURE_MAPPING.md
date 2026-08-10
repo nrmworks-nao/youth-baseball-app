@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-10（コミット範囲 6fcdb62..44bf5ab のレビュー完了。全5レビュワー純粋 APPROVE。スコープ外2機能を進捗母数から除外し進捗率100%に到達）
+> 最終更新: 2026-08-11（ブランチ `feature/auth-email-password` のレビュー完了。全3レビュワー純粋 APPROVE。F-AUTH-008 メール/パスワード後設定を追加）
 > 仕様書バージョン: v3.0
 
 ---
@@ -21,7 +21,7 @@
 
 | カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | スコープ外※ | 対象合計 | 進捗率 |
 |---------|-------|---------|-------|-------|-----------|---------|-------|
-| 認証・チーム管理 | 9 | 0 | 0 | 0 | 0 | 9 | 100% |
+| 認証・チーム管理 | 10 | 0 | 0 | 0 | 0 | 10 | 100% |
 | カレンダー | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
@@ -33,7 +33,7 @@
 | チーム間連携 | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
 | 通知 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 5 | 0 | 0 | 0 | 1 | 5 | 100% |
-| **合計** | **56** | **0** | **0** | **0** | **2** | **56** | **100%** |
+| **合計** | **57** | **0** | **0** | **0** | **2** | **57** | **100%** |
 
 ※ スコープ外（進捗率の母数から除外）:
 - **F-STAT-003（打撃成績）** — 中核要件「スコアブック解析データからのAI自動集計」が将来対応のため機能単位で除外。試合ごとの手動入力・集計は実装済み（`src/lib/utils/baseball.ts` に計算ロジックを共通化済み）
@@ -47,7 +47,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-AUTH-001 | ログイン（2方式） | ✅ 実装済 | `src/app/(auth)/login/page.tsx`、`src/app/api/auth/line/route.ts`、`src/app/api/auth/email/route.ts` | LINE LIFF + メール/パスワード両対応 |
+| F-AUTH-001 | ログイン（2方式） | ✅ 実装済 | `src/app/(auth)/login/page.tsx`、`src/app/api/auth/line/route.ts`、`src/app/api/auth/email/route.ts` | LINE LIFF + メール/パスワード両対応。LINE 認証のセッション確立は `line_id` 逆引き + magiclink 検証方式（メール送信なし、ADR-0027）。lineUserId 直送は不受理 |
 | F-AUTH-001b | 新規登録（メール/パスワード） | ✅ 実装済 | `src/app/(auth)/register/page.tsx` | Supabase Auth連携済み |
 | F-AUTH-001c | LINE連携（後からの紐づけ） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx` | マイページから LIFF ログイン → プロフィール取得 → `users.line_id` 等の更新まで完結 |
 | F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
@@ -56,6 +56,9 @@
 | F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけに加え、同じ子供を共有する保護者間で新しい子供を自動共有（upsert で重複防止） |
 | F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx` | 8役割 + is_admin対応 |
 | F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可 |
+| F-AUTH-008 | ログイン設定（メール/パスワードの後設定） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx`、`src/app/api/auth/update-credentials/route.ts`、`src/lib/utils/auth.ts` | LINEログインユーザー（ダミーメール + 決定的パスワード）が実メール・パスワードを後から設定し、LINE が使えない環境（PC 等）からもログイン可能に。確認メールなしの即時変更・現在パスワード検証・レート制限（15分5回）・判定フラグの `app_metadata` 保存（ADR-0026〜0029） |
+
+※ F-AUTH-008 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
 
 ### 3.2 スケジュール・カレンダー
 
