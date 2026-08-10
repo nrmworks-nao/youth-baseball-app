@@ -14,7 +14,9 @@
 -- (3) 既存の選手顔写真を team-assets から avatars へ移設する:
 --       SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
 --         node scripts/migrate-player-photos.mjs
---     実行後、アプリで選手写真の表示を確認し、問題なければ元ファイルを削除:
+--     実行後、アプリで選手写真の表示を確認し、サマリーが「スキップ: 0 件」で
+--     あることを確認してから元ファイルを削除する（skipped > 0 のまま --delete を
+--     実行してもスクリプトが削除フェーズに入らず中止する）:
 --       SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
 --         node scripts/migrate-player-photos.mjs --delete
 --

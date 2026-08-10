@@ -11,7 +11,9 @@
 //   SUPABASE_SERVICE_ROLE_KEY=eyJ... \
 //     node scripts/migrate-player-photos.mjs
 //
-//   移行後にアプリで表示確認し、問題なければ元ファイルを削除:
+//   移行後にアプリで表示確認し、問題なければ元ファイルを削除
+//   （サマリーの「スキップ: 0 件」を確認してから実行すること。
+//     skipped > 0 の場合、--delete は削除フェーズに入らず中止する）:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
 //     node scripts/migrate-player-photos.mjs --delete
 //
@@ -31,6 +33,8 @@
 //
 // エラー処理:
 //   個別の選手で失敗した場合はその選手をスキップして継続し、最後にサマリーを出力する。
+//   --delete 指定時、移行フェーズに失敗（skipped > 0）があれば削除フェーズを
+//   実行せずに終了コード 1 で中止する（未コピーの元ファイルの恒久喪失防止）。
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -264,8 +268,17 @@ async function main() {
   }
 
   // 2. --delete 指定時のみ元ファイルを削除
+  //    移行フェーズに失敗（skipped > 0）がある場合は削除を中止する。
+  //    未コピーの元ファイルを削除すると子供の写真が恒久的に失われるため。
   let deleteSummary = null;
   if (DELETE_MODE) {
+    if (skipped > 0) {
+      console.error(
+        `移行に失敗した選手が ${skipped} 件あるため削除を中止します。` +
+          "失敗を解消し、再実行で skipped 0 を確認してから --delete を実行してください。"
+      );
+      process.exit(1);
+    }
     console.log("team-assets/{teamId}/players/ 配下の全オブジェクトを削除します...");
     deleteSummary = await deleteSourceObjects();
   }

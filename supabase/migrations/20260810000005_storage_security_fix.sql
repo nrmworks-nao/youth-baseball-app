@@ -12,14 +12,17 @@
 -- is_active 条件の方針:
 --   - albums の SELECT / INSERT、avatars の SELECT には
 --     team_members.is_active = TRUE を課す（退団済み保護者の閲覧・署名解決を遮断）
---   - avatars の INSERT / UPDATE には is_active を課さない。
---     理由: 招待フロー（src/app/(auth)/invite/[code]/page.tsx → /api/teams/join）では、
+--   - avatars の INSERT / UPDATE は「is_active = TRUE、または自分の子
+--     （user_children で紐づく選手）のパスのみ」を許可する。
+--     背景: 招待フロー（src/app/(auth)/invite/[code]/page.tsx → /api/teams/join）では、
 --     承認制チーム（teams.require_approval = TRUE）の場合に team_members が
 --     is_active = FALSE（承認待ち）で作成され、その直後にクライアントサイドで
---     uploadPlayerPhoto が選手写真を avatars にアップロードする。
---     ここに is_active = TRUE を課すと承認待ちメンバーの写真登録が RLS で失敗する。
---     閲覧（SELECT）は is_active = TRUE で遮断済みのため、書き込みのみの緩和で
---     子供の写真の漏洩リスクは増えない。
+--     uploadPlayerPhoto が選手写真 {teamId}/{playerId}.{ext} をアップロードする。
+--     join API（service_role）は写真アップロード前に user_children を作成して
+--     playerIds を返すため、承認待ちメンバーでも自分の子のパスは
+--     user_children EXISTS 条件で許可される。
+--     一方、退団済みメンバー（is_active = FALSE で行が残る）は user_children の
+--     紐づけがない限り書き込み不可となり、旧チームの子供の写真の改ざんを遮断する。
 
 -- ============================================================
 -- 1. 本番に残存する旧 broad ポリシーを削除
@@ -81,9 +84,12 @@ CREATE POLICY "albums: team members can upload"
 -- ----------------------------------------------------------
 -- avatars:
 --   read   … 在籍中（is_active = TRUE）のチームメンバーのみ
---   upload / update … チームメンバー（is_active 条件なし）
---   ※ INSERT / UPDATE に is_active を課さない理由はファイル冒頭コメント参照
---     （承認待ちメンバー is_active = FALSE が招待フローで選手写真をアップロードするため）
+--   upload / update … 在籍中（is_active = TRUE）のチームメンバー、
+--                     または自分の子（user_children で紐づく選手）のパスのみ
+--   ※ 承認待ちメンバー（is_active = FALSE）は招待フローで選手写真を
+--     アップロードするため、user_children 経由で自分の子のパスに限り許可する。
+--     退団済みメンバーは user_children の紐づけがない限り書き込み不可。
+--     詳細はファイル冒頭コメント参照。
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "avatars: team members can read" ON storage.objects;
 
@@ -109,6 +115,15 @@ CREATE POLICY "avatars: team members can upload"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND (
+          team_members.is_active = TRUE
+          OR EXISTS (
+            SELECT 1 FROM public.user_children uc
+            WHERE uc.user_id = auth.uid()
+              AND uc.team_id = (split_part(name, '/', 1))::uuid
+              AND uc.player_id::text = split_part(split_part(name, '/', 2), '.', 1)
+          )
+        )
     )
   );
 
@@ -125,6 +140,15 @@ CREATE POLICY "avatars: team members can update"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND (
+          team_members.is_active = TRUE
+          OR EXISTS (
+            SELECT 1 FROM public.user_children uc
+            WHERE uc.user_id = auth.uid()
+              AND uc.team_id = (split_part(name, '/', 1))::uuid
+              AND uc.player_id::text = split_part(split_part(name, '/', 2), '.', 1)
+          )
+        )
     )
   )
   WITH CHECK (
@@ -133,6 +157,15 @@ CREATE POLICY "avatars: team members can update"
       SELECT 1 FROM public.team_members
       WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
+        AND (
+          team_members.is_active = TRUE
+          OR EXISTS (
+            SELECT 1 FROM public.user_children uc
+            WHERE uc.user_id = auth.uid()
+              AND uc.team_id = (split_part(name, '/', 1))::uuid
+              AND uc.player_id::text = split_part(split_part(name, '/', 2), '.', 1)
+          )
+        )
     )
   );
 
