@@ -10,6 +10,19 @@ import {
 } from "@/lib/line/notify";
 
 /**
+ * 通知タイプ → 個人通知設定キー（users.notification_settings）の対応表（F-NOTIF-002）
+ * 対応キーがない通知タイプはデフォルトで通知する（安全側に倒す）
+ */
+const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
+  post: "post",
+  event: "schedule",
+  payment: "accounting",
+  shop: "post", // ショップ通知は post カテゴリに含める
+  match_request: "schedule", // 練習試合は schedule カテゴリ
+  badge: "post", // バッジ通知は post カテゴリ
+};
+
+/**
  * LINE通知送信API
  * クライアントから呼び出して、チームのLINEグループに通知を送信する
  * 同時にnotificationsテーブルにレコードを作成する
@@ -192,6 +205,24 @@ export async function POST(request: NextRequest) {
         .eq("team_id", team_id)
         .eq("is_active", true);
       resolvedUserIds = members?.map((m: { user_id: string }) => m.user_id) ?? [];
+    }
+
+    // 個人の通知設定（users.notification_settings）でフィルタ（F-NOTIF-002）
+    // 対応する設定キーが false のユーザーには通知レコードを作成しない
+    const settingKey = NOTIFICATION_TYPE_TO_SETTING_KEY[notification_type];
+    if (settingKey && resolvedUserIds.length > 0) {
+      const { data: userSettings } = await supabase
+        .from("users")
+        .select("id, notification_settings")
+        .in("id", resolvedUserIds);
+      if (userSettings) {
+        const disabledUserIds = new Set(
+          (userSettings as { id: string; notification_settings: Record<string, boolean> | null }[])
+            .filter((u) => u.notification_settings?.[settingKey] === false)
+            .map((u) => u.id)
+        );
+        resolvedUserIds = resolvedUserIds.filter((id) => !disabledUserIds.has(id));
+      }
     }
 
     if (resolvedUserIds.length > 0) {
