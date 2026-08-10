@@ -1,4 +1,33 @@
 -- ⚠️ このマイグレーションは署名URL対応のコード（20260810000005 と同時期のアプリ変更）が
 --    本番デプロイされた後に手動適用すること。デプロイ前に適用すると全画像が表示されなくなる。
 -- 適用方法: Supabase SQL Editor で本ファイルの内容を実行する
+--
+-- ============================================================
+-- 本番適用の完全な手順
+-- ============================================================
+-- (1) 署名URL対応のアプリコードを本番にデプロイする
+--     （src/lib/supabase/storage.ts / src/hooks/useSignedImageUrl.ts を含む変更一式）
+--
+-- (2) 20260810000005_storage_security_fix.sql を適用する
+--     （旧 broad ポリシー削除・avatars バケット作成・チームスコープ RLS 適用）
+--
+-- (3) 既存の選手顔写真を team-assets から avatars へ移設する:
+--       SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+--         node scripts/migrate-player-photos.mjs
+--     実行後、アプリで選手写真の表示を確認し、問題なければ元ファイルを削除:
+--       SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+--         node scripts/migrate-player-photos.mjs --delete
+--
+-- (4) 本ファイル（バケット private 化）を適用する
+--
+-- (5) 検証:
+--   -- albums / avatars / scorebooks に旧 broad ポリシー
+--   -- （"Authenticated users can ..." 等）が残っていないことを確認
+--   SELECT policyname, cmd FROM pg_policies
+--    WHERE schemaname = 'storage' AND tablename = 'objects';
+--
+--   -- 3バケットが private（public = false）になっていることを確認
+--   SELECT id, public FROM storage.buckets
+--    WHERE id IN ('albums', 'avatars', 'scorebooks');
+-- ============================================================
 UPDATE storage.buckets SET public = false WHERE id IN ('albums', 'avatars', 'scorebooks');
