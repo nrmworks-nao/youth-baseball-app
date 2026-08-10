@@ -12,6 +12,8 @@ import {
 /**
  * 通知タイプ → 個人通知設定キー（users.notification_settings）の対応表（F-NOTIF-002）
  * 対応キーがない通知タイプはデフォルトで通知する（安全側に倒す）
+ * 注: photo_report（F-ALB-003、管理者宛のモデレーション通知）は個人設定に
+ *     連動させず常に通知するため、意図的に対応表へ含めていない
  */
 const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
   post: "post",
@@ -21,7 +23,6 @@ const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
   match_request: "schedule", // 練習試合は schedule カテゴリ
   badge: "post", // バッジ通知は post カテゴリ
   ranking: "ranking", // 週次ランキング通知（F-RANK-002）
-  photo_report: "post", // 写真の報告通知（F-ALB-003、管理者宛の個別通知）
 };
 
 /**

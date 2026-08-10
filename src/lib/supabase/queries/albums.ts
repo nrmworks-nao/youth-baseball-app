@@ -138,10 +138,15 @@ export async function createAlbumPhoto(data: {
 /** 写真削除（DBレコード + Storage） */
 export async function deleteAlbumPhoto(photoId: string, storagePath: string) {
   // Storage上のファイル削除
-  const { error: storageError } = await supabase.storage
+  // 注: storage.remove() は RLS 拒否をエラーなしでスキップするため、
+  //     戻り値の削除件数を検証して実ファイルの残存を検知する
+  const { data: removed, error: storageError } = await supabase.storage
     .from("albums")
     .remove([storagePath]);
   if (storageError) throw storageError;
+  if (!removed || removed.length === 0) {
+    throw new Error("写真ファイルの削除に失敗しました（削除権限がない可能性があります）");
+  }
 
   // DBレコード削除
   const { error } = await supabase
@@ -155,12 +160,15 @@ export async function deleteAlbumPhoto(photoId: string, storagePath: string) {
 export async function deleteAlbumPhotos(
   photos: { id: string; storagePath: string }[]
 ) {
-  // Storage上のファイル一括削除
+  // Storage上のファイル一括削除（削除件数を検証し、RLS による無音スキップを検知）
   const paths = photos.map((p) => p.storagePath);
-  const { error: storageError } = await supabase.storage
+  const { data: removed, error: storageError } = await supabase.storage
     .from("albums")
     .remove(paths);
   if (storageError) throw storageError;
+  if (!removed || removed.length < paths.length) {
+    throw new Error("一部の写真ファイルの削除に失敗しました（削除権限がない可能性があります）");
+  }
 
   // DBレコード一括削除
   const ids = photos.map((p) => p.id);

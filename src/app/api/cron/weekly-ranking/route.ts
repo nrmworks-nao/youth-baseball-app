@@ -103,10 +103,10 @@ function formatShortDate(dateStr: string): string {
 
 async function handler(request: Request) {
   try {
-    // 認証チェック（CRONシークレット）
+    // 認証チェック（CRONシークレット、未設定時は fail-closed で拒否）
     const authHeader = request.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
