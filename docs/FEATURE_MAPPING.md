@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-05-03（早稲田式スコアシート表示コンポーネント実装・公開ページ反映）
+> 最終更新: 2026-08-10（F-AUTH-001c / F-AUTH-005 / F-KIDS-003 を実装済に更新）
 > 仕様書バージョン: v3.0
 
 ---
@@ -20,19 +20,19 @@
 
 | カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | 合計 | 進捗率 |
 |---------|-------|---------|-------|-------|-----|-------|
-| 認証・チーム管理 | 7 | 2 | 0 | 0 | 9 | 78% |
+| 認証・チーム管理 | 9 | 0 | 0 | 0 | 9 | 100% |
 | カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 5 | 100% |
 | 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
 | ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
-| キッズ機能 | 7 | 2 | 0 | 0 | 9 | 78% |
+| キッズ機能 | 8 | 1 | 0 | 0 | 9 | 89% |
 | アルバム | 2 | 1 | 0 | 0 | 3 | 67% |
 | 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
 | チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
 | 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
 | ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
-| **合計** | **47** | **10** | **0** | **1** | **58** | **81%** |
+| **合計** | **50** | **7** | **0** | **1** | **58** | **86%** |
 
 ---
 
@@ -44,11 +44,11 @@
 |--------|-------|----------|---------|------|
 | F-AUTH-001 | ログイン（2方式） | ✅ 実装済 | `src/app/(auth)/login/page.tsx`、`src/app/api/auth/line/route.ts`、`src/app/api/auth/email/route.ts` | LINE LIFF + メール/パスワード両対応 |
 | F-AUTH-001b | 新規登録（メール/パスワード） | ✅ 実装済 | `src/app/(auth)/register/page.tsx` | Supabase Auth連携済み |
-| F-AUTH-001c | LINE連携（後からの紐づけ） | 🔧 部分実装 | `src/app/(main)/mypage/page.tsx` | マイページに連携UIあり、LIFF連携フロー要確認 |
+| F-AUTH-001c | LINE連携（後からの紐づけ） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx` | マイページから LIFF ログイン → プロフィール取得 → `users.line_id` 等の更新まで完結 |
 | F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
 | F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx` | QRコード生成対応、招待コード再生成対応 |
 | F-AUTH-004 | 保護者の参加フロー | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/join/route.ts` | 子供情報登録・既存選手との紐づけ対応 |
-| F-AUTH-005 | 保護者と選手の紐づけ（多対多） | 🔧 部分実装 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけ実装済み。保護者間の子供情報自動共有は未確認 |
+| F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけに加え、同じ子供を共有する保護者間で新しい子供を自動共有（upsert で重複防止） |
 | F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx` | 8役割 + is_admin対応 |
 | F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可 |
 
@@ -102,7 +102,7 @@
 |--------|-------|----------|---------|------|
 | F-KIDS-001 | マイ選手カード | ✅ 実装済 | `src/app/(main)/kids/card/[playerId]/page.tsx`、`src/components/features/kids/PlayerCard.tsx` | プロ野球カード風デザイン、レーダーチャート、バッジ表示、カードランク対応 |
 | F-KIDS-002 | 成長タイムライン | ✅ 実装済 | `src/app/(main)/kids/timeline/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | マイルストーン表示、お祝いコメント投稿対応。自動検出は一部 |
-| F-KIDS-003 | 今月のふりかえり | 🔧 部分実装 | `src/app/(main)/kids/review/[playerId]/page.tsx`、`src/app/api/cron/monthly-review/route.ts` | 月次自動生成CRONあり、ポジティブメッセージ生成あり。練習参加率・バッジ獲得数の集計は簡易的 |
+| F-KIDS-003 | 今月のふりかえり | ✅ 実装済 | `src/app/(main)/kids/review/[playerId]/page.tsx`、`src/app/api/cron/monthly-review/route.ts` | 月次自動生成CRONで参加率・バッジ獲得数からポジティブメッセージを生成、表示ページあり |
 | F-KIDS-004 | 今週のMVP・がんばったで賞 | ✅ 実装済 | `src/app/(main)/kids/awards/page.tsx`、`src/app/(main)/kids/awards/create/page.tsx`、`src/lib/supabase/queries/kids.ts` | 表彰作成・一覧・過去アーカイブ対応 |
 | F-KIDS-005 | バッジ・称号システム | ✅ 実装済 | `src/app/(main)/kids/badges/page.tsx`、`src/app/(main)/settings/badges/page.tsx`、`src/lib/supabase/queries/kids.ts`、`src/lib/supabase/badges.ts` | プリセットバッジ・カスタムバッジ作成・バッジ図鑑対応 |
 | F-KIDS-006 | マイ目標チャレンジ | ✅ 実装済 | `src/app/(main)/kids/goals/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | 目標設定・進捗追跡・応援コメント対応 |
