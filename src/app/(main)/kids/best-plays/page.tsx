@@ -12,6 +12,7 @@ import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getBestPlays, createBestPlay } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getGames } from "@/lib/supabase/queries/games";
@@ -118,6 +119,11 @@ export default function BestPlaysPage() {
       setIsSubmitting(false);
     }
   };
+
+  // ベストプレー写真の URL を署名URLへ一括解決（albums バケットは private）
+  const photoUrlMap = useSignedImageUrls(
+    plays.flatMap((p) => (p.photo_url ? [p.photo_url] : []))
+  );
 
   if (teamLoading || loading) return <Loading />;
   if (error) return <ErrorDisplay message={error} onRetry={loadData} />;
@@ -249,14 +255,17 @@ export default function BestPlaysPage() {
                       <div className="flex items-start gap-3">
                         {/* 写真枠 */}
                         <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-lg bg-orange-100 text-2xl">
-                          {play.photo_url ? (
+                          {play.photo_url && photoUrlMap[play.photo_url] ? (
                             <Image
-                              src={play.photo_url}
+                              src={photoUrlMap[play.photo_url]}
                               alt={play.title}
                               width={56}
                               height={56}
                               className="h-full w-full rounded-lg object-cover"
                             />
+                          ) : play.photo_url ? (
+                            // 署名URL解決中のプレースホルダー
+                            <div className="h-full w-full animate-pulse rounded-lg bg-orange-200" />
                           ) : (
                             "⚡"
                           )}

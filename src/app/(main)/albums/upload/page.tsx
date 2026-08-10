@@ -225,7 +225,9 @@ export default function AlbumUploadPage() {
 
           if (uploadError) throw uploadError;
 
-          // publicURLを取得
+          // 注意: albums バケットは private のため、この public URL 形式の文字列自体では
+          // 画像を取得できない。「バケット+パスの識別子」として photo_url / cover_photo_url に
+          // 保存し、表示側（useSignedImageUrls）が署名URLへ解決する。
           const {
             data: { publicUrl },
           } = supabase.storage.from("albums").getPublicUrl(storagePath);

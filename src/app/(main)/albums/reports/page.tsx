@@ -9,6 +9,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import {
   getPhotoReports,
   resolvePhotoReport,
@@ -75,6 +76,11 @@ export default function PhotoReportsPage() {
     }
   };
 
+  // 報告写真の URL を署名URLへ一括解決（albums バケットは private）
+  const photoUrlMap = useSignedImageUrls(
+    reports.flatMap((r) => (r.photo ? [r.photo.photo_url] : []))
+  );
+
   if (teamLoading || isLoading) return <Loading text="報告を読み込み中..." />;
   if (!canManage) return <ErrorDisplay message="権限がありません" />;
 
@@ -128,14 +134,17 @@ export default function PhotoReportsPage() {
                 <div className="flex items-start gap-3">
                   {/* 写真サムネイル */}
                   <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100">
-                    {report.photo ? (
+                    {report.photo && photoUrlMap[report.photo.photo_url] ? (
                       <Image
-                        src={report.photo.photo_url}
+                        src={photoUrlMap[report.photo.photo_url]}
                         alt="報告された写真"
                         fill
                         className="object-cover"
                         sizes="80px"
                       />
+                    ) : report.photo ? (
+                      // 署名URL解決中のプレースホルダー
+                      <div className="absolute inset-0 animate-pulse bg-gray-200" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-xs text-gray-400">
                         削除済み

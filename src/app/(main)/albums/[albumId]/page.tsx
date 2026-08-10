@@ -11,6 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { supabase } from "@/lib/supabase/client";
 import {
   getAlbum,
@@ -101,6 +102,9 @@ export default function AlbumDetailPage() {
       fetchData();
     }
   }, [teamLoading, fetchData]);
+
+  // 写真の URL を署名URLへ一括解決（albums バケットは private）
+  const photoUrlMap = useSignedImageUrls(photos.map((p) => p.photo_url));
 
   const handleToggleLike = async (index: number) => {
     if (!currentTeam || !userId) return;
@@ -384,13 +388,18 @@ export default function AlbumDetailPage() {
               }}
               className="group relative aspect-square bg-gray-100"
             >
-              <Image
-                src={photo.photo_url}
-                alt={photo.caption ?? ""}
-                fill
-                className="object-cover"
-                sizes="(max-width: 768px) 33vw, 200px"
-              />
+              {photoUrlMap[photo.photo_url] ? (
+                <Image
+                  src={photoUrlMap[photo.photo_url]}
+                  alt={photo.caption ?? ""}
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 768px) 33vw, 200px"
+                />
+              ) : (
+                // 署名URL解決中のプレースホルダー
+                <div className="absolute inset-0 animate-pulse bg-gray-200" />
+              )}
               {/* 選択モードのチェック */}
               {selectMode && (
                 <div
@@ -521,14 +530,19 @@ export default function AlbumDetailPage() {
           {/* 写真表示エリア */}
           <div className="flex h-full w-full flex-col items-center justify-center px-12">
             <div className="relative h-[60vh] w-full">
-              <Image
-                src={photos[selectedPhoto].photo_url}
-                alt={photos[selectedPhoto].caption ?? ""}
-                fill
-                className="object-contain"
-                sizes="100vw"
-                priority
-              />
+              {photoUrlMap[photos[selectedPhoto].photo_url] ? (
+                <Image
+                  src={photoUrlMap[photos[selectedPhoto].photo_url]}
+                  alt={photos[selectedPhoto].caption ?? ""}
+                  fill
+                  className="object-contain"
+                  sizes="100vw"
+                  priority
+                />
+              ) : (
+                // 署名URL解決中のプレースホルダー
+                <div className="absolute inset-0 animate-pulse rounded-lg bg-gray-800" />
+              )}
             </div>
             {/* 下部コントロール */}
             <div className="mt-4 flex w-full items-center justify-between">

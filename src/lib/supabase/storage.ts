@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 
-const BUCKET = "team-assets";
+/** 選手顔写真の保存先バケット（private、パス先頭セグメントは teamId） */
+const AVATARS_BUCKET = "avatars";
 const MAX_DIMENSION = 800;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic", "image/heif"];
 
@@ -192,17 +193,21 @@ export async function uploadPlayerPhoto(
 
   const resized = await resizeImage(file);
   const ext = file.type === "image/png" ? "png" : "jpg";
-  const path = `${teamId}/players/${playerId}.${ext}`;
+  // RLS がパス先頭セグメントの teamId で判定するため {teamId}/{playerId}.{ext} 形式
+  const path = `${teamId}/${playerId}.${ext}`;
 
   const { error } = await supabase.storage
-    .from(BUCKET)
+    .from(AVATARS_BUCKET)
     .upload(path, resized, { upsert: true, contentType: `image/${ext === "jpg" ? "jpeg" : ext}` });
 
   if (error) throw error;
 
+  // 注意: avatars バケットは private のため、この public URL 形式の文字列自体では
+  // 画像を取得できない。「バケット+パスの識別子」として card_photo_url に保存し、
+  // 表示側（useSignedImageUrl / useSignedImageUrls）が署名URLへ解決する。
   const {
     data: { publicUrl },
-  } = supabase.storage.from(BUCKET).getPublicUrl(path);
+  } = supabase.storage.from(AVATARS_BUCKET).getPublicUrl(path);
 
   // キャッシュバスト用のタイムスタンプ付与
   const urlWithCacheBust = `${publicUrl}?t=${Date.now()}`;

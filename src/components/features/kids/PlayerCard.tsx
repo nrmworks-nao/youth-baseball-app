@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
+import { useSignedImageUrl } from "@/hooks/useSignedImageUrl";
 
 const StatsRadarChart = dynamic(
   () => import("@/components/features/charts/RadarChart").then((m) => ({ default: m.StatsRadarChart })),
@@ -82,6 +83,8 @@ export function PlayerCard({
   className,
 }: PlayerCardProps) {
   const rank = RANK_CONFIG[cardRank];
+  // avatars バケットの URL は署名URLへ解決（解決中は背番号表示にフォールバック）
+  const resolvedPhotoUrl = useSignedImageUrl(photoUrl);
 
   if (compact) {
     return (
@@ -104,9 +107,9 @@ export function PlayerCard({
         <div className="flex items-center gap-3">
           {/* 顔写真 */}
           <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-white bg-gray-200 shadow-sm">
-            {photoUrl ? (
+            {resolvedPhotoUrl ? (
               <Image
-                src={photoUrl}
+                src={resolvedPhotoUrl}
                 alt={name}
                 width={56}
                 height={56}
@@ -201,9 +204,9 @@ export function PlayerCard({
       <div className="relative flex items-start gap-4 p-4 pb-2">
         {/* 顔写真 */}
         <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border-3 border-white bg-gray-200 shadow-md">
-          {photoUrl ? (
+          {resolvedPhotoUrl ? (
             <Image
-              src={photoUrl}
+              src={resolvedPhotoUrl}
               alt={name}
               width={96}
               height={96}

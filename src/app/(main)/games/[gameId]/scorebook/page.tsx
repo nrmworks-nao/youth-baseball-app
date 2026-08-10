@@ -10,6 +10,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { supabase } from "@/lib/supabase/client";
 import {
   getScorebookImages,
@@ -301,6 +302,9 @@ export default function ScorebookPage() {
 
         if (uploadError) throw uploadError;
 
+        // 注意: scorebooks バケットは private のため、この public URL 形式の文字列自体では
+        // 画像を取得できない。「バケット+パスの識別子」として image_url に保存し、
+        // 表示側（useSignedImageUrls）が署名URLへ解決する。
         const { data: urlData } = supabase.storage
           .from("scorebooks")
           .getPublicUrl(filePath);
@@ -506,6 +510,12 @@ export default function ScorebookPage() {
     await doSaveStats();
   };
 
+  // 登録済み画像の URL を署名URLへ一括解決（scorebooks バケットは private）
+  // ※ AI解析（/api/scorebook/analyze）へ渡す imageUrls は保存形式のままとし、変換しない
+  const imageUrlMap = useSignedImageUrls(
+    existingImages.map((img) => img.image_url)
+  );
+
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (!canManage) return <ErrorDisplay message="権限がありません" />;
 
@@ -671,22 +681,27 @@ export default function ScorebookPage() {
               <div className="grid grid-cols-2 gap-2">
                 {existingImages.map((img) => (
                   <div key={img.id} className="relative">
-                    <Image
-                      src={img.image_url}
-                      alt={`スコアブック ${img.sort_order + 1}`}
-                      width={400}
-                      height={128}
-                      className="h-32 w-full cursor-pointer rounded-lg object-cover"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedImage(img.image_url)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedImage(img.image_url);
-                        }
-                      }}
-                    />
+                    {imageUrlMap[img.image_url] ? (
+                      <Image
+                        src={imageUrlMap[img.image_url]}
+                        alt={`スコアブック ${img.sort_order + 1}`}
+                        width={400}
+                        height={128}
+                        className="h-32 w-full cursor-pointer rounded-lg object-cover"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedImage(img.image_url)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedImage(img.image_url);
+                          }
+                        }}
+                      />
+                    ) : (
+                      // 署名URL解決中のプレースホルダー
+                      <div className="h-32 w-full animate-pulse rounded-lg bg-gray-200" />
+                    )}
                     {(canManage || img.uploaded_by === userId) && (
                       <button
                         onClick={() => handleDeleteImage(img)}
@@ -746,13 +761,18 @@ export default function ScorebookPage() {
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
             onClick={() => setSelectedImage(null)}
           >
-            <Image
-              src={selectedImage}
-              alt="拡大画像"
-              width={1200}
-              height={900}
-              className="max-h-[90vh] max-w-[90vw] object-contain"
-            />
+            {imageUrlMap[selectedImage] ? (
+              <Image
+                src={imageUrlMap[selectedImage]}
+                alt="拡大画像"
+                width={1200}
+                height={900}
+                className="max-h-[90vh] max-w-[90vw] object-contain"
+              />
+            ) : (
+              // 署名URL解決中のプレースホルダー
+              <div className="h-[60vh] w-[80vw] animate-pulse rounded-lg bg-gray-800" />
+            )}
             <button
               aria-label="閉じる"
               onClick={() => setSelectedImage(null)}

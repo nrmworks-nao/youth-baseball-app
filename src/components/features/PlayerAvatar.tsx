@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useSignedImageUrl } from "@/hooks/useSignedImageUrl";
 
 interface PlayerAvatarProps {
   player: {
@@ -39,12 +40,14 @@ export function PlayerAvatar({
   showNumber = false,
 }: PlayerAvatarProps) {
   const initial = player.name.charAt(0);
+  // avatars バケットの URL は署名URLへ解決（解決中はイニシャル表示にフォールバック）
+  const photoUrl = useSignedImageUrl(player.card_photo_url);
 
   return (
     <div className="relative flex-shrink-0">
-      {player.card_photo_url ? (
+      {photoUrl ? (
         <Image
-          src={player.card_photo_url}
+          src={photoUrl}
           alt={player.name}
           width={sizePx[size]}
           height={sizePx[size]}

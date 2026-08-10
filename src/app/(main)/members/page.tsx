@@ -9,6 +9,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getStaffMembers } from "@/lib/supabase/queries/members";
 import { getRoleLabel } from "@/lib/utils/roles";
@@ -178,6 +179,11 @@ export default function MembersPage() {
     return list;
   }, [staffMembers, searchQuery, filterRole, staffSort1, staffSort2, staffSort1Dir, staffSort2Dir, sortStaff]);
 
+  // 選手顔写真の URL を署名URLへ一括解決（avatars バケット、legacy URL はパススルー）
+  const photoUrlMap = useSignedImageUrls(
+    players.flatMap((p) => (p.card_photo_url ? [p.card_photo_url] : []))
+  );
+
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} onRetry={loadData} />;
 
@@ -333,14 +339,17 @@ export default function MembersPage() {
                     <div className="flex items-center gap-3">
                       {/* 顔写真 */}
                       <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-gray-100 bg-gray-200 shadow-sm">
-                        {player.card_photo_url ? (
+                        {player.card_photo_url && photoUrlMap[player.card_photo_url] ? (
                           <Image
-                            src={player.card_photo_url}
+                            src={photoUrlMap[player.card_photo_url]}
                             alt={player.name}
                             width={56}
                             height={56}
                             className="h-full w-full object-cover"
                           />
+                        ) : player.card_photo_url ? (
+                          // 署名URL解決中のプレースホルダー
+                          <div className="h-full w-full animate-pulse bg-gray-200" />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-gray-400">
                             {player.number ?? "?"}

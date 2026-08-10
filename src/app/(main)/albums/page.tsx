@@ -10,6 +10,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import {
   getAlbums,
   getStorageUsage,
@@ -113,6 +114,11 @@ export default function AlbumsPage() {
       fetchAlbums();
     }
   }, [teamLoading, fetchAlbums]);
+
+  // カバー写真の URL を署名URLへ一括解決（albums バケットは private）
+  const coverUrlMap = useSignedImageUrls(
+    albums.flatMap((a) => (a.cover_photo_url ? [a.cover_photo_url] : []))
+  );
 
   // 月別グルーピング
   const albumsByMonth = albums.reduce<Record<string, AlbumWithMeta[]>>(
@@ -277,7 +283,15 @@ export default function AlbumsPage() {
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   {eventAlbums.map((album) => (
-                    <AlbumCard key={album.id} album={album} />
+                    <AlbumCard
+                      key={album.id}
+                      album={album}
+                      coverUrl={
+                        album.cover_photo_url
+                          ? (coverUrlMap[album.cover_photo_url] ?? null)
+                          : null
+                      }
+                    />
                   ))}
                 </div>
               </div>
@@ -289,7 +303,15 @@ export default function AlbumsPage() {
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   {otherAlbums.map((album) => (
-                    <AlbumCard key={album.id} album={album} />
+                    <AlbumCard
+                      key={album.id}
+                      album={album}
+                      coverUrl={
+                        album.cover_photo_url
+                          ? (coverUrlMap[album.cover_photo_url] ?? null)
+                          : null
+                      }
+                    />
                   ))}
                 </div>
               </div>
@@ -306,7 +328,15 @@ export default function AlbumsPage() {
                   </h3>
                   <div className="grid grid-cols-2 gap-3">
                     {monthAlbums.map((album) => (
-                      <AlbumCard key={album.id} album={album} />
+                      <AlbumCard
+                        key={album.id}
+                        album={album}
+                        coverUrl={
+                          album.cover_photo_url
+                            ? (coverUrlMap[album.cover_photo_url] ?? null)
+                            : null
+                        }
+                      />
                     ))}
                   </div>
                 </div>
@@ -318,20 +348,30 @@ export default function AlbumsPage() {
   );
 }
 
-function AlbumCard({ album }: { album: AlbumWithMeta }) {
+function AlbumCard({
+  album,
+  coverUrl,
+}: {
+  album: AlbumWithMeta;
+  /** 署名URL解決済みのカバー写真URL（解決中は null） */
+  coverUrl: string | null;
+}) {
   return (
     <Link href={`/albums/${album.id}`}>
       <Card className="overflow-hidden transition-colors hover:bg-gray-50">
         {/* サムネイル */}
         <div className="relative flex h-28 items-center justify-center bg-gray-100">
-          {album.cover_photo_url ? (
+          {coverUrl ? (
             <Image
-              src={album.cover_photo_url}
+              src={coverUrl}
               alt={album.title}
               fill
               className="object-cover"
               sizes="(max-width: 768px) 50vw, 200px"
             />
+          ) : album.cover_photo_url ? (
+            // 署名URL解決中のプレースホルダー
+            <div className="absolute inset-0 animate-pulse bg-gray-200" />
           ) : (
             <svg
               className="h-10 w-10 text-gray-300"

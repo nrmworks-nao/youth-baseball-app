@@ -51,6 +51,7 @@ export function PlayerPhotoUpload({
         disabled={disabled || isUploading}
         className="relative group"
       >
+        {/* プレビュー: PlayerAvatar 内部で card_photo_url を署名URLへ解決する */}
         <PlayerAvatar player={player} size={size} />
         <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
           <svg
