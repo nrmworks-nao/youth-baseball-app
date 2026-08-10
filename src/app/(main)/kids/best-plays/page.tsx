@@ -4,6 +4,9 @@ import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
@@ -152,66 +155,53 @@ export default function BestPlaysPage() {
                 {submitError}
               </div>
             )}
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                選手 <span className="text-red-500">*</span>
-              </label>
-              <select
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                value={formPlayerId}
-                onChange={(e) => setFormPlayerId(e.target.value)}
-              >
-                <option value="">選手を選択</option>
-                {players.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    #{p.number} {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                試合（任意）
-              </label>
-              <select
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                value={formGameId}
-                onChange={(e) => setFormGameId(e.target.value)}
-              >
-                <option value="">試合を選択しない</option>
-                {games.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.game_date} vs {g.opponent_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                タイトル <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                value={formTitle}
-                onChange={(e) => setFormTitle(e.target.value)}
-                placeholder="例: ファインプレー"
-                maxLength={50}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                プレー内容
-              </label>
-              <textarea
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                rows={2}
-                value={formDescription}
-                onChange={(e) => setFormDescription(e.target.value)}
-                placeholder="例: センターへの大きな当たりをジャンプキャッチ！"
-                maxLength={200}
-              />
-            </div>
+            <Select
+              id="best-play-player"
+              label="選手（必須）"
+              value={formPlayerId}
+              onChange={(e) => setFormPlayerId(e.target.value)}
+              aria-required
+            >
+              <option value="">選手を選択</option>
+              {players.map((p) => (
+                <option key={p.id} value={p.id}>
+                  #{p.number} {p.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              id="best-play-game"
+              label="試合（任意）"
+              value={formGameId}
+              onChange={(e) => setFormGameId(e.target.value)}
+            >
+              <option value="">試合を選択しない</option>
+              {games.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.game_date} vs {g.opponent_name}
+                </option>
+              ))}
+            </Select>
+            <Input
+              id="best-play-title"
+              type="text"
+              label="タイトル（必須）"
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder="例: ファインプレー"
+              maxLength={50}
+              aria-required
+            />
+            <Textarea
+              id="best-play-description"
+              label="プレー内容"
+              rows={2}
+              className="min-h-0"
+              value={formDescription}
+              onChange={(e) => setFormDescription(e.target.value)}
+              placeholder="例: センターへの大きな当たりをジャンプキャッチ！"
+              maxLength={200}
+            />
             <Button
               className="w-full"
               onClick={handleSubmit}
@@ -230,7 +220,9 @@ export default function BestPlaysPage() {
         />
       ) : (
         <div className="space-y-4 p-4">
-          {(Object.entries(grouped) as [string, BestPlay[]][]).map(([date, datePlays]) => (
+          {(Object.entries(grouped) as [string, BestPlay[]][]).map(([date, datePlays]) => {
+            const dateGame = datePlays[0]?.game;
+            return (
             <div key={date}>
               <div className="mb-2 flex items-center gap-2">
                 <span className="text-xs font-medium text-gray-500">
@@ -240,9 +232,9 @@ export default function BestPlaysPage() {
                     day: "numeric",
                   })}
                 </span>
-                {datePlays[0]?.game && (
+                {dateGame && (
                   <span className="inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-800">
-                    vs {(datePlays[0].game as { opponent_name: string }).opponent_name}
+                    vs {dateGame.opponent_name}
                   </span>
                 )}
               </div>
@@ -308,7 +300,8 @@ export default function BestPlaysPage() {
                 ))}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

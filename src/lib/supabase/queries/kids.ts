@@ -362,7 +362,7 @@ export async function deleteTeamChallenge(challengeId: string) {
 export async function getBestPlays(teamId: string) {
   const { data, error } = await supabase
     .from("best_plays")
-    .select("*, players!player_id(id, name, number, card_photo_url), games!game_id(game_date, opponent_name)")
+    .select("*, player:players!player_id(id, name, number, card_photo_url), game:games!game_id(game_date, opponent_name)")
     .eq("team_id", teamId)
     .order("play_date", { ascending: false });
   if (error) throw error;
