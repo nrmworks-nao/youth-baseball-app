@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-10（Storage セキュリティ修正・署名URL化）
+
+> ブランチ `fix/storage-signed-urls`（コミット範囲 3dea40e..5ef59d3）。レビュー反復5回で全4レビュワー（security-auditor / child-safety-reviewer / code-reviewer / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
+
+### Security
+- **Storage バケットの private 化と署名URL方式への切り替え**（ADR-0021 / ADR-0025）: 本番の `albums` / `scorebooks` / `team-assets` バケットが public 設定で、URL を知っていれば未認証で子供の写真・スコアブック画像を取得できた問題への対応。対象3バケット（`albums` / `avatars` / `scorebooks`）の画像表示を署名URL方式（有効期限3600秒・失効前0.9×期限で自動再署名・タブ復帰時にも経過確認して再解決）に切り替え（`src/lib/supabase/storage.ts` / `src/hooks/useSignedImageUrl.ts`）。DB の URL カラムは public URL 形式文字列を「バケット+パスの識別子」として維持し表示時に解決（DB 移行不要）。対象外バケット（`post-images` / `team-assets`）・外部URLはパススルー
+- **旧 broad Storage ポリシーの削除とチームスコープ RLS の適用**（`supabase/migrations/20260810000005_storage_security_fix.sql`）: 本番に残存していた「認証済みなら誰でも閲覧・アップロード可」の旧ポリシーを削除し、`albums` / `avatars` / `scorebooks` にパス1階層目の teamId によるチームスコープ SELECT / INSERT / UPDATE ポリシーを適用。SELECT には `is_active = TRUE` 条件（退団済みメンバーの閲覧・署名解決を遮断）、`avatars` の INSERT / UPDATE は「在籍メンバー OR 自分の子（`user_children`）のパス」（承認待ちメンバーの招待フローと退団者遮断の両立、ADR-0023）。`avatars` バケット（private・選手顔写真の新規保存先）もここで作成
+- **選手顔写真を private の `avatars` バケットへ移行**（ADR-0022）: 新規アップロード先を public 恒久の `team-assets/{teamId}/players/*` から `avatars/{teamId}/{playerId}.{ext}` に変更（`uploadPlayerPhoto`）。既存写真はワンオフスクリプト `scripts/migrate-player-photos.mjs`（service_role 実行・冪等。`--delete` は移行フェーズ全件成功時のみ削除実行する安全ガード付き）で移設
+- **`user_children` 自己紐づけ INSERT の遮断**（`supabase/migrations/20260810000007_fix_user_children_insert_rls.sql`）: `user_children_insert` ポリシーの無条件自己紐づけ枝（`user_id = auth.uid()`）を削除。この枝により退団済みメンバーが PostgREST 直叩きで旧チームの任意の子への自己紐づけを作成でき、`avatars` 書き込みポリシーの迂回（子供写真の改ざん）と `player_measurements` の越境読取が可能だった。正規の `user_children` INSERT は service_role API（`/api/teams/join`、`/api/users/children`）のみ（ADR-0023）
+- **子供紐づけ系 API の認可強化**（`/api/teams/join`・`/api/users/children`、ADR-0024）: Bearer 認証（Supabase JWT）を必須化し、`userId` をセッション由来に一本化（従来は body の `userId` / `teamId` を無検証で信用しており、なりすまし・任意チーム参加が可能だった）。`/api/teams/join` はチームを招待コードからサーバーサイドで解決し期限（`invite_expires_at`）を検証（招待コード = 参加権限の信頼アンカー）。`/api/users/children` POST に対象チームの在籍（`is_active = TRUE`）検証を追加（`existingPlayerId` 経由の他チームの子供への自己リンクを遮断）
+
+### Changed
+- `next.config.ts`: 画像最適化の remotePatterns に署名URLパス（`/storage/v1/object/sign/**`）を追加
+- 画像表示箇所（アルバム一覧・詳細・アップロード・報告一覧・スコアブック・キッズ選手カード・ベストプレー集・メンバー一覧・マイページ・選手アバター）を `useSignedImageUrl` / `useSignedImageUrls` フック経由の解決に切り替え
+- デッドコード削除: `linkParentToPlayer`（`src/lib/supabase/queries/players.ts`。クライアント直接 INSERT の唯一の呼び出し候補）、`addChild` / `updateChild`（`src/lib/supabase/queries/users.ts`。認証ヘッダを持たない旧 API 契約のヘルパー）
+
+### 残作業（本番運用手順・未実施）
+
+> 適用順序の根拠と完全手順は `20260810000006` 冒頭コメントおよび ADR-0025 を参照。
+
+- [ ] 署名URL対応コードの本番デプロイ後に `20260810000005` を適用
+- [ ] `scripts/migrate-player-photos.mjs` で既存選手写真を移設（表示確認・スキップ0件確認後に `--delete`）。**実施までの間、既存の選手顔写真は未認証で取得可能な状態が継続する**
+- [ ] `20260810000006`（バケット private 化）を Supabase SQL Editor で**手動適用**（自動適用しない。コードデプロイ前に適用すると全画像が表示不能）
+- [ ] `20260810000007`（`user_children` INSERT ポリシー修正）を適用
+- [ ] 検証クエリの実行（旧ポリシーの残存なし・3バケットの `public = false`）
+- `post-images` バケット（連絡投稿の画像。子供が写る可能性がある）の private 化は別途検討（TODO、`src/lib/supabase/storage.ts` に明記）
+
+---
+
 ## [Unreleased] - 2026-08-10（部分実装機能の完成・レビュー修正）
 
 > コミット範囲 6fcdb62..44bf5ab。レビュー反復3回で全5レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。

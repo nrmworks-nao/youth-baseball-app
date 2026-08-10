@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-10（F-INTER-004 / F-RANK-002 / F-ALB-003 完成に伴う API Route・CRON・テーブル・マイグレーション追加）
+> 最終更新: 2026-08-10（Storage セキュリティ修正: 署名URL方式・avatars 移行・バケット private 化・子供紐づけ系 API 認可強化）
 
 ---
 
@@ -83,7 +83,8 @@ youth-baseball-app/
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
 │   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
-│   │   └── usePermission.ts     # 権限チェックフック
+│   │   ├── usePermission.ts     # 権限チェックフック
+│   │   └── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
 │   ├── lib/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
@@ -119,6 +120,8 @@ youth-baseball-app/
 │   └── types/                   # 型定義
 ├── supabase/
 │   └── migrations/              # DBマイグレーション（フェーズ別）
+├── scripts/                     # 運用スクリプト（ワンオフ・service_role 実行）
+│   └── migrate-player-photos.mjs # 既存選手写真の team-assets→avatars 移設（冪等・--delete ガード付き）
 ├── public/                      # 静的ファイル・PWAアセット
 ├── docs/                        # プロジェクトドキュメント
 ├── CLAUDE.md                    # Claude Code プロジェクト指示書
@@ -184,6 +187,26 @@ youth-baseball-app/
 クライアント → Next.js API Route (src/app/api/...)
   → src/lib/supabase/server.ts（SERVICE_ROLE_KEY使用、RLSバイパス）
   → Supabase PostgreSQL
+```
+
+#### private バケット画像の署名URL解決（ADR-0021）
+
+```
+クライアントコンポーネント（画像表示箇所）
+  → useSignedImageUrl(url) / useSignedImageUrls(urls)（src/hooks/useSignedImageUrl.ts）
+    → parseStorageUrl: DB 保存の public URL 形式文字列を {bucket, path} にパース
+      （対象は albums / avatars / scorebooks の3バケットのみ。
+        対象外バケット（post-images / team-assets）・外部URLは同期的にパススルー）
+    → resolveImageUrl / resolveImageUrls（src/lib/supabase/storage.ts）
+      → Supabase Storage createSignedUrl / createSignedUrls
+        （バケットごとにバッチ署名、有効期限3600秒）
+        ※ 署名はクライアントの anon key + セッションで実行され、
+          storage.objects の SELECT RLS（在籍チームメンバーのみ）が適用される
+    → 失効前（0.9×期限）に自動再署名。タブ復帰時（visibilitychange）にも
+      経過時間を確認して再解決（再解決中は直前の署名URLを表示し続ける）
+  ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
+    game_scorebook_images.image_url 等）は public URL 形式の文字列を
+    「バケット+パスの識別子」として保存し続ける（DB 移行なし）
 ```
 
 #### CRON ジョブ
@@ -405,18 +428,24 @@ LINE Webhook（Botグループ参加時）
 | `20260810000002_photo_reports.sql` | `photo_reports` テーブル追加（不適切写真の報告フロー、F-ALB-003）。RLS: 報告はアクティブメンバー本人のみ（photo_id↔team_id 整合性検証付き）、対応は director / is_admin |
 | `20260810000003_fix_storage_delete_policies.sql` | `albums`/`avatars`/`scorebooks` バケットの DELETE ポリシー修正（廃止済みロール名 `team_admin` の残存解消。テーブル側 RLS と権限を整合、ADR-0017） |
 | `20260810000004_fix_photo_reports_rls.sql` | `photo_reports` RLS 強化（INSERT の photo_id↔team_id 整合性検証・UPDATE の WITH CHECK 明示・reason 500文字 CHECK 制約。適用済み環境向け fix、本体にも反映済み・双方冪等） |
+| `20260810000005_storage_security_fix.sql` | 本番残存の旧 broad Storage ポリシー削除・`avatars` バケット作成（private、選手顔写真の新規保存先）・`albums`/`avatars`/`scorebooks` にチームスコープの SELECT/INSERT/UPDATE ポリシー適用（SELECT は `is_active = TRUE`、`avatars` 書き込みは「在籍メンバー OR 自分の子」。ADR-0023） |
+| `20260810000006_storage_buckets_private.sql` | `albums`/`avatars`/`scorebooks` バケットの private 化。**署名URL対応コードのデプロイ・写真移設後に Supabase SQL Editor で手動適用**（自動適用しない。適用手順は冒頭コメントと ADR-0025 を参照） |
+| `20260810000007_fix_user_children_insert_rls.sql` | `user_children` INSERT ポリシーの無条件自己紐づけ枝（`user_id = auth.uid()`）を削除（`avatars` 書き込みポリシー迂回・`player_measurements` 越境読取の遮断。正規経路は service_role API のみ、ADR-0023） |
 
 ---
 
 ## 6. Supabase Storage バケット一覧
 
-| バケット名 | 用途 | アクセス制御 |
-|-----------|------|------------|
-| `team-assets` | チームロゴ・バナー・商品画像 | 閲覧は公開、書き込みは認証ユーザー |
-| `avatars` | 選手アバター写真 | チームメンバーのみ閲覧可。削除は owner または director / coach / vice_president / is_admin |
-| `albums` | アルバム写真 | チームメンバーのみ閲覧可。削除は owner または director / publicity / is_admin |
-| `scorebooks` | スコアブック画像 | チームメンバーのみ閲覧可。削除は owner または director / coach / is_admin |
+| バケット名 | 公開設定 | 用途 | アクセス制御 |
+|-----------|---------|------|------------|
+| `team-assets` | public（継続） | チームロゴ・バナー・商品画像 | 閲覧は公開、書き込みは認証ユーザー。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
+| `post-images` | public（継続） | 連絡投稿の画像 | 閲覧は公開。private 化は別途検討（TODO。マイグレーション外で作成されたバケット） |
+| `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
+| `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
+| `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは director / coach。削除は owner または director / coach / is_admin |
 
+※ private バケットの画像表示は署名URL方式（有効期限3600秒、クライアントサイド署名・RLS準拠。ADR-0021）。DB の URL カラムは public URL 形式の文字列を「バケット+パスの識別子」として保存する。
+※ バケット private 化（`20260810000006`）は署名URL対応コードのデプロイ・写真移設後に手動適用する（段階適用手順は ADR-0025 を参照）。
 ※ 各バケットの削除権限は対応するテーブル側 RLS と整合させる（対照表は `20260810000003_fix_storage_delete_policies.sql` のコメントおよび ADR-0017 を参照）。
 
 ---
@@ -453,8 +482,10 @@ LINE Webhook（Botグループ参加時）
 ### 7.4 子供データ保護
 
 - 選手（子供）の個人情報は `players` テーブルで管理
-- 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可
-- 写真バケット（`albums`, `team-assets`）はチームメンバー外アクセス不可
+- 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可。`user_children` の作成は service_role API（`/api/teams/join`・`/api/users/children`、Bearer 認証 + セッション由来 userId）経由のみで、クライアント直接 INSERT は RLS で遮断（`20260810000007`、ADR-0023 / ADR-0024）
+- 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
+- アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
+- 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
 - 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（実装予定）
 
 ---
