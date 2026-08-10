@@ -1,4 +1,8 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  type Session,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 
@@ -11,10 +15,18 @@ import crypto from "crypto";
  * 3. lineUserId + displayName: クライアントから直接送信（フォールバック）
  *
  * 処理フロー：
- * - Supabase Authユーザーを作成/取得
+ * - usersテーブルを line_id で逆引きして既存ユーザーを特定
+ * - 未登録なら Supabase Auth ユーザーを作成
+ * - generateLink(magiclink) + verifyOtp でセッション確立（メール送信なし・SMTP不要）
  * - usersテーブルにUPSERT
  * - team_membersの所属チェック
  * - セッションCookieを設定
+ *
+ * セッション確立に signInWithPassword を使わない理由：
+ * ユーザーが /api/auth/update-credentials で実メール・パスワードを設定すると
+ * ダミーメール + 決定的パスワードによるサインインは成立しなくなるため、
+ * メール送信を伴わない magiclink 検証方式に統一している（レガシーの
+ * 決定的パスワードによる signInWithPassword フォールバックは撤去済み）。
  */
 export async function POST(req: Request) {
   try {
@@ -109,21 +121,55 @@ export async function POST(req: Request) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // LINE userId から決定的なメールアドレスとパスワードを生成
-    const email = `line_${lineProfile.userId}@line.youth-baseball.local`;
-    const secret = process.env.LINE_CHANNEL_SECRET || "default-secret";
-    const password = crypto
-      .createHmac("sha256", secret)
-      .update(lineProfile.userId)
-      .digest("hex");
+    // 1. usersテーブルを line_id で逆引きして既存ユーザーを特定
+    //    （実メール設定済みのユーザーはダミーメールでは特定できないため）
+    const { data: existingUser, error: lookupError } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("line_id", lineProfile.userId)
+      .maybeSingle();
 
-    // Supabase Auth ユーザーを作成（既存の場合はスキップ）
-    let authUserId: string;
+    if (lookupError) {
+      console.error("LINE認証 - ユーザー逆引きエラー:", lookupError.message);
+      return NextResponse.json(
+        { error: "認証処理に失敗しました" },
+        { status: 500 }
+      );
+    }
 
-    const { data: createData, error: createError } =
-      await supabaseAdmin.auth.admin.createUser({
-        email,
-        password,
+    // 2. セッション確立に使う auth メールを決定
+    let authEmail: string;
+
+    if (existingUser) {
+      // 既存ユーザー: auth 側の現在のメールを取得
+      // （update-credentials で実メールに変更済みでも正しく動くようにする）
+      const { data: authUserData, error: getUserError } =
+        await supabaseAdmin.auth.admin.getUserById(existingUser.id);
+
+      if (getUserError || !authUserData?.user?.email) {
+        console.error(
+          "LINE認証 - authユーザー取得エラー:",
+          getUserError?.message
+        );
+        return NextResponse.json(
+          { error: "認証処理に失敗しました" },
+          { status: 500 }
+        );
+      }
+      authEmail = authUserData.user.email;
+    } else {
+      // 新規ユーザー: ダミーメール + 決定的パスワードで作成
+      // （パスワードはセッション確立には使用しないが、空にしないための初期値）
+      const dummyEmail = `line_${lineProfile.userId}@line.youth-baseball.local`;
+      const secret = process.env.LINE_CHANNEL_SECRET || "default-secret";
+      const initialPassword = crypto
+        .createHmac("sha256", secret)
+        .update(lineProfile.userId)
+        .digest("hex");
+
+      const { error: createError } = await supabaseAdmin.auth.admin.createUser({
+        email: dummyEmail,
+        password: initialPassword,
         email_confirm: true,
         user_metadata: {
           line_id: lineProfile.userId,
@@ -132,74 +178,42 @@ export async function POST(req: Request) {
         },
       });
 
-    if (createError) {
-      if (
-        createError.message.includes("already") ||
-        createError.message.includes("exists") ||
-        createError.status === 422
-      ) {
-        // 既存ユーザーにサインイン
-        const signInClient = createClient(supabaseUrl, supabaseAnonKey, {
-          auth: { autoRefreshToken: false, persistSession: false },
-        });
-        const { data: signInData, error: signInError } =
-          await signInClient.auth.signInWithPassword({ email, password });
+      if (createError) {
+        const isAlreadyRegistered =
+          createError.message.includes("already") ||
+          createError.message.includes("exists") ||
+          createError.status === 422;
 
-        if (signInError) {
-          console.error("LINE認証 - 既存ユーザーのsignIn失敗:", signInError);
+        if (!isAlreadyRegistered) {
+          console.error("LINE認証 - ユーザー作成エラー:", createError);
           return NextResponse.json(
-            { error: "認証処理に失敗しました" },
+            { error: "ユーザー登録に失敗しました" },
             { status: 500 }
           );
         }
-
-        authUserId = signInData.user.id;
-
-        // セッション情報を含むレスポンスを準備
-        const redirectTo = await determineRedirect(
-          supabaseAdmin,
-          authUserId,
-          lineProfile.userId,
-          lineProfile.displayName,
-          lineProfile.pictureUrl
-        );
-
-        const response = NextResponse.json({
-          session: {
-            access_token: signInData.session.access_token,
-            refresh_token: signInData.session.refresh_token,
-          },
-          userId: authUserId,
-          redirectTo,
-        });
-
-        setAuthCookies(response, signInData.session);
-        return response;
+        // auth ユーザーは存在するが users 行が無いケース（過去のUPSERT失敗等）。
+        // この場合 auth メールはダミーメールのままなのでそのまま使用する
       }
 
-      console.error("LINE認証 - ユーザー作成エラー:", createError);
-      return NextResponse.json(
-        { error: "ユーザー登録に失敗しました" },
-        { status: 500 }
-      );
+      authEmail = dummyEmail;
     }
 
-    authUserId = createData.user.id;
+    // 3. generateLink + verifyOtp でセッション確立（メール送信なし）
+    const session = await createSessionForEmail(
+      supabaseAdmin,
+      supabaseUrl,
+      supabaseAnonKey,
+      authEmail
+    );
 
-    // 新規ユーザーのサインイン
-    const signInClient = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    const { data: signInData, error: signInError } =
-      await signInClient.auth.signInWithPassword({ email, password });
-
-    if (signInError) {
-      console.error("LINE認証 - 新規ユーザーのsignIn失敗:", signInError);
+    if (!session) {
       return NextResponse.json(
         { error: "認証処理に失敗しました" },
         { status: 500 }
       );
     }
+
+    const authUserId = session.user.id;
 
     const redirectTo = await determineRedirect(
       supabaseAdmin,
@@ -211,14 +225,14 @@ export async function POST(req: Request) {
 
     const response = NextResponse.json({
       session: {
-        access_token: signInData.session.access_token,
-        refresh_token: signInData.session.refresh_token,
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
       },
       userId: authUserId,
       redirectTo,
     });
 
-    setAuthCookies(response, signInData.session);
+    setAuthCookies(response, session);
     return response;
   } catch (err) {
     console.error("LINE認証APIエラー:", err);
@@ -227,6 +241,50 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+}
+
+/**
+ * generateLink(magiclink) + verifyOtp でセッションを確立する
+ *
+ * - admin.generateLink はリンクを生成するだけでメールを送信しない（SMTP不要）
+ * - 返却された hashed_token を anon クライアントの verifyOtp に渡してセッション取得
+ * - supabase-js 2.101 の EmailOtpType は "magiclink" / "email" の両方を許容するが、
+ *   token_hash 検証には GoTrue 側で magiclink / signup 両トークンを検証できる
+ *   "email" を使用する（サーバーサイド検証の推奨タイプ）
+ */
+async function createSessionForEmail(
+  supabaseAdmin: SupabaseClient,
+  supabaseUrl: string,
+  supabaseAnonKey: string,
+  email: string
+): Promise<Session | null> {
+  const { data: linkData, error: linkError } =
+    await supabaseAdmin.auth.admin.generateLink({
+      type: "magiclink",
+      email,
+    });
+
+  if (linkError || !linkData?.properties?.hashed_token) {
+    console.error("LINE認証 - magiclink生成エラー:", linkError?.message);
+    return null;
+  }
+
+  const anonClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const { data: verifyData, error: verifyError } =
+    await anonClient.auth.verifyOtp({
+      token_hash: linkData.properties.hashed_token,
+      type: "email",
+    });
+
+  if (verifyError || !verifyData?.session) {
+    console.error("LINE認証 - OTP検証エラー:", verifyError?.message);
+    return null;
+  }
+
+  return verifyData.session;
 }
 
 /**

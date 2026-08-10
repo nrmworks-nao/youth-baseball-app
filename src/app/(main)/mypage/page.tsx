@@ -122,6 +122,18 @@ export default function MyPage() {
   const [isLinking, setIsLinking] = useState(false);
   const [linkMessage, setLinkMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // ログイン設定（メールアドレス・パスワード後設定）
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [credentialsSetAt, setCredentialsSetAt] = useState<string | null>(null);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [emailForm, setEmailForm] = useState({ email: "", confirm: "" });
+  const [emailFormError, setEmailFormError] = useState<string | null>(null);
+  const [passwordForm, setPasswordForm] = useState({ password: "", confirm: "" });
+  const [passwordFormError, setPasswordFormError] = useState<string | null>(null);
+  const [isSavingCredentials, setIsSavingCredentials] = useState(false);
+  const [credentialsMessage, setCredentialsMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   // チーム退会
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
@@ -163,16 +175,28 @@ export default function MyPage() {
     }
   }, []);
 
+  // auth 側のメール・credentials_set_at を state に反映
+  // （表示は public.users ではなく auth 側を正とする）
+  const applyAuthUser = useCallback(
+    (user: { email?: string; user_metadata?: Record<string, unknown> }) => {
+      setAuthEmail(user.email ?? null);
+      const setAt: unknown = user.user_metadata?.credentials_set_at;
+      setCredentialsSetAt(typeof setAt === "string" ? setAt : null);
+    },
+    []
+  );
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         setUserId(user.id);
+        applyAuthUser(user);
         fetchData(user.id);
       } else {
         setIsLoading(false);
       }
     });
-  }, [fetchData]);
+  }, [fetchData, applyAuthUser]);
 
   // プロフィール保存
   const handleSaveProfile = async () => {
@@ -431,6 +455,105 @@ export default function MyPage() {
     }
   };
 
+  // ログイン設定（メール/パスワード）の更新API呼び出し
+  const saveCredentials = async (payload: {
+    email?: string;
+    password?: string;
+  }): Promise<boolean> => {
+    setIsSavingCredentials(true);
+    setCredentialsMessage(null);
+    try {
+      // 認証トークンを付与（API側でセッション検証を行う）
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+      if (!accessToken) {
+        throw new Error("セッションの有効期限が切れました。再度ログインしてください");
+      }
+
+      const res = await fetch("/api/auth/update-credentials", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "更新に失敗しました");
+      }
+
+      // auth 側の最新状態（メール・credentials_set_at）を再取得して表示に反映
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        applyAuthUser(user);
+      }
+
+      setCredentialsMessage({
+        type: "success",
+        text: "次回からメールアドレスとパスワードでもログインできます",
+      });
+      return true;
+    } catch (err) {
+      setCredentialsMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : "更新に失敗しました",
+      });
+      return false;
+    } finally {
+      setIsSavingCredentials(false);
+    }
+  };
+
+  // メールアドレスの設定・変更
+  const handleSaveEmail = async () => {
+    setEmailFormError(null);
+    const email = emailForm.email.trim();
+    if (!email) {
+      setEmailFormError("メールアドレスを入力してください");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setEmailFormError("正しいメールアドレスを入力してください");
+      return;
+    }
+    if (email.toLowerCase().endsWith("@line.youth-baseball.local")) {
+      setEmailFormError("このメールアドレスは使用できません");
+      return;
+    }
+    if (email !== emailForm.confirm.trim()) {
+      setEmailFormError("メールアドレスが一致しません");
+      return;
+    }
+    const ok = await saveCredentials({ email });
+    if (ok) {
+      setShowEmailForm(false);
+      setEmailForm({ email: "", confirm: "" });
+    }
+  };
+
+  // パスワードの設定・変更
+  const handleSavePassword = async () => {
+    setPasswordFormError(null);
+    if (passwordForm.password.length < 8) {
+      setPasswordFormError("パスワードは8文字以上で入力してください");
+      return;
+    }
+    if (passwordForm.password !== passwordForm.confirm) {
+      setPasswordFormError("パスワードが一致しません");
+      return;
+    }
+    const ok = await saveCredentials({ password: passwordForm.password });
+    if (ok) {
+      setShowPasswordForm(false);
+      setPasswordForm({ password: "", confirm: "" });
+    }
+  };
+
   // チーム退会処理
   const handleLeaveTeam = async () => {
     if (!userId || !currentTeam) return;
@@ -460,6 +583,14 @@ export default function MyPage() {
   if (isLoading) {
     return <LoadingOverlay text="読み込み中..." />;
   }
+
+  // ログイン設定の表示条件
+  // ダミーメール（LINEログイン時に自動生成）はメール未設定として扱う
+  const isDummyEmail =
+    !!authEmail && authEmail.toLowerCase().endsWith("@line.youth-baseball.local");
+  const hasRealEmail = !!authEmail && !isDummyEmail;
+  const passwordButtonLabel =
+    !credentialsSetAt && isDummyEmail ? "パスワードを設定" : "パスワードを変更";
 
   const notifyItems = [
     {
@@ -1072,6 +1203,208 @@ export default function MyPage() {
                 </Button>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        {/* ログイン設定 */}
+        <Card>
+          <CardHeader>
+            <CardTitle>ログイン設定</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {/* メールアドレス */}
+              <div className="space-y-3">
+                {hasRealEmail ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-500">メールアドレス</p>
+                      <p className="truncate text-sm text-gray-900">
+                        {authEmail}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      onClick={() => {
+                        setShowEmailForm(!showEmailForm);
+                        setEmailFormError(null);
+                        setCredentialsMessage(null);
+                      }}
+                    >
+                      変更
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-sm text-gray-500">
+                      メールアドレスは未設定です。設定すると、LINEが使えない環境からもログインできるようになります
+                    </p>
+                    {!showEmailForm && (
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="w-full"
+                        onClick={() => {
+                          setShowEmailForm(true);
+                          setEmailFormError(null);
+                          setCredentialsMessage(null);
+                        }}
+                      >
+                        メールアドレスを設定
+                      </Button>
+                    )}
+                  </>
+                )}
+
+                {showEmailForm && (
+                  <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+                    <Input
+                      id="login-email"
+                      label="メールアドレス"
+                      type="email"
+                      placeholder="example@email.com"
+                      autoComplete="email"
+                      value={emailForm.email}
+                      onChange={(e) =>
+                        setEmailForm({ ...emailForm, email: e.target.value })
+                      }
+                    />
+                    <Input
+                      id="login-email-confirm"
+                      label="メールアドレス（確認）"
+                      type="email"
+                      placeholder="example@email.com"
+                      autoComplete="email"
+                      value={emailForm.confirm}
+                      onChange={(e) =>
+                        setEmailForm({ ...emailForm, confirm: e.target.value })
+                      }
+                    />
+                    {emailFormError && (
+                      <p role="alert" className="text-xs text-red-600">
+                        {emailFormError}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="flex-1"
+                        onClick={() => {
+                          setShowEmailForm(false);
+                          setEmailForm({ email: "", confirm: "" });
+                          setEmailFormError(null);
+                        }}
+                        disabled={isSavingCredentials}
+                      >
+                        キャンセル
+                      </Button>
+                      <Button
+                        size="lg"
+                        className="flex-1"
+                        onClick={handleSaveEmail}
+                        disabled={isSavingCredentials}
+                      >
+                        {isSavingCredentials ? "保存中..." : "保存"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* パスワード */}
+              <div className="space-y-3 border-t border-gray-100 pt-4">
+                {!showPasswordForm && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="w-full"
+                    onClick={() => {
+                      setShowPasswordForm(true);
+                      setPasswordFormError(null);
+                      setCredentialsMessage(null);
+                    }}
+                  >
+                    {passwordButtonLabel}
+                  </Button>
+                )}
+
+                {showPasswordForm && (
+                  <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+                    <Input
+                      id="login-password"
+                      label="新しいパスワード"
+                      type="password"
+                      placeholder="8文字以上"
+                      autoComplete="new-password"
+                      value={passwordForm.password}
+                      onChange={(e) =>
+                        setPasswordForm({
+                          ...passwordForm,
+                          password: e.target.value,
+                        })
+                      }
+                    />
+                    <Input
+                      id="login-password-confirm"
+                      label="新しいパスワード（確認）"
+                      type="password"
+                      placeholder="もう一度入力"
+                      autoComplete="new-password"
+                      value={passwordForm.confirm}
+                      onChange={(e) =>
+                        setPasswordForm({
+                          ...passwordForm,
+                          confirm: e.target.value,
+                        })
+                      }
+                    />
+                    {passwordFormError && (
+                      <p role="alert" className="text-xs text-red-600">
+                        {passwordFormError}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="flex-1"
+                        onClick={() => {
+                          setShowPasswordForm(false);
+                          setPasswordForm({ password: "", confirm: "" });
+                          setPasswordFormError(null);
+                        }}
+                        disabled={isSavingCredentials}
+                      >
+                        キャンセル
+                      </Button>
+                      <Button
+                        size="lg"
+                        className="flex-1"
+                        onClick={handleSavePassword}
+                        disabled={isSavingCredentials}
+                      >
+                        {isSavingCredentials ? "保存中..." : "保存"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {credentialsMessage && (
+                <div
+                  role={credentialsMessage.type === "success" ? "status" : "alert"}
+                  className={`rounded-lg p-2 text-xs ${
+                    credentialsMessage.type === "success"
+                      ? "bg-green-50 text-green-700"
+                      : "bg-red-50 text-red-700"
+                  }`}
+                >
+                  {credentialsMessage.text}
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
 
