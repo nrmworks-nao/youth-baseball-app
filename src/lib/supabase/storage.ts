@@ -1,8 +1,138 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 
 const BUCKET = "team-assets";
 const MAX_DIMENSION = 800;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic", "image/heif"];
+
+/** 署名URLのデフォルト有効期限（秒） */
+const SIGNED_URL_EXPIRES_IN = 3600;
+
+/**
+ * 署名URLで解決する対象バケット（private 運用）。
+ * これ以外のバケット（post-images / team-assets 等）は public 継続のため
+ * 保存済み URL をそのままパススルーする。
+ */
+const SIGNED_URL_BUCKETS: readonly string[] = ["albums", "avatars", "scorebooks"];
+
+/**
+ * Storage の public URL 形式文字列を {bucket, path} にパースする。
+ * DB には「バケット+パスの識別子」として public URL 形式
+ * （.../storage/v1/object/public/{bucket}/{path}）の文字列を保存し続け、
+ * 表示時に本関数でパースして署名URLへ解決する設計。
+ * クエリ文字列（?t= キャッシュバスト等）は除去する。
+ * 対象3バケット以外・パース不能（外部URL等）は null を返す。
+ */
+export function parseStorageUrl(
+  url: string
+): { bucket: string; path: string } | null {
+  const match = url.match(/\/storage\/v1\/object\/public\/([^/?]+)\/([^?]+)/);
+  if (!match) return null;
+  const [, bucket, path] = match;
+  if (!SIGNED_URL_BUCKETS.includes(bucket)) return null;
+  return { bucket, path };
+}
+
+/** 単一パスの署名URLを取得する。失敗時は null を返す */
+export async function getSignedImageUrl(
+  client: SupabaseClient,
+  bucket: string,
+  path: string,
+  expiresIn = SIGNED_URL_EXPIRES_IN
+): Promise<string | null> {
+  const { data, error } = await client.storage
+    .from(bucket)
+    .createSignedUrl(path, expiresIn);
+  if (error || !data?.signedUrl) {
+    console.error("署名URLの取得に失敗しました:", error);
+    return null;
+  }
+  return data.signedUrl;
+}
+
+/**
+ * 複数パスの署名URLをバッチ取得する（createSignedUrls）。
+ * 戻り値は path → signedUrl のマップ。失敗した分はキーを含めない。
+ */
+export async function getSignedImageUrls(
+  client: SupabaseClient,
+  bucket: string,
+  paths: string[],
+  expiresIn = SIGNED_URL_EXPIRES_IN
+): Promise<Record<string, string>> {
+  if (paths.length === 0) return {};
+  const { data, error } = await client.storage
+    .from(bucket)
+    .createSignedUrls(paths, expiresIn);
+  if (error || !data) {
+    console.error("署名URLの一括取得に失敗しました:", error);
+    return {};
+  }
+  const result: Record<string, string> = {};
+  for (const item of data) {
+    if (!item.error && item.path && item.signedUrl) {
+      result[item.path] = item.signedUrl;
+    }
+  }
+  return result;
+}
+
+/**
+ * 保存済み URL 文字列を表示用 URL に解決する。
+ * 対象バケット（albums / avatars / scorebooks）は署名URLへ変換し、
+ * 対象外バケット・外部URLはそのままパススルーする。
+ * 署名に失敗した場合は null を返す。
+ */
+export async function resolveImageUrl(
+  client: SupabaseClient,
+  url: string | null | undefined
+): Promise<string | null> {
+  if (!url) return null;
+  const parsed = parseStorageUrl(url);
+  if (!parsed) return url;
+  return getSignedImageUrl(client, parsed.bucket, parsed.path);
+}
+
+/**
+ * 複数の保存済み URL 文字列を表示用 URL に一括解決する。
+ * 戻り値は 元URL → 表示用URL のマップ。
+ * バケットごとにまとめてバッチ署名し、署名に失敗した分はキーを含めない。
+ * 対象外バケット・外部URLは元URLのままマップに含める。
+ */
+export async function resolveImageUrls(
+  client: SupabaseClient,
+  urls: string[]
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  const byBucket = new Map<string, { url: string; path: string }[]>();
+
+  for (const url of urls) {
+    const parsed = parseStorageUrl(url);
+    if (!parsed) {
+      result[url] = url;
+    } else {
+      const entries = byBucket.get(parsed.bucket) ?? [];
+      entries.push({ url, path: parsed.path });
+      byBucket.set(parsed.bucket, entries);
+    }
+  }
+
+  await Promise.all(
+    Array.from(byBucket.entries()).map(async ([bucket, entries]) => {
+      const signedMap = await getSignedImageUrls(
+        client,
+        bucket,
+        entries.map((e) => e.path)
+      );
+      for (const entry of entries) {
+        const signed = signedMap[entry.path];
+        if (signed) result[entry.url] = signed;
+      }
+    })
+  );
+
+  return result;
+}
 
 /** 画像をリサイズ（長辺MAX_DIMENSIONpx） */
 async function resizeImage(file: File): Promise<Blob> {
