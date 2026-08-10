@@ -88,7 +88,7 @@ export async function awardBadge(data: {
 export async function getAwards(teamId: string) {
   const { data, error } = await supabase
     .from("weekly_awards")
-    .select("*, players!player_id(id, name, number, card_photo_url)")
+    .select("*, player:players!player_id(id, name, number, card_photo_url)")
     .eq("team_id", teamId)
     .order("awarded_at", { ascending: false });
   if (error) throw error;
@@ -106,7 +106,7 @@ export async function createAward(data: {
   const { data: award, error } = await supabase
     .from("weekly_awards")
     .insert(data)
-    .select("*, players!player_id(id, name, number)")
+    .select()
     .single();
   if (error) throw error;
   return award as Award;
@@ -145,7 +145,7 @@ export async function createMilestone(data: {
 export async function getMilestoneComments(milestoneId: string) {
   const { data, error } = await supabase
     .from("milestone_comments")
-    .select("*, users!user_id(display_name, picture_url)")
+    .select("*, user:users!user_id(display_name, picture_url)")
     .eq("milestone_id", milestoneId)
     .order("created_at", { ascending: true });
   if (error) throw error;
@@ -298,7 +298,7 @@ export async function getMyChildPlayerIds(
 export async function getGoalComments(goalId: string) {
   const { data, error } = await supabase
     .from("goal_comments")
-    .select("*, users!user_id(display_name, picture_url)")
+    .select("*, user:users!user_id(display_name, picture_url)")
     .eq("goal_id", goalId)
     .order("created_at", { ascending: true });
   if (error) throw error;
