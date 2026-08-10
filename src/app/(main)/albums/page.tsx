@@ -10,7 +10,11 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getAlbums, getStorageUsage } from "@/lib/supabase/queries/albums";
+import {
+  getAlbums,
+  getStorageUsage,
+  getPendingReportCount,
+} from "@/lib/supabase/queries/albums";
 import type { Album } from "@/types";
 
 type AlbumWithMeta = Album & { event_title: string | null; photo_count: number };
@@ -50,6 +54,24 @@ export default function AlbumsPage() {
   const canViewUsage = hasPermission(["director"]);
   const [usage, setUsage] = useState<{ totalBytes: number; fileCount: number } | null>(null);
   const [usageLoaded, setUsageLoaded] = useState(false);
+
+  // 未対応の写真報告件数（director / is_admin のみ、F-ALB-003）
+  const [pendingReports, setPendingReports] = useState(0);
+
+  useEffect(() => {
+    if (!currentTeam || !canViewUsage) return;
+    let cancelled = false;
+    getPendingReportCount(currentTeam.id)
+      .then((count) => {
+        if (!cancelled) setPendingReports(count);
+      })
+      .catch((err) => {
+        console.error("報告件数の取得に失敗しました:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeam, canViewUsage]);
 
   useEffect(() => {
     if (!currentTeam || !canViewUsage || usageLoaded) return;
@@ -126,6 +148,38 @@ export default function AlbumsPage() {
           </Link>
         )}
       </div>
+
+      {/* 報告一覧へのリンク（F-ALB-003: director / is_admin のみ） */}
+      {canViewUsage && (
+        <Link
+          href="/albums/reports"
+          className="flex min-h-[44px] items-center justify-between border-b border-gray-100 bg-white px-4 py-2"
+        >
+          <span className="text-xs font-medium text-gray-700">
+            写真の報告一覧
+          </span>
+          <span className="flex items-center gap-1.5">
+            {pendingReports > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
+                {pendingReports}
+              </span>
+            )}
+            <svg
+              className="h-4 w-4 text-gray-400"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.5}
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m8.25 4.5 7.5 7.5-7.5 7.5"
+              />
+            </svg>
+          </span>
+        </Link>
+      )}
 
       {/* ストレージ使用量（F-ALB-003: director / is_admin のみ） */}
       {canViewUsage && usage && (() => {

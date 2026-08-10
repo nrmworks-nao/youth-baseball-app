@@ -21,6 +21,7 @@ const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
   match_request: "schedule", // 練習試合は schedule カテゴリ
   badge: "post", // バッジ通知は post カテゴリ
   ranking: "ranking", // 週次ランキング通知（F-RANK-002）
+  photo_report: "post", // 写真の報告通知（F-ALB-003、管理者宛の個別通知）
 };
 
 /**
@@ -110,6 +111,8 @@ export async function POST(request: NextRequest) {
         case "event": return lineConfig.notify_event !== false;
         case "payment": return lineConfig.notify_payment !== false;
         case "shop": return lineConfig.notify_shop !== false;
+        // 写真の報告は管理者宛の個別通知のみ（グループLINEに流すと報告の存在が全員に見えるため）
+        case "photo_report": return false;
         default: return true;
       }
     })();

@@ -19,8 +19,18 @@ import {
   deleteAlbumPhoto,
   deleteAlbumPhotos,
   extractStoragePath,
+  reportPhoto,
 } from "@/lib/supabase/queries/albums";
+import { sendNotification } from "@/lib/notifications/send";
 import type { Album, AlbumPhoto } from "@/types";
+
+// 報告理由の選択肢（F-ALB-003）
+const REPORT_REASONS = [
+  "不適切な内容が含まれている",
+  "個人情報（顔・名前等）が映っている",
+  "無関係な写真",
+  "その他",
+] as const;
 
 type PhotoWithMeta = AlbumPhoto & {
   uploader_name: string;
@@ -51,6 +61,14 @@ export default function AlbumDetailPage() {
 
   // 削除確認ダイアログ
   const [deleteTarget, setDeleteTarget] = useState<PhotoWithMeta | null>(null);
+
+  // 写真の報告（F-ALB-003）
+  const [reportTarget, setReportTarget] = useState<PhotoWithMeta | null>(null);
+  const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
+  const [reportDetail, setReportDetail] = useState("");
+  const [isReporting, setIsReporting] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -173,6 +191,59 @@ export default function AlbumDetailPage() {
   const canDeletePhoto = (photo: PhotoWithMeta) => {
     if (!userId) return false;
     return photo.uploaded_by === userId || isAdmin() || canManagePhotos();
+  };
+
+  // 写真の報告を送信（F-ALB-003）
+  const handleSubmitReport = async () => {
+    if (!currentTeam || !reportTarget) return;
+    if (reportReason === "その他" && !reportDetail.trim()) {
+      setReportError("その他を選択した場合は詳細を入力してください");
+      return;
+    }
+    setIsReporting(true);
+    setReportError(null);
+    try {
+      const reason = reportDetail.trim()
+        ? `${reportReason}: ${reportDetail.trim()}`
+        : reportReason;
+      await reportPhoto(reportTarget.id, currentTeam.id, reason);
+
+      // 管理者（director / is_admin）へアプリ内通知（失敗しても報告自体は成立）
+      try {
+        const { data: admins } = await supabase
+          .from("team_members")
+          .select("user_id")
+          .eq("team_id", currentTeam.id)
+          .eq("is_active", true)
+          .or("permission_group.eq.director,is_admin.eq.true");
+        const adminIds = (admins ?? []).map(
+          (a: { user_id: string }) => a.user_id
+        );
+        if (adminIds.length > 0) {
+          void sendNotification({
+            team_id: currentTeam.id,
+            notification_type: "photo_report",
+            title: "写真の報告が届きました",
+            message_body: reason,
+            link: "/albums/reports",
+            target_user_ids: adminIds,
+          });
+        }
+      } catch (notifyError) {
+        console.error("報告通知の送信に失敗しました:", notifyError);
+      }
+
+      setReportTarget(null);
+      setReportReason(REPORT_REASONS[0]);
+      setReportDetail("");
+      setToastMessage("報告を送信しました");
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err) {
+      console.error("報告エラー:", err);
+      setReportError("報告の送信に失敗しました");
+    } finally {
+      setIsReporting(false);
+    }
   };
 
   if (teamLoading || isLoading) {
@@ -472,6 +543,26 @@ export default function AlbumDetailPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {/* 報告ボタン（F-ALB-003: チームメンバー全員が利用可能） */}
+                <button
+                  aria-label="この写真を報告"
+                  onClick={() => setReportTarget(photos[selectedPhoto])}
+                  className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5"
+                >
+                  <svg
+                    className="h-5 w-5 text-white"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={2}
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M3 3v1.5M3 21v-6m0 0 2.77-.693a9 9 0 0 1 6.208.682l.108.054a9 9 0 0 0 6.086.71l3.114-.732a48.524 48.524 0 0 1-.005-10.499l-3.11.732a9 9 0 0 1-6.085-.711l-.108-.054a9 9 0 0 0-6.208-.682L3 4.5M3 15V4.5"
+                    />
+                  </svg>
+                </button>
                 {/* 削除ボタン */}
                 {canDeletePhoto(photos[selectedPhoto]) && (
                   <button
@@ -520,6 +611,86 @@ export default function AlbumDetailPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 報告モーダル（F-ALB-003） */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-title"
+            className="mx-4 w-full max-w-sm rounded-xl bg-white p-6"
+          >
+            <h3 id="report-title" className="text-base font-bold text-gray-900">
+              写真を報告
+            </h3>
+            <p className="mt-1 text-xs text-gray-500">
+              報告内容はチームの管理者のみに通知されます
+            </p>
+            {reportError && (
+              <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-600">
+                {reportError}
+              </p>
+            )}
+            <div className="mt-3 space-y-2">
+              {REPORT_REASONS.map((reason) => (
+                <label
+                  key={reason}
+                  className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 hover:bg-gray-50"
+                >
+                  <input
+                    type="radio"
+                    name="report-reason"
+                    className="h-4 w-4"
+                    checked={reportReason === reason}
+                    onChange={() => setReportReason(reason)}
+                  />
+                  <span className="text-sm text-gray-900">{reason}</span>
+                </label>
+              ))}
+            </div>
+            <textarea
+              className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              rows={2}
+              value={reportDetail}
+              onChange={(e) => setReportDetail(e.target.value)}
+              placeholder={
+                reportReason === "その他"
+                  ? "詳細を入力してください（必須）"
+                  : "詳細（任意）"
+              }
+              maxLength={300}
+            />
+            <div className="mt-4 flex gap-3">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => {
+                  setReportTarget(null);
+                  setReportError(null);
+                }}
+                disabled={isReporting}
+              >
+                キャンセル
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={handleSubmitReport}
+                disabled={isReporting}
+              >
+                {isReporting ? "送信中..." : "報告する"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 報告完了トースト */}
+      {toastMessage && (
+        <div className="fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg">
+          {toastMessage}
         </div>
       )}
 

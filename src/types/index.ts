@@ -687,6 +687,28 @@ export interface BestPlay {
 
 // === アルバム ===
 
+// 写真の報告ステータス（F-ALB-003）
+export type PhotoReportStatus =
+  | "pending"
+  | "resolved_deleted"
+  | "resolved_dismissed";
+
+// 不適切写真の報告（F-ALB-003）
+export interface PhotoReport {
+  id: string;
+  photo_id: string;
+  reported_by: string;
+  team_id: string;
+  reason: string;
+  status: PhotoReportStatus;
+  resolved_by?: string;
+  resolved_at?: string;
+  created_at: string;
+  // 結合データ（分割クエリでマージ）
+  photo?: { id: string; photo_url: string; album_id: string } | null;
+  reporter_name?: string;
+}
+
 export interface Album {
   id: string;
   team_id: string;
