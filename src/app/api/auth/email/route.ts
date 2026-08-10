@@ -51,6 +51,26 @@ export async function POST(req: Request) {
       if (insertError) {
         console.error("usersテーブル挿入エラー:", insertError.message);
       }
+
+      // メール自己登録ユーザーは signUp 時に本人がパスワードを設定しているため、
+      // password_set_at を app_metadata に刻印する（クライアントの signUp では
+      // app_metadata を書けないため、サーバーサイドの本APIで admin API により刻印。
+      // app_metadata は本人が改ざんできず、update-credentials の currentPassword
+      // 要求判定とマイページの表示判定 = hasOwnPassword() の根拠になる）。
+      // 刻印に失敗しても hasOwnPassword() の推論（実メール + email_set_at なし）で
+      // 同じ判定になるため、ログのみ残して続行する
+      if (!user.app_metadata?.password_set_at) {
+        const { error: stampError } =
+          await supabaseAdmin.auth.admin.updateUserById(user.id, {
+            app_metadata: {
+              ...(user.app_metadata ?? {}),
+              password_set_at: new Date().toISOString(),
+            },
+          });
+        if (stampError) {
+          console.error("password_set_at 刻印エラー:", stampError.message);
+        }
+      }
     }
 
     // チーム所属チェック

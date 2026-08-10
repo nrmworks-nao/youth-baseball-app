@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { AdminUserAttributes } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { isLineDummyEmail } from "@/lib/utils/auth";
+import { hasOwnPassword, isLineDummyEmail } from "@/lib/utils/auth";
 
 /**
  * ログインクレデンシャル（メールアドレス・パスワード）後設定API
@@ -13,11 +13,17 @@ import { isLineDummyEmail } from "@/lib/utils/auth";
  * - 認証: Authorization ヘッダーの Bearer トークン（セッション由来の userId のみ使用）
  * - email / password のどちらか一方のみの更新も可
  * - 確認メールは送信しない（admin API で即時変更・email_confirm: true）
- * - user_metadata のフラグ:
+ * - セキュリティ判定フラグは app_metadata に保存する:
  *   - email_set_at: 本人が実メールを設定した日時（email 更新時のみ刻印）
- *   - password_set_at: 本人がパスワードを設定した日時（password 更新時のみ刻印）
+ *   - password_set_at: 本人がパスワードを設定した日時
  *   - credential_attempts: レート制限用の試行タイムスタンプ配列（epoch ms）
- * - password_set_at があるユーザー（=本人がパスワードを知っている）の変更には
+ *   app_metadata は admin API（updateUserById）でのみ書き込め、本人は
+ *   auth.updateUser で変更できない。user_metadata に置くとセッションを奪った
+ *   攻撃者がフラグを消して currentPassword 要求とレート制限の両方を
+ *   バイパスできてしまうため、必ず app_metadata を使うこと。
+ *   ※ 本機能は未リリース（本番デプロイなし）のため、初期実装で user_metadata に
+ *      保存していた旧フラグの二重読み（後方互換）は行わない
+ * - hasOwnPassword() が true のユーザー（=本人がパスワードを知っている）の変更には
  *   currentPassword による現在パスワード検証を必須とする
  */
 
@@ -115,14 +121,17 @@ export async function PUT(req: Request) {
       }
     }
 
-    // 3. レート制限（ユーザー単位・user_metadata 方式）
+    // 3. レート制限（ユーザー単位・app_metadata 方式）
     //    サーバーレス環境ではインメモリカウンタが機能しないため、
-    //    試行タイムスタンプを user_metadata に保持して判定する
-    const baseMetadata: Record<string, unknown> = {
-      ...(authUser.user_metadata ?? {}),
+    //    試行タイムスタンプを app_metadata に保持して判定する
+    //    （user_metadata は本人が書き換え可能でカウンタをリセットできてしまう）。
+    //    GoTrue の admin update は app_metadata をキー単位でマージするが、
+    //    実装差異に依存しないよう既存 app_metadata を明示的に引き継いで送る
+    const baseAppMetadata: Record<string, unknown> = {
+      ...(authUser.app_metadata ?? {}),
     };
     const now = Date.now();
-    const rawAttempts = baseMetadata.credential_attempts;
+    const rawAttempts = baseAppMetadata.credential_attempts;
     const recentAttempts = Array.isArray(rawAttempts)
       ? rawAttempts.filter(
           (t): t is number =>
@@ -139,24 +148,22 @@ export async function PUT(req: Request) {
 
     // 今回の試行を先に記録する（現在パスワード検証の失敗もカウントし、
     // ブルートフォースを抑止するため）。記録失敗時はログのみ残して続行
-    baseMetadata.credential_attempts = [...recentAttempts, now];
+    baseAppMetadata.credential_attempts = [...recentAttempts, now];
     const { error: attemptError } =
       await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
-        user_metadata: baseMetadata,
+        app_metadata: baseAppMetadata,
       });
     if (attemptError) {
       console.error("試行記録エラー:", attemptError.message);
     }
 
     // 4. 現在パスワード検証
-    //    password_set_at がある = 本人がパスワードを設定済み（知っている）ため、
+    //    hasOwnPassword() = 本人がパスワードを設定済み（知っている）ため、
     //    セッション奪取だけでの変更を防ぐ目的で現在パスワードの提示を必須にする。
-    //    無い場合は決定的な初期パスワードのみ（本人は知り得ない）のため不要
-    const hasOwnPassword =
-      typeof baseMetadata.password_set_at === "string" &&
-      baseMetadata.password_set_at !== "";
+    //    false の場合は決定的な初期パスワードのみ（本人は知り得ない）のため不要
+    const requiresCurrentPassword = hasOwnPassword(authUser);
 
-    if (hasOwnPassword) {
+    if (requiresCurrentPassword) {
       if (!currentPassword) {
         return NextResponse.json(
           { error: "現在のパスワードを入力してください" },
@@ -184,24 +191,33 @@ export async function PUT(req: Request) {
       }
     }
 
-    // 5. 更新属性を組み立て
-    // GoTrue の admin update は user_metadata をキー単位でマージするが、
-    // 実装差異に依存しないよう既存 metadata を明示的に引き継いで送る。
+    // 5. 更新属性を組み立て（フラグは app_metadata のみ。user_metadata は触らない）
     // 成功時はレート制限用の試行配列をクリアする
     const nowIso = new Date().toISOString();
-    const updatedMetadata: Record<string, unknown> = {
-      ...baseMetadata,
+    const updatedAppMetadata: Record<string, unknown> = {
+      ...baseAppMetadata,
       credential_attempts: [],
     };
     if (email !== undefined) {
-      updatedMetadata.email_set_at = nowIso;
+      updatedAppMetadata.email_set_at = nowIso;
     }
     if (password !== undefined) {
-      updatedMetadata.password_set_at = nowIso;
+      updatedAppMetadata.password_set_at = nowIso;
+    } else if (
+      requiresCurrentPassword &&
+      typeof updatedAppMetadata.password_set_at !== "string"
+    ) {
+      // 刻印なしのレガシーユーザー（メール自己登録）が email のみ変更するケース:
+      // ここで email_set_at が刻印されると hasOwnPassword() の推論
+      // （実メール + email_set_at なし）が以後 false になってしまう。
+      // 直前の currentPassword 検証で「本人がパスワードを把握している」ことが
+      // 確認済みのため、その事実を password_set_at として明示的に刻印し、
+      // 推論に依存しない状態へ移行させる
+      updatedAppMetadata.password_set_at = nowIso;
     }
 
     const attributes: AdminUserAttributes = {
-      user_metadata: updatedMetadata,
+      app_metadata: updatedAppMetadata,
     };
     if (email !== undefined) {
       attributes.email = email;

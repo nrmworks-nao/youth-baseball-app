@@ -20,7 +20,7 @@ import {
 } from "@/lib/supabase/queries/users";
 import { initializeLiff, isLiffInitialized } from "@/lib/line/liff";
 import { getRoleLabel } from "@/lib/utils/roles";
-import { isLineDummyEmail } from "@/lib/utils/auth";
+import { hasOwnPassword, isLineDummyEmail } from "@/lib/utils/auth";
 import liff from "@line/liff";
 import type {
   User,
@@ -125,7 +125,8 @@ export default function MyPage() {
 
   // ログイン設定（メールアドレス・パスワード後設定）
   const [authEmail, setAuthEmail] = useState<string | null>(null);
-  const [passwordSetAt, setPasswordSetAt] = useState<string | null>(null);
+  // 本人がパスワードを設定・把握しているか（判定は hasOwnPassword() に一本化）
+  const [ownPassword, setOwnPassword] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [emailForm, setEmailForm] = useState({
@@ -185,13 +186,13 @@ export default function MyPage() {
     }
   }, []);
 
-  // auth 側のメール・password_set_at を state に反映
-  // （表示は public.users ではなく auth 側を正とする）
+  // auth 側のメール・パスワード設定状態を state に反映
+  // （表示は public.users ではなく auth 側を正とする。
+  //   パスワード判定は API と共通の hasOwnPassword() を使用）
   const applyAuthUser = useCallback(
-    (user: { email?: string; user_metadata?: Record<string, unknown> }) => {
+    (user: { email?: string | null; app_metadata?: Record<string, unknown> }) => {
       setAuthEmail(user.email ?? null);
-      const setAt: unknown = user.user_metadata?.password_set_at;
-      setPasswordSetAt(typeof setAt === "string" ? setAt : null);
+      setOwnPassword(hasOwnPassword(user));
     },
     []
   );
@@ -500,7 +501,7 @@ export default function MyPage() {
         throw new Error(data.error || "更新に失敗しました");
       }
 
-      // auth 側の最新状態（メール・password_set_at）を再取得して表示に反映
+      // auth 側の最新状態（メール・パスワード設定状態）を再取得して表示に反映
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -512,8 +513,7 @@ export default function MyPage() {
         applyAuthUser(user);
         const newEmail = user.email ?? null;
         const newHasRealEmail = !!newEmail && !isLineDummyEmail(newEmail);
-        const newSetAt: unknown = user.user_metadata?.password_set_at;
-        const newHasOwnPassword = typeof newSetAt === "string" && newSetAt !== "";
+        const newHasOwnPassword = hasOwnPassword(user);
 
         if (newHasRealEmail && newHasOwnPassword) {
           successText = "次回からメールアドレスとパスワードでもログインできます";
@@ -556,14 +556,14 @@ export default function MyPage() {
       setEmailFormError("メールアドレスが一致しません");
       return;
     }
-    if (passwordSetAt && !emailForm.currentPassword) {
+    if (ownPassword && !emailForm.currentPassword) {
       setEmailFormError("現在のパスワードを入力してください");
       return;
     }
     const ok = await saveCredentials(
       {
         email,
-        ...(passwordSetAt
+        ...(ownPassword
           ? { currentPassword: emailForm.currentPassword }
           : {}),
       },
@@ -578,7 +578,7 @@ export default function MyPage() {
   // パスワードの設定・変更
   const handleSavePassword = async () => {
     setPasswordFormError(null);
-    if (passwordSetAt && !passwordForm.current) {
+    if (ownPassword && !passwordForm.current) {
       setPasswordFormError("現在のパスワードを入力してください");
       return;
     }
@@ -593,7 +593,7 @@ export default function MyPage() {
     const ok = await saveCredentials(
       {
         password: passwordForm.password,
-        ...(passwordSetAt ? { currentPassword: passwordForm.current } : {}),
+        ...(ownPassword ? { currentPassword: passwordForm.current } : {}),
       },
       setPasswordFormError
     );
@@ -636,8 +636,8 @@ export default function MyPage() {
   // ログイン設定の表示条件
   // ダミーメール（LINEログイン時に自動生成）はメール未設定として扱う
   const hasRealEmail = !!authEmail && !isLineDummyEmail(authEmail);
-  // password_set_at がある = 本人がパスワードを設定済み
-  const passwordButtonLabel = passwordSetAt
+  // hasOwnPassword() = 本人がパスワードを設定済み（把握している）
+  const passwordButtonLabel = ownPassword
     ? "パスワードを変更"
     : "パスワードを設定";
 
@@ -1336,7 +1336,7 @@ export default function MyPage() {
                         setEmailForm({ ...emailForm, confirm: e.target.value })
                       }
                     />
-                    {passwordSetAt && (
+                    {ownPassword && (
                       <Input
                         id="login-email-current-password"
                         label="現在のパスワード"
@@ -1422,7 +1422,7 @@ export default function MyPage() {
                       aria-hidden="true"
                       className="hidden"
                     />
-                    {passwordSetAt && (
+                    {ownPassword && (
                       <Input
                         id="login-password-current"
                         label="現在のパスワード"
