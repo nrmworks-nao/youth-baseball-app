@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-10（部分実装6機能の完成）
+
+### Added
+- **F-INTER-004 練習試合承認時のカレンダー自動登録**
+  - `src/app/api/inter-team/calendar/route.ts` — 承認済みリクエストの確定日程で両チームに `practice_game` イベントを作成（相手チーム分は service_role で作成、承認側メンバーであることを検証）
+  - `updateMatchRequestStatus` が承認（accepted）時に上記APIを呼び出し。失敗しても承認処理は成立（フェイルセーフ）
+- **F-NOTIF-002 個人の通知ON/OFF設定の配信時反映**
+  - `src/app/api/notifications/line/route.ts` — 通知タイプ→設定キー（post/schedule/accounting）の対応表を定義し、`users.notification_settings` が false のユーザーを通知レコード作成対象から除外。対応キーのない通知タイプは全員に通知（安全側）
+- **F-KIDS-009 ベストプレー自動ピックアップ＋手動追加導線**
+  - `autoDetectBestPlays`（`src/lib/supabase/queries/kids.ts`）— 猛打賞（3打数3安打）・決勝打（勝利試合で得点差以内の打点）・無失点投球（4回以上自責点0）・複数盗塁（2盗塁以上）を成績保存時に自動検出し `is_auto: true` で登録。同一試合・選手・タイトルはスキップ（重複防止）
+  - 成績入力ページの保存処理後に自動検出を実行（失敗しても保存に影響なし）
+  - ベストプレー集ページに手動追加フォーム（選手・試合・タイトル・内容）を追加（director / coach / is_admin のみ）
+- **F-RANK-002 監督によるランキング指標の非表示設定**
+  - `supabase/migrations/20260810000001_teams_ranking_config.sql` — `teams.ranking_config` (JSONB) を追加（`{"hidden_metrics": [...]}`）。RLSは既存の teams_update_admin（director / is_admin）で担保
+  - 設定画面に「ランキング表示設定」セクション（チェックボックスで指標の表示/非表示を切替、楽観的更新）
+  - ランキングページで非表示指標を除外。選択中指標が非表示になった場合は先頭の表示可能指標へフォールバック
+- **F-ALB-003 ストレージ使用量表示**
+  - `getStorageUsage`（`src/lib/supabase/queries/albums.ts`）— albums バケットの `{teamId}/` 配下をページネーションで全件集計（アルバムサブフォルダ含む）
+  - アルバム一覧ページ上部に使用量（MB / 1GB）・ファイル数・プログレスバーを表示（director / is_admin のみ）。80%超で黄・90%超で赤の警告表示
+
+### Changed
+- **F-STAT-003/004 成績計算ロジックの共通化**
+  - `src/lib/utils/baseball.ts` に打率・出塁率・長打率・OPS・防御率（7回制）・WHIP・守備率の計算関数、通算集計 `aggregatePlayerStats`、表示フォーマッタ `formatRate3` / `formatRate2` を集約（分母0は null → "---" 表示）
+  - 選手詳細・ランキング・試合詳細・公開試合ページの重複計算を共通関数に差し替え（既存の計算結果・表示は維持）
+  - `AggregatedStats` 型を `src/types/index.ts` に追加
+- `METRIC_CONFIG` を `src/lib/utils/ranking-metrics.ts` に移動（ランキングページ・設定画面で共用）
+- FEATURE_MAPPING: F-AUTH-001c / F-AUTH-005 / F-KIDS-003 を検証のうえ実装済に更新
+
+---
+
 ## [Unreleased] - 2026-05-03（早稲田式スコアシート表示）
 
 ### Added

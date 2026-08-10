@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-10（F-AUTH-001c / F-AUTH-005 / F-KIDS-003 を実装済に更新）
+> 最終更新: 2026-08-10（部分実装6機能の完成: F-INTER-004 / F-NOTIF-002 / F-KIDS-009 / F-RANK-002 / F-ALB-003 / F-STAT-003・004）
 > 仕様書バージョン: v3.0
 
 ---
@@ -24,15 +24,15 @@
 | カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 5 | 100% |
-| 成績・成長 | 3 | 2 | 0 | 0 | 5 | 60% |
+| 成績・成長 | 4 | 1 | 0 | 0 | 5 | 80% |
 | ランキング | 1 | 1 | 0 | 0 | 2 | 50% |
-| キッズ機能 | 8 | 1 | 0 | 0 | 9 | 89% |
+| キッズ機能 | 9 | 0 | 0 | 0 | 9 | 100% |
 | アルバム | 2 | 1 | 0 | 0 | 3 | 67% |
 | 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
-| チーム間連携 | 4 | 1 | 0 | 0 | 5 | 80% |
-| 通知 | 2 | 1 | 0 | 0 | 3 | 67% |
+| チーム間連携 | 5 | 0 | 0 | 0 | 5 | 100% |
+| 通知 | 3 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
-| **合計** | **50** | **7** | **0** | **1** | **58** | **86%** |
+| **合計** | **54** | **3** | **0** | **1** | **58** | **93%** |
 
 ---
 
@@ -85,8 +85,8 @@
 |--------|-------|----------|---------|------|
 | F-STAT-001 | 身体測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/measurements/page.tsx`、`src/lib/supabase/queries/players.ts` | 身長・体重記録、推移グラフ表示対応 |
 | F-STAT-002 | 体力測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/fitness/page.tsx`、`src/lib/supabase/queries/players.ts` | ベースラン・遠投等の記録、推移グラフ表示対応 |
-| F-STAT-003 | 打撃成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx` | 試合ごとの手動入力・集計あり。スコアブックAI解析からの自動集計は未実装 |
-| F-STAT-004 | 守備・投手成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx` | 選手詳細ページに打撃成績表示あり。守備率・投手専用統計の集計・表示は簡易的 |
+| F-STAT-003 | 打撃成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx`、`src/lib/utils/baseball.ts` | 試合ごとの手動入力・集計あり。計算ロジックは `baseball.ts` に共通化済み。スコアブックAI解析からの自動集計は未実装 |
+| F-STAT-004 | 守備・投手成績 | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/lib/utils/baseball.ts` | 守備率・防御率（7回制）・WHIP を共通関数（`aggregatePlayerStats` 等）で集計・表示 |
 | F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応 |
 
 ### 3.6 ランキング
@@ -94,7 +94,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-RANK-001 | チーム内ランキング | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/lib/supabase/queries/players.ts` | 打率・本塁打・打点・盗塁・OPS・遠投・ベースランのランキング表示対応 |
-| F-RANK-002 | ランキング表示設定 | 🔧 部分実装 | `src/app/(main)/ranking/page.tsx` | ユーザーによる表示指標の切り替えはUI上で対応。監督による非表示設定・週次通知は未実装 |
+| F-RANK-002 | ランキング表示設定 | 🔧 部分実装 | `src/app/(main)/ranking/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/lib/utils/ranking-metrics.ts` | 指標切り替えに加え、監督（director / is_admin）による指標非表示設定を実装（`teams.ranking_config`）。週次通知は未実装 |
 
 ### 3.7 キッズ機能
 
@@ -108,7 +108,7 @@
 | F-KIDS-006 | マイ目標チャレンジ | ✅ 実装済 | `src/app/(main)/kids/goals/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | 目標設定・進捗追跡・応援コメント対応 |
 | F-KIDS-007 | チームチャレンジ | ✅ 実装済 | `src/app/(main)/kids/team-challenge/page.tsx`、`src/lib/supabase/queries/kids.ts` | チームチャレンジ作成・進捗バー表示対応 |
 | F-KIDS-008 | チームメンバー図鑑 | ✅ 実装済 | `src/app/(main)/kids/members/page.tsx` | 選手一覧・カード形式表示対応 |
-| F-KIDS-009 | ベストプレー集 | 🔧 部分実装 | `src/app/(main)/kids/best-plays/page.tsx`、`src/lib/supabase/queries/kids.ts` | ベストプレー一覧・手動登録対応。試合スコアからの自動ピックアップは未実装 |
+| F-KIDS-009 | ベストプレー集 | ✅ 実装済 | `src/app/(main)/kids/best-plays/page.tsx`、`src/lib/supabase/queries/kids.ts` | 一覧・手動追加フォーム（director / coach / is_admin）に加え、試合成績からの自動ピックアップ（猛打賞・決勝打・無失点投球・複数盗塁）を成績保存時に実行 |
 
 ### 3.8 アルバム
 
@@ -116,7 +116,7 @@
 |--------|-------|----------|---------|------|
 | F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装。EXIF メタデータ自動除去（Canvas 再描画方式）。アップロード権限チェック（`canManageAlbums`）。ObjectURL のメモリリーク対策（cleanup）実装 |
 | F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応。ARIA 属性（`role="button"`, `aria-label`）完備。`ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化 |
-| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除対応済み（`canDeleteAnyPhoto()` フック経由に統一）。不適切写真の報告フロー・ストレージ使用量表示は未実装 |
+| F-ALB-003 | 写真管理 | 🔧 部分実装 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/app/(main)/albums/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除、ストレージ使用量表示（director / is_admin、80%/90%警告付き）実装済み。不適切写真の報告フローは未実装 |
 
 ### 3.9 会計・集金管理
 
@@ -134,7 +134,7 @@
 | F-INTER-001 | チーム公開プロフィール | ✅ 実装済 | `src/app/(main)/teams/[teamId]/profile/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | チーム情報の公開/非公開切り替え、ロゴ表示対応 |
 | F-INTER-002 | チーム検索 | ✅ 実装済 | `src/app/(main)/teams/search/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 地域・リーグ・キーワード検索、お気に入り機能対応 |
 | F-INTER-003 | チーム間メッセージ | ✅ 実装済 | `src/app/(main)/teams/messages/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | スレッド形式メッセージ・既読管理対応。メニュー画面・サイドバーへのナビゲーション追加済み（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用） |
-| F-INTER-004 | 練習試合・合同練習の申し込み | 🔧 部分実装 | `src/app/(main)/teams/matches/page.tsx`、`src/app/(main)/teams/matches/request/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 申し込み・承認・ステータス管理対応。メニュー画面・サイドバーへのナビゲーション追加済み。確定後の両チームカレンダー自動登録は未実装 |
+| F-INTER-004 | 練習試合・合同練習の申し込み | ✅ 実装済 | `src/app/(main)/teams/matches/page.tsx`、`src/app/(main)/teams/matches/request/page.tsx`、`src/lib/supabase/queries/inter-team.ts`、`src/app/api/inter-team/calendar/route.ts` | 申し込み・承認・ステータス管理に加え、承認時に確定日程で両チームのカレンダーへイベントを自動登録 |
 | F-INTER-005 | 対戦成績の共有 | ✅ 実装済 | `src/app/(main)/teams/records/page.tsx`、`src/lib/supabase/queries/inter-team.ts` | 対戦成績一覧・勝敗記録対応。メニュー画面・サイドバーへのナビゲーション追加済み（`INTER_TEAM_PERMISSION_GROUPS` 権限フィルタリング適用） |
 
 ### 3.11 通知・LINE連携
@@ -142,7 +142,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応 |
-| F-NOTIF-002 | 個別LINE通知 | 🔧 部分実装 | `src/app/api/notifications/line/route.ts` | `target_user_ids`パラメータで個別送信対応。ユーザーごとのON/OFF設定は未実装 |
+| F-NOTIF-002 | 個別LINE通知 | ✅ 実装済 | `src/app/api/notifications/line/route.ts` | `target_user_ids`での個別送信に加え、`users.notification_settings`（schedule/post/accounting）による配信時フィルタを実装。対応キーのない通知タイプは全員に通知（安全側） |
 | F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts` | 未読バッジ・通知一覧・既読管理・遷移リンク対応 |
 
 ### 3.12 買い物（ショップ）・アフィリエイト
