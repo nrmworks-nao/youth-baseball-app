@@ -10,11 +10,14 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getAlbums } from "@/lib/supabase/queries/albums";
+import { getAlbums, getStorageUsage } from "@/lib/supabase/queries/albums";
 import type { Album } from "@/types";
 
 type AlbumWithMeta = Album & { event_title: string | null; photo_count: number };
 type ViewMode = "event" | "month";
+
+// ストレージ使用量の目安上限（Supabase 無料枠 1GB）
+const STORAGE_LIMIT_BYTES = 1024 * 1024 * 1024;
 
 function formatMonth(monthStr: string) {
   const [year, month] = monthStr.split("-");
@@ -25,9 +28,16 @@ function getMonth(dateStr: string) {
   return dateStr.slice(0, 7); // "2026-03"
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function AlbumsPage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canUploadPhotos } = usePermission(
+  const { canUploadPhotos, hasPermission } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
@@ -35,6 +45,31 @@ export default function AlbumsPage() {
   const [albums, setAlbums] = useState<AlbumWithMeta[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // ストレージ使用量（director / is_admin のみ表示、取得結果はページ滞在中キャッシュ）
+  const canViewUsage = hasPermission(["director"]);
+  const [usage, setUsage] = useState<{ totalBytes: number; fileCount: number } | null>(null);
+  const [usageLoaded, setUsageLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!currentTeam || !canViewUsage || usageLoaded) return;
+    let cancelled = false;
+    const loadUsage = async () => {
+      try {
+        const result = await getStorageUsage(currentTeam.id);
+        if (!cancelled) setUsage(result);
+      } catch (err) {
+        // 使用量の取得失敗はアルバム一覧の表示に影響させない
+        console.error("ストレージ使用量の取得に失敗しました:", err);
+      } finally {
+        if (!cancelled) setUsageLoaded(true);
+      }
+    };
+    loadUsage();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeam, canViewUsage, usageLoaded]);
 
   const fetchAlbums = useCallback(async () => {
     if (!currentTeam) return;
@@ -91,6 +126,47 @@ export default function AlbumsPage() {
           </Link>
         )}
       </div>
+
+      {/* ストレージ使用量（F-ALB-003: director / is_admin のみ） */}
+      {canViewUsage && usage && (() => {
+        const percent = Math.min(100, (usage.totalBytes / STORAGE_LIMIT_BYTES) * 100);
+        const barColor =
+          percent > 90
+            ? "bg-red-500"
+            : percent > 80
+              ? "bg-yellow-500"
+              : "bg-green-500";
+        return (
+          <div className="border-b border-gray-100 bg-white px-4 py-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-gray-700">ストレージ使用量</span>
+              <span className="text-gray-500">
+                {formatBytes(usage.totalBytes)} / 1 GB ・ {usage.fileCount}枚
+              </span>
+            </div>
+            <div
+              className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-gray-100"
+              role="progressbar"
+              aria-valuenow={Math.round(percent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="ストレージ使用率"
+            >
+              <div
+                className={`h-full rounded-full transition-all ${barColor}`}
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+            {percent > 80 && (
+              <p className={`mt-1 text-[10px] ${percent > 90 ? "text-red-600" : "text-yellow-600"}`}>
+                {percent > 90
+                  ? "ストレージ容量が残りわずかです。不要な写真の削除を検討してください。"
+                  : "ストレージ使用量が80%を超えています。"}
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 表示切替 */}
       <div className="flex gap-2 bg-white px-4 py-2">

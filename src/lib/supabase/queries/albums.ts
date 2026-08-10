@@ -209,3 +209,59 @@ export function extractStoragePath(photoUrl: string): string {
   const match = photoUrl.match(/\/albums\/(.+)$/);
   return match ? match[1] : "";
 }
+
+/** Storage list の1回あたりの最大取得件数 */
+const STORAGE_LIST_PAGE_SIZE = 100;
+
+/**
+ * 指定プレフィックス配下のファイルサイズ・件数を集計（ページネーションで全件取得）
+ * フォルダ（id が無いエントリ）は名前を返し、呼び出し側で再帰的に集計する
+ */
+async function sumStorageFolder(
+  prefix: string
+): Promise<{ bytes: number; files: number; folders: string[] }> {
+  let bytes = 0;
+  let files = 0;
+  const folders: string[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await supabase.storage
+      .from("albums")
+      .list(prefix, { limit: STORAGE_LIST_PAGE_SIZE, offset });
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    for (const item of data) {
+      if (!item.id) {
+        // フォルダエントリ
+        folders.push(item.name);
+      } else {
+        bytes += (item.metadata as { size?: number } | null)?.size ?? 0;
+        files += 1;
+      }
+    }
+    if (data.length < STORAGE_LIST_PAGE_SIZE) break;
+    offset += STORAGE_LIST_PAGE_SIZE;
+  }
+  return { bytes, files, folders };
+}
+
+/**
+ * チームのアルバムストレージ使用量を取得（F-ALB-003）
+ * albums バケットの {teamId}/ 配下（アルバムごとのサブフォルダ含む）を集計する
+ */
+export async function getStorageUsage(
+  teamId: string
+): Promise<{ totalBytes: number; fileCount: number }> {
+  const root = await sumStorageFolder(teamId);
+  let totalBytes = root.bytes;
+  let fileCount = root.files;
+
+  // アルバムごとのサブフォルダ（{teamId}/{albumId}/）を集計
+  for (const folder of root.folders) {
+    const sub = await sumStorageFolder(`${teamId}/${folder}`);
+    totalBytes += sub.bytes;
+    fileCount += sub.files;
+  }
+
+  return { totalBytes, fileCount };
+}
