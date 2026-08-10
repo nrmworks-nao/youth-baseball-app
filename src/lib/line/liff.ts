@@ -83,22 +83,21 @@ export async function loginWithLine(): Promise<LoginResult> {
       return await authenticateWithServer({ accessToken });
     }
 
-    // アクセストークンが取得できない場合はプロフィールで認証（フォールバック）
-    try {
-      const profile = await liff.getProfile();
-      return await authenticateWithServer({
-        lineUserId: profile.userId,
-        displayName: profile.displayName,
-        pictureUrl: profile.pictureUrl,
-      });
-    } catch (err) {
-      console.error("LINEプロフィール取得失敗:", err);
-      return {
-        success: false,
-        redirectTo: "/login",
-        error: "LINEプロフィールの取得に失敗しました",
-      };
+    // アクセストークンが取得できない場合はIDトークンで認証（フォールバック）
+    const idToken = liff.getIDToken();
+    if (idToken) {
+      return await authenticateWithServer({ idToken });
     }
+
+    // LINE userId は公開され得る識別子であり資格情報ではないため、
+    // プロフィール（userId）直送での認証は行わない（サーバー側でも受理しない）。
+    // トークンが両方取得できない場合はセッション異常として再ログインを促す
+    return {
+      success: false,
+      redirectTo: "/login",
+      error:
+        "LINE認証情報の取得に失敗しました。再度LINEでログインしてください。",
+    };
   }
 
   // LIFF未ログイン状態
@@ -148,9 +147,6 @@ export async function loginWithLine(): Promise<LoginResult> {
 async function authenticateWithServer(authData: {
   accessToken?: string;
   idToken?: string;
-  lineUserId?: string;
-  displayName?: string;
-  pictureUrl?: string;
 }): Promise<LoginResult> {
   try {
     const response = await fetch("/api/auth/line", {

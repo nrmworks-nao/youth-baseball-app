@@ -5,6 +5,7 @@ import {
 } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
+import { buildLineDummyEmail } from "@/lib/utils/auth";
 
 /**
  * LINE認証後のSupabase Auth連携API
@@ -12,7 +13,11 @@ import crypto from "crypto";
  * 受け付ける認証データ（優先順位順）：
  * 1. accessToken: LIFFアクセストークン → LINE APIで検証してプロフィール取得（推奨）
  * 2. idToken: LIFF IDトークン → LINE APIで検証
- * 3. lineUserId + displayName: クライアントから直接送信（フォールバック）
+ *
+ * lineUserId の直接送信（旧・方式3）は受理しない：
+ * LINE userId は公開され得る「識別子」であり、本人性を証明する「資格情報」では
+ * ないため、無検証で受理すると任意の userId を指定したアカウント乗っ取りが
+ * 可能になる。認証には必ず LINE API で検証可能なトークンを要求する。
  *
  * 処理フロー：
  * - usersテーブルを line_id で逆引きして既存ユーザーを特定
@@ -31,7 +36,7 @@ import crypto from "crypto";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { accessToken, idToken, lineUserId, displayName, pictureUrl } = body;
+    const { accessToken, idToken } = body;
 
     // LINE プロフィール情報を取得（認証方式に応じて）
     let lineProfile: {
@@ -99,15 +104,12 @@ export async function POST(req: Request) {
         displayName: tokenData.name,
         pictureUrl: tokenData.picture,
       };
-    } else if (lineUserId && displayName) {
-      // 方式3: クライアントから直接送信（フォールバック、後方互換）
-      lineProfile = { userId: lineUserId, displayName, pictureUrl };
     } else {
+      // accessToken / idToken のいずれも無い場合は認証不可。
+      // lineUserId 直送のフォールバックは、無検証の識別子だけでセッションを
+      // 発行してしまう（＝任意アカウント乗っ取り）ため受理しない。
       return NextResponse.json(
-        {
-          error:
-            "accessToken, idToken, または lineUserId+displayName が必要です",
-        },
+        { error: "認証情報が必要です" },
         { status: 400 }
       );
     }
@@ -160,7 +162,7 @@ export async function POST(req: Request) {
     } else {
       // 新規ユーザー: ダミーメール + 決定的パスワードで作成
       // （パスワードはセッション確立には使用しないが、空にしないための初期値）
-      const dummyEmail = `line_${lineProfile.userId}@line.youth-baseball.local`;
+      const dummyEmail = buildLineDummyEmail(lineProfile.userId);
       const secret = process.env.LINE_CHANNEL_SECRET || "default-secret";
       const initialPassword = crypto
         .createHmac("sha256", secret)
