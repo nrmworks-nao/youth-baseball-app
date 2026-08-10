@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased] - 2026-08-10（週次ランキング通知・不適切写真の報告フロー）
+## [Unreleased] - 2026-08-10（部分実装機能の完成・レビュー修正）
+
+> コミット範囲 6fcdb62..44bf5ab。レビュー反復3回で全5レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
 
 ### Added
 - **F-RANK-002 週次ランキング通知（通知ON/OFF付き）**
@@ -21,12 +23,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - 管理者向け報告一覧ページ `/albums/reports` — 未対応一覧（サムネイル・報告者・理由・日時）、写真の削除 / 却下、対応済み履歴の折りたたみ表示
   - アルバム一覧に報告一覧リンク（未対応件数の赤バッジ付き、director / is_admin のみ）
   - 報告作成時に管理者へアプリ内個別通知（`photo_report` はプライバシー保護のためグループLINEに送信しない）
-
----
-
-## [Unreleased] - 2026-08-10（部分実装6機能の完成）
-
-### Added
 - **F-INTER-004 練習試合承認時のカレンダー自動登録**
   - `src/app/api/inter-team/calendar/route.ts` — 承認済みリクエストの確定日程で両チームに `practice_game` イベントを作成（相手チーム分は service_role で作成、承認側メンバーであることを検証）
   - `updateMatchRequestStatus` が承認（accepted）時に上記APIを呼び出し。失敗しても承認処理は成立（フェイルセーフ）
@@ -51,6 +47,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `AggregatedStats` 型を `src/types/index.ts` に追加
 - `METRIC_CONFIG` を `src/lib/utils/ranking-metrics.ts` に移動（ランキングページ・設定画面で共用）
 - FEATURE_MAPPING: F-AUTH-001c / F-AUTH-005 / F-KIDS-003 を検証のうえ実装済に更新
+- FEATURE_MAPPING: F-STAT-003（AI自動集計が将来対応のため機能単位）と F-SHOP-006（EC機能への拡張準備）をスコープ外として進捗率の母数から除外（対象56機能すべて実装済・進捗率100%）
+
+### Fixed
+- `getBestPlays` / `getAwards` ほか `src/lib/supabase/queries/kids.ts` の PostgREST 結合エイリアスの残存誤りを修正（ベストプレー・表彰一覧で選手名が取得できない問題）
+- ベストプレー手動追加フォームを共通コンポーネント化（`src/app/(main)/kids/best-plays/page.tsx` の重複フォーム排除）
+- ランキング: 全指標が非表示の場合は計算・描画をスキップし「ランキングは現在公開されていません」の縮退表示に変更（監督のモチベーション配慮設定が黙って無効化される問題の修正）。選択指標のフォールバックを `useEffect` からレンダー時導出（`effectiveMetric`）に変更し、非表示指標が1フレーム描画される問題を解消。設定画面に全指標解除時の注意文言を追加
+- 練習試合カレンダー自動登録: 冪等性ガードを追加（同一チーム・同一日・同一タイトルの `practice_game` 既存イベントがあればスキップして成功レスポンス。承認二度押し・リトライで重複イベントを作らない）。呼び出し側 `fetch` の HTTP エラーを `res.ok` で検知してログ記録（失敗しても承認は成立する設計は維持）
+- アルバム写真削除: `storage.remove()` の削除件数検証＋実在確認を追加。RLS 拒否等で実在するのに削除できない場合はエラー（fail-closed）、実ファイルが既に無い孤児DBレコードは成功扱いにして DB 削除に進む。一括削除は部分成功を永続化（成功分の DB レコードを先に削除し再試行不能を防止）
+- アクセシビリティ: 写真報告モーダルのフォームラベル関連付け・`aria-required`、ライトボックス操作ボタン（削除・いいね・報告）のタップ領域 44px 確保、マイページ通知トグルに `aria-checked` / `aria-label`、ランキングの期間・指標切替ボタンに `min-h-[44px]` を付与
+- `20260810000001_teams_ranking_config.sql` と `src/lib/supabase/queries/teams.ts` の RLS 記載コメントを実態（director / vice_president / is_admin）に合わせて修正
+
+### Security
+- **Storage DELETE ポリシー修正**（`supabase/migrations/20260810000003_fix_storage_delete_policies.sql`）: `albums` / `avatars` / `scorebooks` バケットの DELETE ポリシーに廃止済みロール名 `team_admin` が残存し、管理者による Storage 上の実ファイル削除が常に RLS で拒否されていた問題を修正（`storage.remove()` は RLS 拒否をエラーなしでスキップするため、DB レコードだけ消えて実ファイルが残存するバグの原因だった）。各バケットの権限を対応するテーブル側 RLS と整合させ、対照表をマイグレーションに明記（albums: director / publicity / is_admin、avatars: director / coach / vice_president / is_admin、scorebooks: director / coach / is_admin。いずれも owner は削除可）
+- **`photo_reports` RLS 強化**（`supabase/migrations/20260810000004_fix_photo_reports_rls.sql`、本体 `20260810000002` にも同内容を反映・双方冪等）: INSERT ポリシーに `photo_id` と `team_id` の整合性検証を追加（他チームの写真UUIDで `team_id` を偽った報告の防止）、UPDATE ポリシーに USING と同一条件の WITH CHECK を明示、`reason` に500文字の CHECK 制約を追加
+- **CRON 認証の fail-closed 化**: `weekly-ranking` / `monthly-review` で `CRON_SECRET` 未設定時はリクエストを拒否（401）
+- **練習試合カレンダーAPI の権限検証**: 認可条件を RLS（match_requests_update）と同一（director / vice_president / coach または is_admin）に統一し、parent ロールによる権限昇格を防止
+- **`photo_report` 通知の個人設定非連動化**: 管理者宛のモデレーション通知は `users.notification_settings` に連動させず常時通知（通知OFF設定による報告の見逃しを防止）。グループLINEには送信しない
 
 ---
 

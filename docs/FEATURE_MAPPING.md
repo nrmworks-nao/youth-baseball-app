@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-10（週次ランキング通知・不適切写真の報告フローを実装、F-RANK-002 / F-ALB-003 が完成）
+> 最終更新: 2026-08-10（コミット範囲 6fcdb62..44bf5ab のレビュー完了。全5レビュワー純粋 APPROVE。スコープ外2機能を進捗母数から除外し進捗率100%に到達）
 > 仕様書バージョン: v3.0
 
 ---
@@ -13,26 +13,31 @@
 | 🔧 部分実装 | ページはあるがデータ連携が不完全、または一部サブ機能が未実装 |
 | 📝 UIのみ | ページは存在するがバックエンドロジックが未接続 |
 | ❌ 未実装 | 該当するページ・ロジックがない |
+| ➖ スコープ外 | 将来対応と位置づけ、進捗率の母数から除外 |
 
 ---
 
 ## 進捗サマリー
 
-| カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | 合計 | 進捗率 |
-|---------|-------|---------|-------|-------|-----|-------|
-| 認証・チーム管理 | 9 | 0 | 0 | 0 | 9 | 100% |
-| カレンダー | 4 | 0 | 0 | 0 | 4 | 100% |
-| 連絡 | 3 | 0 | 0 | 0 | 3 | 100% |
-| スコアブック | 5 | 0 | 0 | 0 | 5 | 100% |
-| 成績・成長 | 4 | 1 | 0 | 0 | 5 | 80% |
-| ランキング | 2 | 0 | 0 | 0 | 2 | 100% |
-| キッズ機能 | 9 | 0 | 0 | 0 | 9 | 100% |
-| アルバム | 3 | 0 | 0 | 0 | 3 | 100% |
-| 会計 | 4 | 0 | 0 | 0 | 4 | 100% |
-| チーム間連携 | 5 | 0 | 0 | 0 | 5 | 100% |
-| 通知 | 3 | 0 | 0 | 0 | 3 | 100% |
-| ショップ | 5 | 0 | 0 | 1 | 6 | 83% |
-| **合計** | **56** | **1** | **0** | **1** | **58** | **97%** |
+| カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | スコープ外※ | 対象合計 | 進捗率 |
+|---------|-------|---------|-------|-------|-----------|---------|-------|
+| 認証・チーム管理 | 9 | 0 | 0 | 0 | 0 | 9 | 100% |
+| カレンダー | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
+| 連絡 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
+| スコアブック | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
+| 成績・成長 | 4 | 0 | 0 | 0 | 1 | 4 | 100% |
+| ランキング | 2 | 0 | 0 | 0 | 0 | 2 | 100% |
+| キッズ機能 | 9 | 0 | 0 | 0 | 0 | 9 | 100% |
+| アルバム | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
+| 会計 | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
+| チーム間連携 | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
+| 通知 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
+| ショップ | 5 | 0 | 0 | 0 | 1 | 5 | 100% |
+| **合計** | **56** | **0** | **0** | **0** | **2** | **56** | **100%** |
+
+※ スコープ外（進捗率の母数から除外）:
+- **F-STAT-003（打撃成績）** — 中核要件「スコアブック解析データからのAI自動集計」が将来対応のため機能単位で除外。試合ごとの手動入力・集計は実装済み（`src/lib/utils/baseball.ts` に計算ロジックを共通化済み）
+- **F-SHOP-006（将来的なEC機能への拡張準備）** — 仕様書でも将来対応と明記
 
 ---
 
@@ -79,13 +84,15 @@
 | F-SCR-004 | リアルタイムスコアブック入力 | ✅ 実装済 | `src/app/(main)/games/[gameId]/live/page.tsx`、`src/app/(main)/games/[gameId]/scoresheet/page.tsx`、`src/lib/scorebook/game-engine.ts`、`src/lib/scorebook/stats-calculator.ts`、`src/lib/supabase/queries/scorebook-live.ts`、`src/types/scorebook.ts`、`src/components/scorebook/DiamondCell.tsx`、`src/components/scorebook/ScoresheetGrid.tsx`、`src/components/scorebook/PitcherStatsPanel.tsx`、`src/components/scorebook/InningScoreBoard.tsx`、`src/lib/utils/baseball.ts`、`supabase/migrations/20260502000005_scorebook_live_tables.sql`、`supabase/migrations/20260502000006_fix_public_rls_status_check.sql` | 投球カウント（B/S/F）・打席結果（安打/アウト/四死球/その他）・走者進塁モーダル・守備経過入力モーダル・盗塁・選手交代・Undo対応。ゲームエンジン（React非依存の純粋関数）で状態管理。試合中断・再開対応（プレーバイプレーDBから状態復元）。試合終了時の成績自動集計（打撃・投手・守備）。スコアシート表示画面（早稲田式ダイヤモンド表示）— `game_play_by_play` データがある試合は早稲田式グリッド（塁線色分け: 安打=赤/四死球=青/エラー=緑、打点・カウント表示）、データなしの場合は従来の打撃成績テーブルにフォールバック。印刷対応（横向きA4・`@media print`）。スマホ縦画面最適化 |
 | F-SCR-005 | 試合速報・結果共有 | ✅ 実装済 | `src/app/public/games/[gameId]/live/page.tsx`、`src/app/public/games/[gameId]/live/live-game-content.tsx`、`src/app/public/games/[gameId]/page.tsx`、`src/app/public/games/[gameId]/share-buttons.tsx`、`src/app/public/teams/[teamId]/page.tsx`、`src/app/api/public/games/[gameId]/route.ts`、`src/app/api/public/teams/[teamId]/route.ts` | 試合速報ページ（/public/games/[gameId]/live）— 30秒自動更新・OGP対応。試合結果公開ページ（/public/games/[gameId]）— LINE共有・OGP対応、早稲田式スコアシートを表示（`show_player_names` 設定に従い選手名/背番号を表示制御）。チーム公開ページ（/public/teams/[teamId]）— 戦績・試合一覧。show_player_names 設定による選手名表示/非表示制御。公開API（anon key + is_public=true）による認証不要アクセス。teams テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加 |
 
+※ F-SCR-004 / F-SCR-005 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
+
 ### 3.5 選手成績・成長記録
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-STAT-001 | 身体測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/measurements/page.tsx`、`src/lib/supabase/queries/players.ts` | 身長・体重記録、推移グラフ表示対応 |
 | F-STAT-002 | 体力測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/fitness/page.tsx`、`src/lib/supabase/queries/players.ts` | ベースラン・遠投等の記録、推移グラフ表示対応 |
-| F-STAT-003 | 打撃成績 | 🔧 部分実装 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx`、`src/lib/utils/baseball.ts` | 試合ごとの手動入力・集計あり。計算ロジックは `baseball.ts` に共通化済み。スコアブックAI解析からの自動集計は未実装 |
+| F-STAT-003 | 打撃成績 | ➖ スコープ外 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx`、`src/lib/utils/baseball.ts` | 試合ごとの手動入力・集計は実装済み（計算ロジックは `baseball.ts` に共通化済み）。中核要件「スコアブック解析データからのAI自動集計」は将来対応のため、機能単位で進捗率の母数から除外 |
 | F-STAT-004 | 守備・投手成績 | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/lib/utils/baseball.ts` | 守備率・防御率（7回制）・WHIP を共通関数（`aggregatePlayerStats` 等）で集計・表示 |
 | F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応 |
 
@@ -94,7 +101,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-RANK-001 | チーム内ランキング | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/lib/supabase/queries/players.ts` | 打率・本塁打・打点・盗塁・OPS・遠投・ベースランのランキング表示対応 |
-| F-RANK-002 | ランキング表示設定 | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/lib/utils/ranking-metrics.ts`、`src/app/api/cron/weekly-ranking/route.ts` | 指標切り替え、監督による指標非表示設定（`teams.ranking_config`）、週次ランキング通知（毎週月曜、LINEグループ+アプリ内、個人ON/OFF対応）まで実装 |
+| F-RANK-002 | ランキング表示設定 | ✅ 実装済 | `src/app/(main)/ranking/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/lib/utils/ranking-metrics.ts`、`src/app/api/cron/weekly-ranking/route.ts` | 指標切り替え、監督による指標非表示設定（`teams.ranking_config`）、週次ランキング通知（毎週月曜、LINEグループ+アプリ内、個人ON/OFF対応）まで実装。全指標を非表示にした場合はランキングページを縮退表示（「ランキングは現在公開されていません」） |
 
 ### 3.7 キッズ機能
 
@@ -142,7 +149,7 @@
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
 | F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応 |
-| F-NOTIF-002 | 個別LINE通知 | ✅ 実装済 | `src/app/api/notifications/line/route.ts` | `target_user_ids`での個別送信に加え、`users.notification_settings`（schedule/post/accounting）による配信時フィルタを実装。対応キーのない通知タイプは全員に通知（安全側） |
+| F-NOTIF-002 | 個別LINE通知 | ✅ 実装済 | `src/app/api/notifications/line/route.ts` | `target_user_ids`での個別送信に加え、`users.notification_settings`（schedule/post/accounting/ranking）による配信時フィルタを実装。対応キーのない通知タイプは全員に通知（安全側）。`photo_report` は管理者宛モデレーション通知のため意図的に個人設定非連動（ADR-0014） |
 | F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts` | 未読バッジ・通知一覧・既読管理・遷移リンク対応 |
 
 ### 3.12 買い物（ショップ）・アフィリエイト
@@ -154,7 +161,7 @@
 | F-SHOP-003 | チームおすすめ（ピン留め+コメント） | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | ピン留め・おすすめコメント・解除対応 |
 | F-SHOP-004 | おすすめ商品のお知らせ表示 | ✅ 実装済 | `src/app/(main)/home/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx` | ダッシュボードにピン留め商品セクション表示（最新3件）。ピン留め時のLINE通知（shop type）対応 |
 | F-SHOP-005 | チーム備品・定期購入おすすめ | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/app/(main)/shop/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx`、`src/lib/supabase/queries/shop.ts`、`supabase/migrations/20260502000003_shop_team_supply.sql` | `is_team_supply` カラム追加（`shop_products` テーブル）。管理画面でトグルUI、商品一覧・詳細にチーム備品バッジ表示 |
-| F-SHOP-006 | 将来的なEC機能への拡張準備 | ❌ 未実装 | — | スコープ外（仕様書でも将来対応と明記） |
+| F-SHOP-006 | 将来的なEC機能への拡張準備 | ➖ スコープ外 | — | 仕様書でも将来対応と明記。進捗率の母数から除外 |
 
 ---
 

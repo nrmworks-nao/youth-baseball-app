@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-05-02（F-SCR-004/005 スコアブック入力・試合共有）
+> 最終更新: 2026-08-10（F-INTER-004 / F-RANK-002 / F-ALB-003 完成に伴う API Route・CRON・テーブル・マイグレーション追加）
 
 ---
 
@@ -45,7 +45,9 @@ youth-baseball-app/
 │   │   │   ├── players/         # 選手成績・成長記録
 │   │   │   ├── ranking/         # ランキング
 │   │   │   ├── kids/            # キッズ機能
+│   │   │   │   └── best-plays/  # ベストプレー集（自動ピックアップ + 手動追加、F-KIDS-009）
 │   │   │   ├── albums/          # アルバム
+│   │   │   │   └── reports/     # 不適切写真の報告一覧（管理者向け、F-ALB-003）
 │   │   │   ├── accounting/      # 会計管理
 │   │   │   ├── teams/           # チーム間連携
 │   │   │   ├── shop/            # ショップ
@@ -61,8 +63,9 @@ youth-baseball-app/
 │   │   │   └── teams/[teamId]/      # チーム公開ページ（戦績・試合一覧）
 │   │   ├── api/                 # API Routes
 │   │   │   ├── auth/            # 認証 (line, email)
-│   │   │   ├── cron/            # CRONジョブ (monthly-review)
-│   │   │   ├── notifications/   # LINE通知送信
+│   │   │   ├── cron/            # CRONジョブ (weekly-ranking, monthly-review)
+│   │   │   ├── inter-team/      # チーム間連携 (calendar: 練習試合承認時のカレンダー自動登録)
+│   │   │   ├── notifications/   # LINE通知送信（個人通知設定フィルタ付き）
 │   │   │   ├── public/          # 認証不要公開API（F-SCR-005）
 │   │   │   │   ├── games/[gameId]/  # 公開試合データ（anon key + is_public=true）
 │   │   │   │   └── teams/[teamId]/  # 公開チームデータ
@@ -186,10 +189,35 @@ youth-baseball-app/
 #### CRON ジョブ
 
 ```
-Vercel Cron → POST /api/cron/monthly-review
+Vercel Cron（vercel.json の crons で登録、GET で起動）
+  → GET /api/cron/weekly-ranking（毎週月曜 9:00 UTC）
+      直近7日間の試合成績からチームごとに指標別上位3名を算出
+      → ranking_config.hidden_metrics の非表示指標を除外
+      → LINEグループ + アプリ内通知（個人の ranking 通知設定でフィルタ）
+  → GET /api/cron/monthly-review（毎月1日 9:00 UTC）
+      月次ふりかえりデータ自動生成
+  共通:
   → Authorization: Bearer {CRON_SECRET} 検証
+    （CRON_SECRET 未設定時は fail-closed で拒否、ADR-0018）
   → サーバーサイド Supabase クライアント
-  → 月次ふりかえりデータ自動生成
+```
+
+#### 練習試合承認時のカレンダー自動登録（F-INTER-004）
+
+```
+承認側クライアント（updateMatchRequestStatus で accepted に更新後）
+  → POST /api/inter-team/calendar
+    Authorization: Bearer {Supabase JWT} で認証
+    → match_requests が accepted であることを検証
+    → 呼び出し元が承認側チームのアクティブメンバーかつ
+      RLS（match_requests_update）と同一の権限グループ
+      （director / vice_president / coach または is_admin）であることを検証
+    → 確定日程（is_selected の候補日、なければ最初の候補日）を取得
+    → 冪等性ガード: 同一チーム・同一日・同一タイトルの practice_game
+      既存イベントがあればスキップ（承認二度押し・リトライ対策）
+    → 両チームの events に practice_game イベントを作成
+      （相手チーム分は RLS を越えるため service_role で作成）
+  ← 失敗しても承認処理自体は成立（フェイルセーフ。呼び出し側は res.ok でログ記録のみ）
 ```
 
 #### スコアブックAI解析（F-SCR-002）
@@ -261,8 +289,13 @@ Vercel Cron → POST /api/cron/monthly-review
     → team_members で team membership 確認
     → team_line_config から LINE group_id / notify_* フラグ取得
     → notify_* フラグが有効な場合: LINE Messaging API へグループ通知送信
+      （photo_report はグループLINEに送信しない）
     → target_user_ids が指定された場合: 対象ユーザーの LINE アカウントへ個別送信
-    → notifications テーブルへアプリ内通知レコード作成（全対象ユーザー）
+    → 個人の通知設定でフィルタ（F-NOTIF-002、ADR-0014）:
+      通知タイプ→設定キー対応表（post/schedule/accounting/ranking）で
+      users.notification_settings が false のユーザーを除外
+      （対応キーのない通知タイプは全員に通知。photo_report は意図的に非連動）
+    → notifications テーブルへアプリ内通知レコード作成（フィルタ後の対象ユーザー）
   ← クライアント: 通知一覧 /notifications で未読バッジ表示・既読処理
 
 LINE Webhook（Botグループ参加時）
@@ -280,7 +313,7 @@ LINE Webhook（Botグループ参加時）
 | テーブル名 | 概要 | マイグレーションフェーズ |
 |-----------|------|----------------------|
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
-| `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats カラム追加） | Phase 1 |
+| `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config カラム追加） | Phase 1 |
 | `team_members` | チームメンバー（permission_group + is_admin） | Phase 1 |
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
@@ -312,6 +345,7 @@ LINE Webhook（Botグループ参加時）
 | `albums` | アルバム | Phase 5 |
 | `album_photos` | アルバム写真 | Phase 5 |
 | `photo_likes` | 写真いいね | Phase 5 |
+| `photo_reports` | 不適切写真の報告（pending / resolved_deleted / resolved_dismissed、F-ALB-003） | Phase 5 追加（2026-08-10） |
 | `fee_settings` | 会費設定 | Phase 6 |
 | `invoices` | 請求 | Phase 6 |
 | `invoice_items` | 請求明細 | Phase 6 |
@@ -367,6 +401,10 @@ LINE Webhook（Botグループ参加時）
 | `20260502000004_fix_shop_products_update_policy.sql` | `shop_products` UPDATE RLSポリシーに `WITH CHECK` 追加 |
 | `20260502000005_scorebook_live_tables.sql` | `game_play_by_play` / `game_substitutions` テーブル追加。`games` テーブルに status/total_innings/is_home/is_public/share_token カラム追加。`teams` テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加。RLS設定済み |
 | `20260502000006_fix_public_rls_status_check.sql` | 公開RLS子テーブルに `status` 制限追加（公開条件の厳格化） |
+| `20260810000001_teams_ranking_config.sql` | `teams` テーブルに `ranking_config` (JSONB) カラム追加（ランキング指標の非表示設定、F-RANK-002） |
+| `20260810000002_photo_reports.sql` | `photo_reports` テーブル追加（不適切写真の報告フロー、F-ALB-003）。RLS: 報告はアクティブメンバー本人のみ（photo_id↔team_id 整合性検証付き）、対応は director / is_admin |
+| `20260810000003_fix_storage_delete_policies.sql` | `albums`/`avatars`/`scorebooks` バケットの DELETE ポリシー修正（廃止済みロール名 `team_admin` の残存解消。テーブル側 RLS と権限を整合、ADR-0017） |
+| `20260810000004_fix_photo_reports_rls.sql` | `photo_reports` RLS 強化（INSERT の photo_id↔team_id 整合性検証・UPDATE の WITH CHECK 明示・reason 500文字 CHECK 制約。適用済み環境向け fix、本体にも反映済み・双方冪等） |
 
 ---
 
@@ -374,9 +412,12 @@ LINE Webhook（Botグループ参加時）
 
 | バケット名 | 用途 | アクセス制御 |
 |-----------|------|------------|
-| `team-assets` | チームロゴ・バナー・選手写真・商品画像 | チームメンバーのみ閲覧可 |
-| `albums` | アルバム写真 | チームメンバーのみ閲覧可 |
-| `scorebooks` | スコアブック画像 | チームメンバーのみ閲覧可 |
+| `team-assets` | チームロゴ・バナー・商品画像 | 閲覧は公開、書き込みは認証ユーザー |
+| `avatars` | 選手アバター写真 | チームメンバーのみ閲覧可。削除は owner または director / coach / vice_president / is_admin |
+| `albums` | アルバム写真 | チームメンバーのみ閲覧可。削除は owner または director / publicity / is_admin |
+| `scorebooks` | スコアブック画像 | チームメンバーのみ閲覧可。削除は owner または director / coach / is_admin |
+
+※ 各バケットの削除権限は対応するテーブル側 RLS と整合させる（対照表は `20260810000003_fix_storage_delete_policies.sql` のコメントおよび ADR-0017 を参照）。
 
 ---
 
@@ -425,7 +466,7 @@ LINE Webhook（Botグループ参加時）
 | **Supabase** | PostgreSQL DB / Auth / Storage | `@supabase/supabase-js` SDK |
 | **LINE LIFF** | ソーシャルログイン | `@line/liff` SDK（クライアント側） |
 | **LINE Messaging API** | グループ通知・Webhook受信 | REST API（サーバーサイド）|
-| **Vercel** | ホスティング・CRON・自動デプロイ | GitHub連携 |
+| **Vercel** | ホスティング・CRON・自動デプロイ | GitHub連携。`vercel.json` の crons で weekly-ranking（毎週月曜）/ monthly-review（毎月1日）を登録 |
 | **Google Gemini API** | スコアブック画像AI解析（gemini-2.5-flash） | REST API直接呼び出し（`src/lib/gemini/client.ts`）、`GEMINI_API_KEY` 使用 |
 | **Google Maps** | イベント場所連携 | 未実装（F-CAL-001拡張） |
 | **楽天/Amazon/Yahoo等 EC** | アフィリエイトリンク | URLリンクのみ（APIなし） |
