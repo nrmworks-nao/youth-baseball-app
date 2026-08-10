@@ -1,6 +1,9 @@
 import { supabase } from "@/lib/supabase/client";
 import type { Album, AlbumPhoto, PhotoReport, PhotoReportStatus } from "@/types";
 
+/** Storage list の1回あたりの最大取得件数 */
+const STORAGE_LIST_PAGE_SIZE = 100;
+
 /** アルバム一覧取得（写真枚数付き） */
 export async function getAlbums(teamId: string) {
   const { data, error } = await supabase
@@ -135,17 +138,70 @@ export async function createAlbumPhoto(data: {
   return photo as AlbumPhoto;
 }
 
+/**
+ * 指定パスのうち Storage 上に実在するものを返す
+ *
+ * storage.remove() の戻り値は「RLS 拒否」と「ファイル不存在」を区別せず
+ * どちらも削除結果から除外するため、削除されなかったパスをフォルダごとに
+ * list() で照会して実在確認する。
+ * - 実在する → RLS 拒否等で削除に失敗している（呼び出し側でエラー扱い）
+ * - 実在しない → 既に削除済み（孤児DBレコード。呼び出し側で成功扱い）
+ */
+async function findExistingStoragePaths(paths: string[]): Promise<string[]> {
+  // フォルダごとにファイル名をグルーピングして list() の回数を最小化する
+  const namesByFolder = new Map<string, Set<string>>();
+  for (const path of paths) {
+    const idx = path.lastIndexOf("/");
+    const folder = idx >= 0 ? path.slice(0, idx) : "";
+    const name = idx >= 0 ? path.slice(idx + 1) : path;
+    const names = namesByFolder.get(folder);
+    if (names) {
+      names.add(name);
+    } else {
+      namesByFolder.set(folder, new Set([name]));
+    }
+  }
+
+  const existing: string[] = [];
+  for (const [folder, names] of namesByFolder) {
+    let offset = 0;
+    for (;;) {
+      const { data, error } = await supabase.storage
+        .from("albums")
+        .list(folder, { limit: STORAGE_LIST_PAGE_SIZE, offset });
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      for (const item of data) {
+        // id が無いエントリはフォルダなのでスキップ
+        if (item.id && names.has(item.name)) {
+          existing.push(folder ? `${folder}/${item.name}` : item.name);
+        }
+      }
+      if (data.length < STORAGE_LIST_PAGE_SIZE) break;
+      offset += STORAGE_LIST_PAGE_SIZE;
+    }
+  }
+  return existing;
+}
+
 /** 写真削除（DBレコード + Storage） */
 export async function deleteAlbumPhoto(photoId: string, storagePath: string) {
   // Storage上のファイル削除
-  // 注: storage.remove() は RLS 拒否をエラーなしでスキップするため、
-  //     戻り値の削除件数を検証して実ファイルの残存を検知する
   const { data: removed, error: storageError } = await supabase.storage
     .from("albums")
     .remove([storagePath]);
   if (storageError) throw storageError;
+
   if (!removed || removed.length === 0) {
-    throw new Error("写真ファイルの削除に失敗しました（削除権限がない可能性があります）");
+    // 削除されなかった原因を切り分ける:
+    // 実在するのに削除できなかった場合のみエラー（fail-closed）。
+    // 実在しない場合はファイル削除済みの孤児レコードとみなし、DB削除に進む
+    const existing = await findExistingStoragePaths([storagePath]);
+    if (existing.length > 0) {
+      throw new Error(
+        "写真を削除できませんでした（権限不足の可能性があります）"
+      );
+    }
   }
 
   // DBレコード削除
@@ -160,23 +216,41 @@ export async function deleteAlbumPhoto(photoId: string, storagePath: string) {
 export async function deleteAlbumPhotos(
   photos: { id: string; storagePath: string }[]
 ) {
-  // Storage上のファイル一括削除（削除件数を検証し、RLS による無音スキップを検知）
+  // Storage上のファイル一括削除
   const paths = photos.map((p) => p.storagePath);
   const { data: removed, error: storageError } = await supabase.storage
     .from("albums")
     .remove(paths);
   if (storageError) throw storageError;
-  if (!removed || removed.length < paths.length) {
-    throw new Error("一部の写真ファイルの削除に失敗しました（削除権限がない可能性があります）");
+
+  // remove() の戻り値に含まれなかったパスを実在確認し、
+  // 実在するもの（RLS 拒否等の削除失敗）だけを失敗扱いにする。
+  // 実在しないもの（削除済みの孤児）は成功扱いにして DB レコードを消せるようにする
+  const removedPaths = new Set((removed ?? []).map((f) => f.name));
+  const unremoved = paths.filter((p) => !removedPaths.has(p));
+  const failedPaths =
+    unremoved.length > 0
+      ? new Set(await findExistingStoragePaths(unremoved))
+      : new Set<string>();
+
+  // 部分成功を永続化: 成功分（削除された/実在しない分）の DB レコードを先に削除し、
+  // 壊れ画像レコードの残存と再試行不能を防ぐ
+  const succeededIds = photos
+    .filter((p) => !failedPaths.has(p.storagePath))
+    .map((p) => p.id);
+  if (succeededIds.length > 0) {
+    const { error } = await supabase
+      .from("album_photos")
+      .delete()
+      .in("id", succeededIds);
+    if (error) throw error;
   }
 
-  // DBレコード一括削除
-  const ids = photos.map((p) => p.id);
-  const { error } = await supabase
-    .from("album_photos")
-    .delete()
-    .in("id", ids);
-  if (error) throw error;
+  if (failedPaths.size > 0) {
+    throw new Error(
+      "一部の写真を削除できませんでした（権限不足の可能性があります）"
+    );
+  }
 }
 
 /** いいね追加 */
@@ -355,9 +429,6 @@ export async function resolvePhotoReport(
     .eq("id", reportId);
   if (error) throw error;
 }
-
-/** Storage list の1回あたりの最大取得件数 */
-const STORAGE_LIST_PAGE_SIZE = 100;
 
 /**
  * 指定プレフィックス配下のファイルサイズ・件数を集計（ページネーションで全件取得）
