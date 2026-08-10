@@ -20,6 +20,18 @@ import { getMyChildren } from "@/lib/supabase/queries/players";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
+import {
+  aggregatePlayerStats,
+  calcBattingAverage,
+  calcOnBasePercentage,
+  calcSluggingPercentage,
+  calcOPS,
+  calcERA,
+  calcWHIP,
+  calcFieldingPercentage,
+  formatRate3,
+  formatRate2,
+} from "@/lib/utils/baseball";
 import type { Player, ParentPlayerRelation } from "@/types";
 
 type ViewPeriod = "all" | "month" | "tournament";
@@ -35,65 +47,6 @@ const POSITIONS = [
   "センター",
   "ライト",
 ];
-
-function calcBattingAvg(hits: number, atBats: number): string {
-  if (atBats === 0) return "---";
-  return (hits / atBats).toFixed(3);
-}
-
-function calcOBP(
-  hits: number,
-  walks: number,
-  hbp: number,
-  atBats: number,
-  sf: number
-): string {
-  const denom = atBats + walks + hbp + sf;
-  if (denom === 0) return "---";
-  return ((hits + walks + hbp) / denom).toFixed(3);
-}
-
-function calcSLG(
-  hits: number,
-  doubles: number,
-  triples: number,
-  homeRuns: number,
-  atBats: number
-): string {
-  if (atBats === 0) return "---";
-  const singles = hits - doubles - triples - homeRuns;
-  const totalBases = singles + doubles * 2 + triples * 3 + homeRuns * 4;
-  return (totalBases / atBats).toFixed(3);
-}
-
-function calcOPS(obp: string, slg: string): string {
-  if (obp === "---" || slg === "---") return "---";
-  return (parseFloat(obp) + parseFloat(slg)).toFixed(3);
-}
-
-function calcERA(earnedRuns: number, inningsPitched: number): string {
-  if (inningsPitched === 0) return "---";
-  return ((earnedRuns * 7) / inningsPitched).toFixed(2);
-}
-
-function calcWHIP(
-  hitsAllowed: number,
-  walksAllowed: number,
-  inningsPitched: number
-): string {
-  if (inningsPitched === 0) return "---";
-  return ((hitsAllowed + walksAllowed) / inningsPitched).toFixed(2);
-}
-
-function calcFieldingPct(
-  putouts: number,
-  assists: number,
-  errors: number
-): string {
-  const total = putouts + assists + errors;
-  if (total === 0) return "---";
-  return ((putouts + assists) / total).toFixed(3);
-}
 
 export default function PlayerDashboardPage() {
   const params = useParams();
@@ -180,42 +133,35 @@ export default function PlayerDashboardPage() {
       try {
         const stats = await getPlayerAllStats(playerId);
         if (stats.length > 0) {
-          const battingAgg = {
-            games: stats.length,
-            at_bats: stats.reduce((s, g) => s + g.at_bats, 0),
-            hits: stats.reduce((s, g) => s + g.hits, 0),
-            doubles: stats.reduce((s, g) => s + g.doubles, 0),
-            triples: stats.reduce((s, g) => s + g.triples, 0),
-            home_runs: stats.reduce((s, g) => s + g.home_runs, 0),
-            rbis: stats.reduce((s, g) => s + g.rbis, 0),
-            walks: stats.reduce((s, g) => s + g.walks, 0),
-            strikeouts: stats.reduce((s, g) => s + g.strikeouts, 0),
-            stolen_bases: stats.reduce((s, g) => s + g.stolen_bases, 0),
+          const agg = aggregatePlayerStats(stats);
+          setBatting({
+            games: agg.games,
+            at_bats: agg.at_bats,
+            hits: agg.hits,
+            doubles: agg.doubles,
+            triples: agg.triples,
+            home_runs: agg.home_runs,
+            rbis: agg.rbis,
+            walks: agg.walks,
+            strikeouts: agg.strikeouts,
+            stolen_bases: agg.stolen_bases,
             hit_by_pitch: 0,
             sacrifice_flies: 0,
-          };
-          setBatting(battingAgg);
-
-          const pitchingAgg = {
-            innings_pitched: stats.reduce((s, g) => s + g.innings_pitched, 0),
-            earned_runs: stats.reduce((s, g) => s + g.earned_runs, 0),
-            hits_allowed: stats.reduce((s, g) => s + g.hits_allowed, 0),
-            walks_allowed: stats.reduce((s, g) => s + g.walks_allowed, 0),
-            strikeouts_pitched: stats.reduce(
-              (s, g) => s + g.strikeouts_pitched,
-              0
-            ),
-            wins: stats.filter((g) => g.is_winning_pitcher).length,
-            losses: stats.filter((g) => g.is_losing_pitcher).length,
-          };
-          setPitching(pitchingAgg);
-
-          const fieldingAgg = {
-            putouts: stats.reduce((s, g) => s + g.putouts, 0),
-            assists: stats.reduce((s, g) => s + g.assists, 0),
-            errors: stats.reduce((s, g) => s + g.errors, 0),
-          };
-          setFielding(fieldingAgg);
+          });
+          setPitching({
+            innings_pitched: agg.innings_pitched,
+            earned_runs: agg.earned_runs,
+            hits_allowed: agg.hits_allowed,
+            walks_allowed: agg.walks_allowed,
+            strikeouts_pitched: agg.strikeouts_pitched,
+            wins: agg.wins,
+            losses: agg.losses,
+          });
+          setFielding({
+            putouts: agg.putouts,
+            assists: agg.assists,
+            errors: agg.errors,
+          });
         }
       } catch {
         // 成績データがない場合はデフォルト値のまま
@@ -262,32 +208,38 @@ export default function PlayerDashboardPage() {
   if (error) return <ErrorDisplay message={error} />;
   if (!player) return <ErrorDisplay message="選手が見つかりません" />;
 
-  const battingAvg = calcBattingAvg(batting.hits, batting.at_bats);
-  const obp = calcOBP(
+  const battingAvg = formatRate3(calcBattingAverage(batting.hits, batting.at_bats));
+  const obpVal = calcOnBasePercentage(
     batting.hits,
     batting.walks,
     batting.hit_by_pitch,
     batting.at_bats,
     batting.sacrifice_flies
   );
-  const slg = calcSLG(
+  const slgVal = calcSluggingPercentage(
     batting.hits,
     batting.doubles,
     batting.triples,
     batting.home_runs,
     batting.at_bats
   );
-  const ops = calcOPS(obp, slg);
-  const era = calcERA(pitching.earned_runs, pitching.innings_pitched);
-  const whip = calcWHIP(
-    pitching.hits_allowed,
-    pitching.walks_allowed,
-    pitching.innings_pitched
+  const obp = formatRate3(obpVal);
+  const slg = formatRate3(slgVal);
+  // OPSは表示上の丸め値（3桁）同士の和（従来の表示結果を維持）
+  const ops =
+    obpVal === null || slgVal === null
+      ? "---"
+      : calcOPS(parseFloat(obp), parseFloat(slg)).toFixed(3);
+  const era = formatRate2(calcERA(pitching.earned_runs, pitching.innings_pitched));
+  const whip = formatRate2(
+    calcWHIP(
+      pitching.hits_allowed,
+      pitching.walks_allowed,
+      pitching.innings_pitched
+    )
   );
-  const fieldingPct = calcFieldingPct(
-    fielding.putouts,
-    fielding.assists,
-    fielding.errors
+  const fieldingPct = formatRate3(
+    calcFieldingPercentage(fielding.putouts, fielding.assists, fielding.errors)
   );
 
   const periods: { key: ViewPeriod; label: string }[] = [

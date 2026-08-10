@@ -388,6 +388,43 @@ export interface PlayerGameStats {
   players?: { id: string; name: string; number: number } | null;
 }
 
+// 通算集計成績（aggregatePlayerStats の戻り値、F-STAT-003/004）
+// 計算済み指標はデータなし（分母0）の場合 null
+export interface AggregatedStats {
+  games: number;
+  // 打撃合計
+  at_bats: number;
+  hits: number;
+  doubles: number;
+  triples: number;
+  home_runs: number;
+  rbis: number;
+  walks: number;
+  strikeouts: number;
+  stolen_bases: number;
+  sacrifice_hits: number;
+  // 投手合計
+  innings_pitched: number;
+  earned_runs: number;
+  hits_allowed: number;
+  walks_allowed: number;
+  strikeouts_pitched: number;
+  wins: number;
+  losses: number;
+  // 守備合計
+  putouts: number;
+  assists: number;
+  errors: number;
+  // 計算済み指標
+  batting_average: number | null;
+  on_base_percentage: number | null;
+  slugging_percentage: number | null;
+  ops: number | null;
+  era: number | null;
+  whip: number | null;
+  fielding_percentage: number | null;
+}
+
 // 身体測定
 export interface PlayerMeasurement {
   id: string;

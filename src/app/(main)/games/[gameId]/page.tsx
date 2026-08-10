@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
+import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import type { Game, GameLineup, PlayerGameStats, GameType, GameResult, InningScore } from "@/types";
 
@@ -369,9 +370,7 @@ export default function GameDetailPage() {
                           <td className="px-2 py-1.5 text-center">{s.rbis}</td>
                           <td className="px-2 py-1.5 text-center">{s.walks}</td>
                           <td className="px-2 py-1.5 text-center font-medium text-green-700">
-                            {s.at_bats > 0
-                              ? (s.hits / s.at_bats).toFixed(3)
-                              : "---"}
+                            {formatRate3(calcBattingAverage(s.hits, s.at_bats))}
                           </td>
                         </tr>
                       );

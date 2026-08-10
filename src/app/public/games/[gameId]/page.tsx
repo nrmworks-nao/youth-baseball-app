@@ -5,7 +5,11 @@ import ShareButtons from "./share-buttons";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import type { GameLineup } from "@/types";
 import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
-import { formatInningsPitched } from "@/lib/utils/baseball";
+import {
+  formatInningsPitched,
+  calcBattingAverage,
+  formatRate3,
+} from "@/lib/utils/baseball";
 
 // ============================================================
 // 型定義
@@ -396,9 +400,7 @@ export default async function PublicGameResultPage({
                         <td className="px-1 py-1.5 text-center">{s.rbis}</td>
                         <td className="px-1 py-1.5 text-center">{s.walks}</td>
                         <td className="px-1 py-1.5 text-center font-medium text-green-700">
-                          {s.at_bats > 0
-                            ? (s.hits / s.at_bats).toFixed(3)
-                            : "---"}
+                          {formatRate3(calcBattingAverage(s.hits, s.at_bats))}
                         </td>
                       </tr>
                     ))}

@@ -17,6 +17,12 @@ import {
   getTeamFitnessRecords,
 } from "@/lib/supabase/queries/players";
 import { METRIC_CONFIG, getVisibleMetrics } from "@/lib/utils/ranking-metrics";
+import {
+  calcBattingAverage,
+  calcOnBasePercentage,
+  calcSluggingPercentage,
+  calcOPS,
+} from "@/lib/utils/baseball";
 import type {
   PlayerGameStats,
   PlayerFitnessRecord,
@@ -223,7 +229,7 @@ export default function RankingPage() {
       switch (metric) {
         case "batting_avg":
           if (agg.at_bats === 0) continue;
-          value = agg.hits / agg.at_bats;
+          value = calcBattingAverage(agg.hits, agg.at_bats) ?? 0;
           break;
         case "home_runs":
           value = agg.home_runs;
@@ -236,12 +242,17 @@ export default function RankingPage() {
           break;
         case "ops": {
           if (agg.at_bats === 0) continue;
-          const obpDenom = agg.at_bats + agg.walks + agg.hbp + agg.sf;
-          const obp = obpDenom > 0 ? (agg.hits + agg.walks + agg.hbp) / obpDenom : 0;
-          const singles = agg.hits - agg.doubles - agg.triples - agg.home_runs;
-          const totalBases = singles + agg.doubles * 2 + agg.triples * 3 + agg.home_runs * 4;
-          const slg = agg.at_bats > 0 ? totalBases / agg.at_bats : 0;
-          value = obp + slg;
+          const obp =
+            calcOnBasePercentage(agg.hits, agg.walks, agg.hbp, agg.at_bats, agg.sf) ?? 0;
+          const slg =
+            calcSluggingPercentage(
+              agg.hits,
+              agg.doubles,
+              agg.triples,
+              agg.home_runs,
+              agg.at_bats
+            ) ?? 0;
+          value = calcOPS(obp, slg);
           break;
         }
         default:
