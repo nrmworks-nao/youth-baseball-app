@@ -238,6 +238,27 @@ export async function updateMatchRequestStatus(
       .eq("id", selectedDateId);
     if (dateError) throw dateError;
   }
+
+  // 承認時は両チームのカレンダーにイベントを自動登録（失敗しても承認自体は成立させる）
+  if (status === "accepted") {
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        await fetch("/api/inter-team/calendar", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ match_request_id: requestId }),
+        });
+      }
+    } catch (calendarError) {
+      console.error("カレンダー自動登録の呼び出しに失敗しました:", calendarError);
+    }
+  }
 }
 
 // === お気に入りチーム ===
