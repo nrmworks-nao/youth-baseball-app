@@ -1,9 +1,9 @@
 -- scorebooks Storage ポリシーを修正
--- 1. アップロードポリシー: director/coach に制限 + team_id_from_path でテナント分離
+-- 1. アップロードポリシー: director/coach に制限 + パス1階層目の teamId でテナント分離
 -- 2. 読み取りポリシー: is_active = TRUE を追加（退団済みメンバーのアクセスを遮断）
 
 -- ----------------------------------------------------------
--- upload ポリシー（director/coach に制限 + team_id_from_path によるテナント分離）
+-- upload ポリシー（director/coach に制限 + パス1階層目の teamId によるテナント分離）
 -- 旧ポリシー（全メンバーアップロード可）を削除し、再作成
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "scorebooks: team members can upload" ON storage.objects;
@@ -16,7 +16,7 @@ CREATE POLICY "scorebooks: director or coach can upload"
         bucket_id = 'scorebooks'
         AND EXISTS (
             SELECT 1 FROM public.team_members
-            WHERE team_members.team_id = storage.team_id_from_path(name)
+            WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
               AND team_members.user_id = auth.uid()
               AND team_members.is_active = TRUE
               AND team_members.permission_group IN ('director', 'coach')
@@ -25,7 +25,7 @@ CREATE POLICY "scorebooks: director or coach can upload"
 
 -- ----------------------------------------------------------
 -- read ポリシー: is_active = TRUE を追加（退団済みメンバーがスコアブック画像を閲覧できないよう強化）
--- 旧ポリシーは team_id_from_path を使用しているが is_active がなかったため再作成
+-- 旧ポリシーはテナント分離済みだが is_active がなかったため再作成
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "scorebooks: team members can read" ON storage.objects;
 
@@ -36,7 +36,7 @@ CREATE POLICY "scorebooks: team members can read"
         bucket_id = 'scorebooks'
         AND EXISTS (
             SELECT 1 FROM public.team_members
-            WHERE team_members.team_id = storage.team_id_from_path(name)
+            WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
               AND team_members.user_id = auth.uid()
               AND team_members.is_active = TRUE
         )

@@ -32,7 +32,7 @@ CREATE POLICY "albums: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND (
             team_members.permission_group IN ('director', 'publicity')
@@ -55,7 +55,7 @@ CREATE POLICY "avatars: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND (
             team_members.permission_group IN ('director', 'coach', 'vice_president')
@@ -78,7 +78,7 @@ CREATE POLICY "scorebooks: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND (
             team_members.permission_group IN ('director', 'coach')

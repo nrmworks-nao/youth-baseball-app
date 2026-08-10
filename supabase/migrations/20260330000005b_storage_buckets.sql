@@ -13,15 +13,12 @@ ON CONFLICT (id) DO UPDATE SET
   file_size_limit = EXCLUDED.file_size_limit;
 
 -- ============================================================
--- 2. ヘルパー関数: パスの1階層目からチームIDを取得
+-- 2. チームIDの取得方式
+--    パスの1階層目（{teamId}/...）を split_part で直接抽出する。
+--    以前はヘルパー関数 storage.team_id_from_path() を定義していたが、
+--    storage スキーマへの関数作成権限が SQL Editor にないため、
+--    split_part を直接使用する方式に変更。
 -- ============================================================
-CREATE OR REPLACE FUNCTION storage.team_id_from_path(path text)
-RETURNS uuid
-LANGUAGE sql
-IMMUTABLE
-AS $$
-  SELECT (split_part(path, '/', 1))::uuid;
-$$;
 
 -- ============================================================
 -- 3. RLS ポリシー（各バケット共通方針）
@@ -39,7 +36,7 @@ CREATE POLICY "albums: team members can read"
     bucket_id = 'albums'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -50,7 +47,7 @@ CREATE POLICY "albums: team members can upload"
     bucket_id = 'albums'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -63,7 +60,7 @@ CREATE POLICY "albums: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND team_members.permission_group IN ('team_admin', 'publicity')
       )
@@ -79,7 +76,7 @@ CREATE POLICY "avatars: team members can read"
     bucket_id = 'avatars'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -90,7 +87,7 @@ CREATE POLICY "avatars: team members can upload"
     bucket_id = 'avatars'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -103,7 +100,7 @@ CREATE POLICY "avatars: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND team_members.permission_group IN ('team_admin', 'publicity')
       )
@@ -119,7 +116,7 @@ CREATE POLICY "scorebooks: team members can read"
     bucket_id = 'scorebooks'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -130,7 +127,7 @@ CREATE POLICY "scorebooks: team members can upload"
     bucket_id = 'scorebooks'
     AND EXISTS (
       SELECT 1 FROM public.team_members
-      WHERE team_members.team_id = storage.team_id_from_path(name)
+      WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
         AND team_members.user_id = auth.uid()
     )
   );
@@ -143,7 +140,7 @@ CREATE POLICY "scorebooks: owner or admin/publicity can delete"
       owner = auth.uid()
       OR EXISTS (
         SELECT 1 FROM public.team_members
-        WHERE team_members.team_id = storage.team_id_from_path(name)
+        WHERE team_members.team_id = (split_part(name, '/', 1))::uuid
           AND team_members.user_id = auth.uid()
           AND team_members.permission_group IN ('team_admin', 'publicity')
       )
