@@ -20,16 +20,21 @@ import {
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { parseRRule, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
+import {
+  buildJstTimestamp,
+  formatJstDateInput,
+  formatJstTime,
+  getJstParts,
+} from "@/lib/utils/datetime";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
-  const d = new Date(dateStr);
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${WEEKDAY_LABELS[d.getDay()]}）${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  const { year, month, day, weekday } = getJstParts(dateStr);
+  return `${year}年${month}月${day}日（${WEEKDAY_LABELS[weekday]}）${formatJstTime(dateStr)}`;
 }
 
 function formatTimeOnly(dateStr: string) {
-  const d = new Date(dateStr);
-  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  return formatJstTime(dateStr);
 }
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
@@ -64,19 +69,13 @@ function EditEventModal({
   onClose: () => void;
   onUpdated: () => void;
 }) {
-  const startDate = new Date(event.start_at);
-  const endDate = event.end_at ? new Date(event.end_at) : startDate;
-
+  // フォームの初期値は JST の壁時計で復元する
   const [title, setTitle] = useState(event.title);
   const [eventType, setEventType] = useState<EventType>(event.event_type);
-  const [date, setDate] = useState(
-    `${startDate.getFullYear()}-${(startDate.getMonth() + 1).toString().padStart(2, "0")}-${startDate.getDate().toString().padStart(2, "0")}`
-  );
-  const [startTime, setStartTime] = useState(
-    `${startDate.getHours().toString().padStart(2, "0")}:${startDate.getMinutes().toString().padStart(2, "0")}`
-  );
+  const [date, setDate] = useState(formatJstDateInput(event.start_at));
+  const [startTime, setStartTime] = useState(formatJstTime(event.start_at));
   const [endTime, setEndTime] = useState(
-    `${endDate.getHours().toString().padStart(2, "0")}:${endDate.getMinutes().toString().padStart(2, "0")}`
+    formatJstTime(event.end_at ?? event.start_at)
   );
   const [location, setLocation] = useState(event.location || "");
   const [description, setDescription] = useState(event.description || "");
@@ -87,11 +86,9 @@ function EditEventModal({
   );
   const [meetingPlace, setMeetingPlace] = useState(event.meeting_place || "");
   const [itemsToBring, setItemsToBring] = useState(event.items_to_bring || "");
-  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState(() => {
-    if (!event.rsvp_deadline) return "";
-    const d = new Date(event.rsvp_deadline);
-    return `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, "0")}-${d.getDate().toString().padStart(2, "0")}`;
-  });
+  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState(() =>
+    event.rsvp_deadline ? formatJstDateInput(event.rsvp_deadline) : ""
+  );
   const [rsvpDeadlineTime, setRsvpDeadlineTime] = useState(() => {
     if (!event.rsvp_deadline) return "18:00";
     return formatTimeOnly(event.rsvp_deadline);
@@ -138,8 +135,9 @@ function EditEventModal({
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const startAt = `${date}T${startTime}:00`;
-      const endAt = `${date}T${endTime}:00`;
+      // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
+      const startAt = buildJstTimestamp(date, startTime);
+      const endAt = buildJstTimestamp(date, endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -155,10 +153,12 @@ function EditEventModal({
         location: location.trim() || undefined,
         start_at: startAt,
         end_at: endAt,
-        meeting_time: meetingTime ? `${date}T${meetingTime}:00` : null,
+        meeting_time: meetingTime ? buildJstTimestamp(date, meetingTime) : null,
         meeting_place: meetingPlace.trim() || null,
         items_to_bring: itemsToBring.trim() || null,
-        rsvp_deadline: rsvpDeadlineDate ? `${rsvpDeadlineDate}T${rsvpDeadlineTime}:00` : null,
+        rsvp_deadline: rsvpDeadlineDate
+          ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
+          : null,
         recurrence_rule: rrule ?? null,
       });
 

@@ -15,6 +15,12 @@ import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
 import { expandRecurringEvents, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
+import {
+  buildJstTimestamp,
+  formatDateInput,
+  formatJstTime,
+  getJstParts,
+} from "@/lib/utils/datetime";
 import type { Event, EventType } from "@/types";
 
 type ViewMode = "month" | "list";
@@ -39,13 +45,12 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
 };
 
 function formatTime(dateStr: string) {
-  const d = new Date(dateStr);
-  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  return formatJstTime(dateStr);
 }
 
 function formatDateFull(dateStr: string) {
-  const d = new Date(dateStr);
-  return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY_LABELS[d.getDay()]}）`;
+  const { month, day, weekday } = getJstParts(dateStr);
+  return `${month}/${day}（${WEEKDAY_LABELS[weekday]}）`;
 }
 
 function getDaysInMonth(year: number, month: number) {
@@ -60,10 +65,6 @@ function isPastEvent(startAt: string) {
   return new Date(startAt) < new Date();
 }
 
-/** <input type="date"> の value 形式（YYYY-MM-DD）に変換する */
-function toDateInputValue(year: number, month: number, day: number) {
-  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-}
 
 function EventTypeBadge({ type }: { type: string }) {
   const label = EVENT_TYPE_LABELS[type] || "その他";
@@ -80,7 +81,11 @@ export default function CalendarPage() {
   const { canCreateEvent } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [viewMode, setViewMode] = useState<ViewMode>("month");
-  const [currentDate, setCurrentDate] = useState(new Date());
+  // 表示中の年月（JST 基準。日付部分は使わないため常に 1 日）
+  const [currentDate, setCurrentDate] = useState(() => {
+    const { year, month } = getJstParts(new Date());
+    return new Date(year, month - 1, 1);
+  });
   const [showCreateModal, setShowCreateModal] = useState(false);
   // 日付セルクリック時に作成モーダルへ渡す初期日付（YYYY-MM-DD）。「+新規」からは空文字
   const [createInitialDate, setCreateInitialDate] = useState("");
@@ -129,12 +134,12 @@ export default function CalendarPage() {
   const expandedEvents = expandRecurringEvents(events, rangeStart, rangeEnd);
 
   const monthEvents = expandedEvents.filter((e) => {
-    const d = new Date(e.start_at);
-    return d.getFullYear() === year && d.getMonth() === month;
+    const { year: eventYear, month: eventMonth } = getJstParts(e.start_at);
+    return eventYear === year && eventMonth === month + 1;
   });
 
   const getEventsForDay = (day: number) => {
-    return monthEvents.filter((e) => new Date(e.start_at).getDate() === day);
+    return monthEvents.filter((e) => getJstParts(e.start_at).day === day);
   };
 
   const openCreateModal = (initialDate = "") => {
@@ -143,7 +148,7 @@ export default function CalendarPage() {
   };
 
   const handleDayClick = (day: number) => {
-    openCreateModal(toDateInputValue(year, month, day));
+    openCreateModal(formatDateInput(year, month, day));
   };
 
   const handleEventCreated = () => {
@@ -418,8 +423,9 @@ function CreateEventModal({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("ログインが必要です");
 
-      const startAt = `${date}T${startTime}:00`;
-      const endAt = `${date}T${endTime}:00`;
+      // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
+      const startAt = buildJstTimestamp(date, startTime);
+      const endAt = buildJstTimestamp(date, endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -437,10 +443,12 @@ function CreateEventModal({
         start_at: startAt,
         end_at: endAt,
         created_by: user.id,
-        meeting_time: meetingTime ? `${date}T${meetingTime}:00` : undefined,
+        meeting_time: meetingTime ? buildJstTimestamp(date, meetingTime) : undefined,
         meeting_place: meetingPlace.trim() || undefined,
         items_to_bring: itemsToBring.trim() || undefined,
-        rsvp_deadline: rsvpDeadlineDate ? `${rsvpDeadlineDate}T${rsvpDeadlineTime}:00` : undefined,
+        rsvp_deadline: rsvpDeadlineDate
+          ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
+          : undefined,
         recurrence_rule: rrule,
       });
 

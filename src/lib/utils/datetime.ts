@@ -1,0 +1,80 @@
+/**
+ * 日時ユーティリティ（JST 固定）
+ *
+ * DB の events.start_at / end_at などは TIMESTAMPTZ（UTC の絶対時刻）で保存される。
+ * オフセットなしの文字列（例: "2026-08-11T08:00:00"）を渡すと DB のタイムゾーン設定
+ * （Supabase は UTC）で解釈され、JST 表示時に +9 時間ずれるため、
+ * 保存時は必ず JST オフセット付きの文字列を組み立てること。
+ *
+ * 本アプリは日本の少年野球チーム向けのため、表示側もデバイスのタイムゾーンに
+ * 依存させず JST (Asia/Tokyo) 固定で扱う。日本は夏時間を採用していないので、
+ * 固定オフセット +09:00 で厳密に計算できる。
+ */
+
+/** JST の UTC オフセット（ISO 8601 表記） */
+export const JST_OFFSET = "+09:00";
+
+/** JST の UTC オフセット（ミリ秒） */
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/**
+ * 日付（YYYY-MM-DD）と時刻（HH:mm）を JST として解釈した TIMESTAMPTZ 文字列にする
+ *
+ * 例: buildJstTimestamp("2026-08-11", "08:00") => "2026-08-11T08:00:00+09:00"
+ */
+export function buildJstTimestamp(date: string, time: string): string {
+  return `${date}T${time}:00${JST_OFFSET}`;
+}
+
+/**
+ * UTC の絶対時刻を「JST の壁時計を UTC フィールドに載せた Date」に変換する
+ *
+ * rrule のように UTC 基準で日付計算を行うライブラリを JST 基準で動かすために使う。
+ * 変換後の Date は getUTCFullYear() などで JST の年月日時分を読み出せる。
+ */
+export function toJstWallClock(value: string | Date): Date {
+  const d = typeof value === "string" ? new Date(value) : value;
+  return new Date(d.getTime() + JST_OFFSET_MS);
+}
+
+/** toJstWallClock の逆変換（JST 壁時計 Date → UTC の絶対時刻） */
+export function fromJstWallClock(wallClock: Date): Date {
+  return new Date(wallClock.getTime() - JST_OFFSET_MS);
+}
+
+/** UTC の絶対時刻を JST の壁時計成分に分解する（month は 1 始まり、weekday は 0=日） */
+export function getJstParts(value: string | Date): {
+  year: number;
+  month: number;
+  day: number;
+  hours: number;
+  minutes: number;
+  weekday: number;
+} {
+  const w = toJstWallClock(value);
+  return {
+    year: w.getUTCFullYear(),
+    month: w.getUTCMonth() + 1,
+    day: w.getUTCDate(),
+    hours: w.getUTCHours(),
+    minutes: w.getUTCMinutes(),
+    weekday: w.getUTCDay(),
+  };
+}
+
+/** <input type="date"> の value 形式（YYYY-MM-DD）を年月日から組み立てる（monthIndex は 0 始まり） */
+export function formatDateInput(year: number, monthIndex: number, day: number): string {
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** JST の日付を <input type="date"> の value 形式（YYYY-MM-DD）にする */
+export function formatJstDateInput(value: string | Date): string {
+  const { year, month, day } = getJstParts(value);
+  return formatDateInput(year, month - 1, day);
+}
+
+/** JST の時刻を HH:mm 形式にする（<input type="time"> の value 形式と共通） */
+export function formatJstTime(value: string | Date): string {
+  const { hours, minutes } = getJstParts(value);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}

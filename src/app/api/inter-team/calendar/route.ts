@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
+import { buildJstTimestamp } from "@/lib/utils/datetime";
 
 /**
  * 練習試合承認時のカレンダー自動登録API（F-INTER-004）
@@ -129,15 +130,15 @@ export async function POST(request: NextRequest) {
     const fromTeamName = teamsMap.get(matchRequest.from_team_id) ?? "相手チーム";
     const toTeamName = teamsMap.get(matchRequest.to_team_id) ?? "相手チーム";
 
-    // 日時を構築（既存のイベント作成と同じローカル日時形式）
+    // 日時を構築（JST として解釈させる。オフセットなしだと DB 側で UTC 扱いになる）
     const startTime = selectedDate.start_time
       ? normalizeTime(selectedDate.start_time)
       : "09:00";
     const endTime = selectedDate.end_time
       ? normalizeTime(selectedDate.end_time)
       : addHours(startTime, 3);
-    const startAt = `${selectedDate.proposed_date}T${startTime}:00`;
-    const endAt = `${selectedDate.proposed_date}T${endTime}:00`;
+    const startAt = buildJstTimestamp(selectedDate.proposed_date, startTime);
+    const endAt = buildJstTimestamp(selectedDate.proposed_date, endTime);
 
     const description = "チーム間マッチングで確定した練習試合です";
 
@@ -172,8 +173,8 @@ export async function POST(request: NextRequest) {
       .select("id, team_id, title")
       .in("team_id", [matchRequest.from_team_id, matchRequest.to_team_id])
       .eq("event_type", "practice_game")
-      .gte("start_at", `${selectedDate.proposed_date}T00:00:00`)
-      .lte("start_at", `${selectedDate.proposed_date}T23:59:59`);
+      .gte("start_at", buildJstTimestamp(selectedDate.proposed_date, "00:00"))
+      .lte("start_at", buildJstTimestamp(selectedDate.proposed_date, "23:59"));
     if (existingError) {
       console.error("既存イベントの確認エラー:", existingError);
       return NextResponse.json(

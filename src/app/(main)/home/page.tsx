@@ -15,6 +15,7 @@ import {
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
+import { formatJstTime, getJstParts } from "@/lib/utils/datetime";
 import type {
   PostPriority,
   LatestPost,
@@ -40,21 +41,13 @@ const PRIORITY_CONFIG: Record<
 };
 
 function formatDate(dateStr: string) {
-  const date = new Date(dateStr);
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
+  const { month, day, weekday } = getJstParts(dateStr);
   const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-  const weekday = weekdays[date.getDay()];
-  const hours = date.getHours().toString().padStart(2, "0");
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  return `${month}/${day}（${weekday}）${hours}:${minutes}`;
+  return `${month}/${day}（${weekdays[weekday]}）${formatJstTime(dateStr)}`;
 }
 
 function formatTimeOnly(dateStr: string) {
-  const date = new Date(dateStr);
-  const hours = date.getHours().toString().padStart(2, "0");
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  return `${hours}:${minutes}`;
+  return formatJstTime(dateStr);
 }
 
 function formatPostDate(dateStr: string) {

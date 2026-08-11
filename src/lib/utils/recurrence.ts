@@ -1,5 +1,11 @@
 import { RRule } from "rrule";
+import { toJstWallClock, fromJstWallClock } from "./datetime";
 import type { Event } from "@/types";
+
+/** Date を RRULE の日時表記（YYYYMMDDTHHMMSSZ）にする */
+function toRRuleDateTime(d: Date): string {
+  return `${d.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`;
+}
 
 // 曜日ラベル（共通定数）
 export const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
@@ -13,8 +19,9 @@ export type RecurrenceEndType = "count" | "until";
 /**
  * RRULE 文字列を構築する
  *
- * 注意: DTSTART の UTC 変換はクライアントのローカルタイムゾーンに依存するため、
- * サーバーサイドで展開する場合は UTC 基準で日付を算出すること。
+ * 繰り返しの曜日・日付は JST の壁時計基準で解釈する（expandRecurringEvents と同基準）。
+ * UTC 基準で展開すると、JST 09:00 より前の予定は UTC では前日になり、
+ * 「毎週土曜 8:00」が日曜にずれてしまうため。
  */
 export function buildRRule(params: {
   recurrenceType: RecurrenceType;
@@ -47,8 +54,8 @@ export function buildRRule(params: {
   if (recurrenceEndType === "count") {
     parts.push(`COUNT=${safeCount}`);
   } else if (recurrenceUntil) {
-    const untilDate = new Date(recurrenceUntil + "T23:59:59");
-    parts.push(`UNTIL=${untilDate.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`);
+    // 展開時と同じ JST 壁時計基準で UNTIL を組み立てる（終了日の 23:59:59 JST まで）
+    parts.push(`UNTIL=${recurrenceUntil.replace(/-/g, "")}T235959Z`);
   }
   return parts.join(";");
 }
@@ -66,20 +73,28 @@ export function expandRecurringEvents(
       continue;
     }
     try {
+      // rrule は UTC 基準で日付・曜日を判定するため、JST の壁時計を UTC フィールドに
+      // 載せ替えた Date で展開し、得られた発生日時を UTC の絶対時刻へ戻す
       const rule = RRule.fromString(
-        `DTSTART:${new Date(event.start_at).toISOString().replace(/[-:]/g, "").split(".")[0]}Z\nRRULE:${event.recurrence_rule}`
+        `DTSTART:${toRRuleDateTime(toJstWallClock(event.start_at))}\nRRULE:${event.recurrence_rule}`
       );
-      const occurrences = rule.between(rangeStart, rangeEnd, true);
+      const wallOccurrences = rule.between(
+        toJstWallClock(rangeStart),
+        toJstWallClock(rangeEnd),
+        true
+      );
       const originalStart = new Date(event.start_at);
       const duration = event.end_at
         ? new Date(event.end_at).getTime() - originalStart.getTime()
         : 0;
 
-      for (const occurrence of occurrences) {
+      for (const wallOccurrence of wallOccurrences) {
+        const occurrence = fromJstWallClock(wallOccurrence);
         const diff = occurrence.getTime() - originalStart.getTime();
         result.push({
           ...event,
-          id: `${event.id}_${occurrence.toISOString().split("T")[0]}`,
+          // ID には JST の日付を使う（UTC 日付だと 09:00 前の予定が前日扱いになる）
+          id: `${event.id}_${wallOccurrence.toISOString().split("T")[0]}`,
           start_at: occurrence.toISOString(),
           end_at: duration
             ? new Date(occurrence.getTime() + duration).toISOString()
