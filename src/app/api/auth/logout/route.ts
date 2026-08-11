@@ -14,8 +14,12 @@ import { createServerClient } from "@/lib/supabase/server";
  */
 export async function POST(request: NextRequest) {
   // CSRF対策: Origin ヘッダーが存在する場合は Host と一致することを検証する。
-  // sameSite=lax は「第三者サイトからのサブリソース要求への Cookie 添付」しか
-  // 防がず、top-level の form POST では Cookie が添付されるため明示検証が必要。
+  // sameSite=lax はクロスサイトの form POST への Cookie 添付を防ぐが、本APIは
+  // Cookie がなくても副作用（セッション失効・Cookie 削除）を持つため、第三者サイト
+  // からの top-level form POST はそれだけで実行され、レスポンスの Set-Cookie
+  // （削除）も first-party 文脈で適用されてしまう。加えて same-site だが
+  // cross-origin のケース（サブドメイン侵害等）や SameSite 未対応のレガシー
+  // ブラウザへの多層防御として、Origin と Host の一致を明示検証する。
   // Origin ヘッダーが無いリクエスト（同一オリジンのナビゲーション等）は許可する。
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
