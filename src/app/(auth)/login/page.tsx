@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
@@ -48,14 +48,23 @@ export default function LoginPage() {
     error: "",
   });
 
+  // ログアウト直後フラグの読み取り結果（null = 未読み取り）。
+  // dev の StrictMode では useEffect が2回実行され、1回目の削除で2回目が
+  // フラグなし扱いになるため、読み取り+削除を useRef で1回に固定する。
+  const justLoggedOutRef = useRef<boolean | null>(null);
+
   useEffect(() => {
     // ログアウト直後フラグを確認（消費は1回きり。リロードで通常動作に戻る）
     // LINEアプリ内ブラウザでは liff.logout 後も liff.init でLINEセッションが復活するため、
     // フラグがある場合は自動再ログインを行わず、通常のログインボタン表示に落とす
-    const justLoggedOut = sessionStorage.getItem("just_logged_out") === "1";
-    if (justLoggedOut) {
-      sessionStorage.removeItem("just_logged_out");
+    if (justLoggedOutRef.current === null) {
+      justLoggedOutRef.current =
+        sessionStorage.getItem("just_logged_out") === "1";
+      if (justLoggedOutRef.current) {
+        sessionStorage.removeItem("just_logged_out");
+      }
     }
+    const justLoggedOut = justLoggedOutRef.current;
 
     const init = async () => {
       try {

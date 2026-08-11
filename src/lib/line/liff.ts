@@ -216,16 +216,21 @@ export async function getLineProfile() {
  */
 export async function logout(): Promise<void> {
   // Supabase クライアント側セッションを破棄
-  try {
-    const supabase = getSupabase();
-    await supabase.auth.signOut();
-  } catch (error) {
-    console.error("Supabaseサインアウトに失敗しました:", error);
+  // signOut は例外を throw せず { error } を返すため、戻り値で失敗を検知する。
+  // 失敗しても logout API のサーバー側失効で補完されるため続行する。
+  const supabase = getSupabase();
+  const { error: signOutError } = await supabase.auth.signOut();
+  if (signOutError) {
+    console.error("Supabaseサインアウトに失敗しました:", signOutError);
   }
 
   // httpOnly の認証CookieはJSから削除できないため、サーバーAPIで削除する
+  // （サーバー側で refresh token の失効も best-effort で実行される）
   try {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const res = await fetch("/api/auth/logout", { method: "POST" });
+    if (!res.ok) {
+      console.error("認証Cookieの削除に失敗しました: HTTP", res.status);
+    }
   } catch (error) {
     console.error("認証Cookieの削除に失敗しました:", error);
   }
