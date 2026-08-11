@@ -60,6 +60,11 @@ function isPastEvent(startAt: string) {
   return new Date(startAt) < new Date();
 }
 
+/** <input type="date"> の value 形式（YYYY-MM-DD）に変換する */
+function toDateInputValue(year: number, month: number, day: number) {
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 function EventTypeBadge({ type }: { type: string }) {
   const label = EVENT_TYPE_LABELS[type] || "その他";
   const colors = EVENT_TYPE_COLORS[type] || EVENT_TYPE_COLORS.other;
@@ -77,6 +82,8 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [currentDate, setCurrentDate] = useState(new Date());
   const [showCreateModal, setShowCreateModal] = useState(false);
+  // 日付セルクリック時に作成モーダルへ渡す初期日付（YYYY-MM-DD）。「+新規」からは空文字
+  const [createInitialDate, setCreateInitialDate] = useState("");
   const [events, setEvents] = useState<Event[]>([]);
   const [attendanceCounts, setAttendanceCounts] = useState<Record<string, { players: number; parents: number }>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -130,10 +137,21 @@ export default function CalendarPage() {
     return monthEvents.filter((e) => new Date(e.start_at).getDate() === day);
   };
 
+  const openCreateModal = (initialDate = "") => {
+    setCreateInitialDate(initialDate);
+    setShowCreateModal(true);
+  };
+
+  const handleDayClick = (day: number) => {
+    openCreateModal(toDateInputValue(year, month, day));
+  };
+
   const handleEventCreated = () => {
     setShowCreateModal(false);
     fetchEvents();
   };
+
+  const canCreate = canCreateEvent();
 
   if (teamLoading || isLoading) {
     return <Loading text="カレンダーを読み込み中..." />;
@@ -167,8 +185,8 @@ export default function CalendarPage() {
             </button>
           ))}
         </div>
-        {canCreateEvent() && (
-          <Button size="sm" onClick={() => setShowCreateModal(true)}>
+        {canCreate && (
+          <Button size="sm" onClick={() => openCreateModal()}>
             + 新規
           </Button>
         )}
@@ -224,10 +242,19 @@ export default function CalendarPage() {
               const dayEvents = getEventsForDay(day);
               const dayOfWeek = (firstDay + i) % 7;
               return (
-                <div key={day} className="min-h-[80px] border-t border-gray-100 p-1">
+                <div key={day} className="relative min-h-[80px] border-t border-gray-100 p-1">
+                  {/* セル全体を新規作成のタップ領域にする（イベント名リンクのみ詳細へ遷移） */}
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => handleDayClick(day)}
+                      aria-label={`${month + 1}月${day}日の予定を作成`}
+                      className="absolute inset-0 z-0 cursor-pointer rounded transition-colors hover:bg-green-50 active:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-500"
+                    />
+                  )}
                   <div
                     className={cn(
-                      "text-xs font-medium",
+                      "pointer-events-none relative text-xs font-medium",
                       dayOfWeek === 0 ? "text-red-500" : dayOfWeek === 6 ? "text-blue-500" : "text-gray-700"
                     )}
                   >
@@ -244,7 +271,7 @@ export default function CalendarPage() {
                         key={event.id}
                         href={`/calendar/${baseId}`}
                         className={cn(
-                          "mt-0.5 block rounded px-1 text-[10px] leading-4",
+                          "relative mt-0.5 block rounded px-1 text-[10px] leading-4",
                           past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`
                         )}
                       >
@@ -262,7 +289,9 @@ export default function CalendarPage() {
                     );
                   })}
                   {dayEvents.length > 2 && (
-                    <p className="text-[10px] text-gray-400">+{dayEvents.length - 2}</p>
+                    <p className="pointer-events-none relative text-[10px] text-gray-400">
+                      +{dayEvents.length - 2}
+                    </p>
                   )}
                 </div>
               );
@@ -329,6 +358,7 @@ export default function CalendarPage() {
       {showCreateModal && currentTeam && (
         <CreateEventModal
           teamId={currentTeam.id}
+          initialDate={createInitialDate}
           onClose={() => setShowCreateModal(false)}
           onCreated={handleEventCreated}
         />
@@ -339,16 +369,19 @@ export default function CalendarPage() {
 
 function CreateEventModal({
   teamId,
+  initialDate = "",
   onClose,
   onCreated,
 }: {
   teamId: string;
+  /** カレンダーの日付セルから開いた場合の初期日付（YYYY-MM-DD） */
+  initialDate?: string;
   onClose: () => void;
   onCreated: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [eventType, setEventType] = useState<EventType>("practice");
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(initialDate);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("12:00");
   const [location, setLocation] = useState("");
