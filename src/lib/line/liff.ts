@@ -207,29 +207,44 @@ export async function getLineProfile() {
 }
 
 /**
- * ログアウト
+ * ログアウト（共通処理）
+ *
+ * Supabaseセッション破棄 → サーバーセッションCookie削除（httpOnlyのためAPI経由）
+ * → LIFFログアウト → セッションフラグ整理 の順で実行する。
+ * 各手順が失敗してもログアウトは続行する（常に完了させる）。
+ * 画面遷移は呼び出し側で行うこと。
  */
 export async function logout(): Promise<void> {
-  // Supabase サインアウト
-  const supabase = getSupabase();
-  await supabase.auth.signOut();
-
-  // 認証Cookieを削除
-  document.cookie =
-    "sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-  document.cookie =
-    "sb-refresh-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-
-  if (liff.isLoggedIn()) {
-    liff.logout();
+  // Supabase クライアント側セッションを破棄
+  try {
+    const supabase = getSupabase();
+    await supabase.auth.signOut();
+  } catch (error) {
+    console.error("Supabaseサインアウトに失敗しました:", error);
   }
 
-  // 認証フラグをクリア
+  // httpOnly の認証CookieはJSから削除できないため、サーバーAPIで削除する
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch (error) {
+    console.error("認証Cookieの削除に失敗しました:", error);
+  }
+
+  // LIFFセッションをログアウト
+  try {
+    if (isInitialized && liff.isLoggedIn()) {
+      liff.logout();
+    }
+  } catch {
+    // LIFFログアウト失敗は無視
+  }
+
   if (typeof window !== "undefined") {
+    // 認証試行フラグをクリア（ログイン画面での誤発火防止）
     sessionStorage.removeItem("liff_auth_started");
+    // ログアウト直後フラグを設定（ログイン画面の自動再ログイン抑止用）
+    sessionStorage.setItem("just_logged_out", "1");
   }
-
-  window.location.href = "/login";
 }
 
 /**

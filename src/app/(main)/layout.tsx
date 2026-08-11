@@ -31,8 +31,7 @@ import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
-import { isLiffInitialized } from "@/lib/line/liff";
-import liff from "@line/liff";
+import { logout } from "@/lib/line/liff";
 
 const TAB_ITEMS = [
   {
@@ -238,21 +237,7 @@ function SidebarLogoutButton() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      await supabase.auth.signOut();
-
-      // Cookie削除
-      document.cookie = "sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-      document.cookie = "sb-refresh-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-
-      // LIFF初期化済みの場合はLINEもログアウト
-      try {
-        if (isLiffInitialized() && liff.isLoggedIn()) {
-          liff.logout();
-        }
-      } catch {
-        // LIFFログアウト失敗は無視
-      }
-
+      await logout();
       window.location.href = "/login";
     } catch {
       setIsLoggingOut(false);

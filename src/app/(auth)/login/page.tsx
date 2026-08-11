@@ -49,6 +49,14 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
+    // ログアウト直後フラグを確認（消費は1回きり。リロードで通常動作に戻る）
+    // LINEアプリ内ブラウザでは liff.logout 後も liff.init でLINEセッションが復活するため、
+    // フラグがある場合は自動再ログインを行わず、通常のログインボタン表示に落とす
+    const justLoggedOut = sessionStorage.getItem("just_logged_out") === "1";
+    if (justLoggedOut) {
+      sessionStorage.removeItem("just_logged_out");
+    }
+
     const init = async () => {
       try {
         await initializeLiff();
@@ -65,7 +73,9 @@ export default function LoginPage() {
         }));
 
         // LINEログイン後のコールバック処理
-        if (isLiffLoggedIn()) {
+        // （ログアウト直後は自動再ログインしない。ユーザーが明示的に
+        //   「LINEでログイン」をタップすれば従来どおりログイン可能）
+        if (isLiffLoggedIn() && !justLoggedOut) {
           setIsLoggingIn(true);
           setDebug((prev) => ({
             ...prev,

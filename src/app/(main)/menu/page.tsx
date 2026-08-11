@@ -23,9 +23,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { Loading } from "@/components/ui/loading";
 import { cn } from "@/lib/utils/cn";
-import { supabase } from "@/lib/supabase/client";
-import { isLiffInitialized } from "@/lib/line/liff";
-import liff from "@line/liff";
+import { logout } from "@/lib/line/liff";
 
 type MenuItem = {
   href: string;
@@ -76,21 +74,7 @@ export default function MenuPage() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      await supabase.auth.signOut();
-
-      // Cookie削除
-      document.cookie = "sb-access-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-      document.cookie = "sb-refresh-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-
-      // LIFF初期化済みの場合はLINEもログアウト
-      try {
-        if (isLiffInitialized() && liff.isLoggedIn()) {
-          liff.logout();
-        }
-      } catch {
-        // LIFFログアウト失敗は無視
-      }
-
+      await logout();
       window.location.href = "/login";
     } catch {
       setIsLoggingOut(false);
