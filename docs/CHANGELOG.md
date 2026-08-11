@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-11（ログアウトセッション修正）
+
+> ブランチ `fix/logout-session`（コミット範囲 972595e..20b7328）。レビュー反復3回で全2レビュワー（security-auditor / code-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
+
+### Fixed
+- **ログアウト後に自動でホーム画面へ戻ってしまう問題を修正**: 原因は (1) httpOnly の認証Cookie（`sb-access-token` / `sb-refresh-token`）を `document.cookie` で削除しようとして無言で失敗し、サーバーセッションが残存していたこと、(2) ログイン画面が LIFF セッション残存時に無条件で自動再ログインしていたことの複合
+  - 新規 `POST /api/auth/logout`（`src/app/api/auth/logout/route.ts`）: httpOnly 認証Cookie をサーバーサイドで削除（設定時と同一属性で削除）+ `admin.signOut` による refresh token 失効（best-effort。失敗しても Cookie 削除と 200 応答は必ず行う）+ CSRF 対策として Origin / Host の一致検証（Cookie なしでも副作用を持つ API のため、sameSite=lax に加えた多層防御）
+  - ログアウト処理を `src/lib/line/liff.ts` の `logout()` に一本化（サイドバー `src/app/(main)/layout.tsx`・メニュー `src/app/(main)/menu/page.tsx` の各自実装を置換。画面遷移は呼び出し側の責務）
+  - `just_logged_out` フラグ（sessionStorage・読み取り1回きりで消費）によりログイン画面の自動再ログインを抑止。ユーザーが明示的に「LINEでログイン」をタップすれば従来どおりログイン可能
+  - `supabase.auth.signOut()` の silent fail を解消（戻り値 `{ error }` を検知してログ出力。失敗時もサーバー側失効で補完）
+
+---
+
 ## [Unreleased] - 2026-08-11（メールアドレス・パスワード後設定）
 
 > ブランチ `feature/auth-email-password`（コミット範囲 31d4393..4e0fa5b）。レビュー反復3回で全3レビュワー（security-auditor / ui-reviewer / code-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
