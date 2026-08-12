@@ -2,6 +2,7 @@
 
 import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
+import { canManagePlayersRole } from "@/lib/utils/roles";
 
 // チーム間連携管理権限のロールセット（canManageInterTeam と同期）
 export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
@@ -121,12 +122,10 @@ export function usePermission(
     return hasPermission(MANAGEMENT_TIER_GROUPS);
   }, [hasPermission]);
 
-  // 選手（子供）の登録・編集・退団権限
-  // 子供の個人情報を直接操作するため、監督(director)とサイト管理者に限定する
-  // （API 側 /api/teams/players の認可条件と一致させること）
+  // 選手（子供）の登録・編集・退団権限（条件は roles.ts に集約）
   const canManagePlayers = useCallback((): boolean => {
-    return hasPermission(["director"]);
-  }, [hasPermission]);
+    return canManagePlayersRole(currentPermission, isAdminFlag);
+  }, [currentPermission, isAdminFlag]);
 
   // 権限レベルの取得（数値が小さいほど強い権限）
   const getPermissionLevel = useCallback((): number => {

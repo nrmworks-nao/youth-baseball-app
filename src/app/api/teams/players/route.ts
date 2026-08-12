@@ -15,7 +15,7 @@ import {
   PLAYER_NAME_MAX_LENGTH,
   PLAYER_NUMBER_MAX,
   PLAYER_NUMBER_MIN,
-  POSITION_VALUES,
+  normalizePosition,
   RELATIONSHIP_VALUES,
   THROWING_VALUES,
 } from "@/lib/utils/player-options";
@@ -89,6 +89,9 @@ function normalizePlayerInput(
   input: PlayerInput,
   { requireName }: { requireName: boolean }
 ): Partial<PlayerColumns> | string {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return "選手情報の形式が不正です";
+  }
   const result: Partial<PlayerColumns> = {};
 
   if (requireName || "name" in input) {
@@ -117,9 +120,16 @@ function normalizePlayerInput(
   }
 
   if ("position" in input) {
-    const parsed = parseOptionalEnum(input.position, POSITION_VALUES);
-    if (!parsed.ok) return "ポジションの値が不正です";
-    result.position = parsed.value;
+    if (input.position == null || input.position === "") {
+      result.position = null;
+    } else if (typeof input.position !== "string") {
+      return "ポジションの値が不正です";
+    } else {
+      // 招待フロー等で登録された旧カタカナ表記も受理し、現行表記に正規化する
+      const normalizedPosition = normalizePosition(input.position);
+      if (!normalizedPosition) return "ポジションの値が不正です";
+      result.position = normalizedPosition;
+    }
   }
 
   if ("throwing_hand" in input) {
@@ -137,6 +147,9 @@ function normalizePlayerInput(
   return result;
 }
 
+/** 選手一覧の閲覧資格。member はチーム内、invite は参加前の招待コード提示者 */
+type PlayerListAccess = "member" | "invite" | null;
+
 /**
  * GET の認可: 対象チームの在籍メンバー、または有効な招待コードの提示者。
  *
@@ -150,20 +163,20 @@ async function authorizePlayerListAccess(
   req: Request,
   teamId: string,
   inviteCode: string | null
-): Promise<boolean> {
+): Promise<PlayerListAccess> {
   const userId = await resolveRequester(supabaseAdmin, req);
   if (userId && (await isActiveTeamMember(supabaseAdmin, userId, teamId))) {
-    return true;
+    return "member";
   }
 
   if (inviteCode) {
     // 期限切れの招待コードで子供の氏名を列挙されないよう、
     // コード一致だけでなく有効期限も検証する（共通ヘルパー）
     const invitedTeam = await findTeamByValidInviteCode(supabaseAdmin, inviteCode);
-    if (invitedTeam && invitedTeam.id === teamId) return true;
+    if (invitedTeam && invitedTeam.id === teamId) return "invite";
   }
 
-  return false;
+  return null;
 }
 
 export async function GET(req: Request) {
@@ -175,22 +188,28 @@ export async function GET(req: Request) {
     if (!teamId) return jsonError("チームIDが必要です", 400);
 
     const supabaseAdmin = createAdminClient();
-    const authorized = await authorizePlayerListAccess(
+    const access = await authorizePlayerListAccess(
       supabaseAdmin,
       req,
       teamId,
       inviteCode
     );
-    if (!authorized) {
+    if (!access) {
       return jsonError("選手一覧を取得する権限がありません", 403);
     }
 
-    // 選手の選択に必要な最小限の項目のみ返す（生年月日・写真などは含めない）
+    // 選手の選択に必要な最小限の項目のみ返す（生年月日・写真などは含めない）。
+    // 保護者の実名は在籍メンバーにのみ返す。参加前（招待コードのみ）の相手には、
+    // どの子に保護者が登録済みかを示す続柄だけを返し、全家庭の保護者名が
+    // 招待リンク所持者に渡らないようにする。
+    const guardianColumns =
+      access === "member"
+        ? "user_children(relationship, users:user_id(display_name))"
+        : "user_children(relationship)";
+
     const { data: players, error } = await supabaseAdmin
       .from("players")
-      .select(
-        "id, name, number, grade, position, user_children(relationship, users:user_id(display_name))"
-      )
+      .select(`id, name, number, grade, position, ${guardianColumns}`)
       .eq("team_id", teamId)
       .eq("is_active", true)
       .order("number", { ascending: true });

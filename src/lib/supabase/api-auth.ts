@@ -44,39 +44,11 @@ export async function resolveRequester(
 }
 
 /**
- * リクエスタが対象チームの在籍メンバー（is_active = TRUE）であることを検証する
- */
-export async function requireTeamMember(
-  supabaseAdmin: SupabaseClient,
-  req: Request,
-  teamId: string
-): Promise<AuthResult> {
-  const userId = await resolveRequester(supabaseAdmin, req);
-  if (!userId) return { ok: false, response: jsonError("認証が必要です", 401) };
-
-  const { data: membership } = await supabaseAdmin
-    .from("team_members")
-    .select("id")
-    .eq("team_id", teamId)
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (!membership) {
-    return {
-      ok: false,
-      response: jsonError("このチームへのアクセス権限がありません", 403),
-    };
-  }
-  return { ok: true, userId };
-}
-
-/**
  * リクエスタが対象チームの在籍 director またはサイト管理者であることを検証する
  *
  * 子供（選手）の個人情報を直接操作する API で使用する。
- * UI 側の usePermission.canManagePlayers と条件を一致させること。
+ * UI 側の usePermission.canManagePlayers（roles.ts の canManagePlayersRole）と
+ * 条件を一致させること。
  */
 export async function requireTeamAdmin(
   supabaseAdmin: SupabaseClient,

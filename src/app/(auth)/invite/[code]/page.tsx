@@ -13,6 +13,11 @@ import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import type { Team } from "@/types";
+import {
+  GRADES,
+  POSITION_VALUES,
+  RELATIONSHIP_VALUES,
+} from "@/lib/utils/player-options";
 
 interface PlayerEntry {
   name: string;
@@ -45,21 +50,12 @@ interface ChildSelection {
   relationship: string;
 }
 
-const POSITIONS = [
-  "ピッチャー",
-  "キャッチャー",
-  "ファースト",
-  "セカンド",
-  "サード",
-  "ショート",
-  "レフト",
-  "センター",
-  "ライト",
-];
+// ポジション・学年・続柄の選択肢は player-options.ts に集約している。
+// 以前このページだけカタカナ表記（ピッチャー等）を使っており、漢字表記を前提とする
+// 管理者の編集APIで弾かれる原因になっていたため、共通の表記に統一する。
+const POSITIONS = POSITION_VALUES;
 
-const GRADES = ["1", "2", "3", "4", "5", "6"];
-
-const RELATIONSHIPS = ["父", "母", "祖父", "祖母", "その他"];
+const RELATIONSHIPS = RELATIONSHIP_VALUES;
 
 const emptyPlayer = (): PlayerEntry => ({
   name: "",
@@ -905,10 +901,13 @@ export default function InvitePage() {
                   const selectedChild = selectedChildren.find(
                     (c) => c.existingPlayerId === player.id
                   );
+                  // 参加前は保護者の実名が返らない（続柄のみ）ため、
+                  // 名前がある場合だけ「名前（続柄）」形式で表示する
                   const guardianInfo = player.user_children
-                    ?.map(
-                      (uc) =>
-                        `${uc.users?.display_name || "不明"}（${uc.relationship || "不明"}）`
+                    ?.map((uc) =>
+                      uc.users?.display_name
+                        ? `${uc.users.display_name}（${uc.relationship || "不明"}）`
+                        : uc.relationship || "保護者"
                     )
                     .join("、");
 

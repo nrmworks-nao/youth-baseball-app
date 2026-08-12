@@ -33,20 +33,18 @@ import {
   formatRate2,
 } from "@/lib/utils/baseball";
 import type { Player, ParentPlayerRelation } from "@/types";
+import {
+  POSITION_VALUES,
+  normalizePosition,
+} from "@/lib/utils/player-options";
 
 type ViewPeriod = "all" | "month" | "tournament";
 
-const POSITIONS = [
-  "ピッチャー",
-  "キャッチャー",
-  "ファースト",
-  "セカンド",
-  "サード",
-  "ショート",
-  "レフト",
-  "センター",
-  "ライト",
-];
+// ポジションの表記は player-options.ts に集約している。
+// 以前このページはカタカナ表記（ピッチャー等）で保存しており、漢字表記を前提とする
+// 管理者の編集APIで弾かれる原因になっていたため統一する。
+// 既存のカタカナ値は normalizePosition() で読み込み時に変換する。
+const POSITIONS = POSITION_VALUES;
 
 export default function PlayerDashboardPage() {
   const params = useParams();
@@ -185,7 +183,10 @@ export default function PlayerDashboardPage() {
       name: player.name,
       number: player.number,
       grade: player.grade,
-      position: player.position,
+      // 旧カタカナ表記で保存された値も選択肢に一致させる
+      position: player.position
+        ? normalizePosition(player.position) ?? undefined
+        : player.position,
       throwing_hand: player.throwing_hand,
       batting_hand: player.batting_hand,
     });

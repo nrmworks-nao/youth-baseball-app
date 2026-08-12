@@ -26,7 +26,11 @@ import {
   getPlayersWithGuardians,
   type PlayerWithGuardians,
 } from "@/lib/supabase/queries/players";
-import { getRoleLabel, ROLE_OPTIONS } from "@/lib/utils/roles";
+import {
+  canManagePlayersRole,
+  getRoleLabel,
+  ROLE_OPTIONS,
+} from "@/lib/utils/roles";
 import {
   GRADES,
   POSITION_OPTIONS,
@@ -111,9 +115,11 @@ export default function MembersPage() {
       setTeamId(tId);
       setCurrentMemberIsAdmin(memberData.is_admin ?? false);
 
-      // 選手一覧は表示権限（director / サイト管理者）がある場合のみ取得する
-      const canSeePlayers =
-        memberData.is_admin === true || memberData.permission_group === "director";
+      // 選手一覧は表示権限がある場合のみ取得する（条件は roles.ts に集約）
+      const canSeePlayers = canManagePlayersRole(
+        memberData.permission_group,
+        memberData.is_admin === true
+      );
 
       const [pending, active, teamPlayers] = await Promise.all([
         getPendingMembers(tId),

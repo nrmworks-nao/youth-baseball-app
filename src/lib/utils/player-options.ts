@@ -63,3 +63,32 @@ export const POSITION_VALUES = valuesOf(POSITION_OPTIONS);
 export const THROWING_VALUES = valuesOf(THROWING_OPTIONS);
 export const BATTING_VALUES = valuesOf(BATTING_OPTIONS);
 export const RELATIONSHIP_VALUES = valuesOf(RELATIONSHIP_OPTIONS);
+
+/**
+ * 旧表記（招待フロー・選手ダッシュボードで使われているカタカナ表記）→ 現行表記
+ *
+ * players.position には登録経路によって漢字表記とカタカナ表記が混在している。
+ * 既存データを読み込んで保存し直せなくなるのを防ぐため、書き込み時に正規化する。
+ */
+const LEGACY_POSITION_ALIASES: Record<string, string> = {
+  ピッチャー: "投手",
+  キャッチャー: "捕手",
+  ファースト: "一塁手",
+  セカンド: "二塁手",
+  サード: "三塁手",
+  ショート: "遊撃手",
+  レフト: "左翼手",
+  センター: "中堅手",
+  ライト: "右翼手",
+};
+
+/**
+ * ポジションを現行表記に正規化する（未知の値は null）
+ *
+ * 既存のカタカナ表記も受理するため、招待フロー経由で登録された選手を
+ * 管理者が編集しても弾かれない。
+ */
+export function normalizePosition(value: string): string | null {
+  if (POSITION_VALUES.includes(value)) return value;
+  return LEGACY_POSITION_ALIASES[value] ?? null;
+}
