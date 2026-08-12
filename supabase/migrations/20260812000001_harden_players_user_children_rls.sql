@@ -121,6 +121,9 @@ CREATE POLICY "user_children_insert" ON user_children
 -- （grep で 0件）、登録は全て service_role API（/api/teams/join、/api/users/children、
 -- /api/teams/players）経由で RLS を通らない。そのため保護者枝への is_active 追加も
 -- 招待参加フローを壊さない。
+-- なお DELETE には RLS を通るクライアント経路が存在する（members.ts の rejectMember が
+-- 承認拒否時に user_children → players を削除する）。実行者がアクティブな director /
+-- サイト管理者である正常系は影響を受けず、退団済み director を弾くのが本修正の意図。
 DROP POLICY IF EXISTS "players_insert_admin_manager" ON players;
 CREATE POLICY "players_insert_admin_manager" ON players
   FOR INSERT
