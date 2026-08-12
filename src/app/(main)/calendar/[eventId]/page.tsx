@@ -18,33 +18,34 @@ import {
   deleteEvent,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { parseRRule, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
+import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import {
   buildJstTimestamp,
   formatJstDateInput,
+  formatJstDateLong,
   formatJstTime,
-  getJstParts,
+  WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
+import {
+  DAY_OFF_TITLE,
+  EVENT_TYPE_LABELS,
+  EVENT_TYPE_OPTIONS,
+  isDayOff,
+} from "@/lib/utils/event-types";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
-  const { year, month, day, weekday } = getJstParts(dateStr);
-  return `${year}年${month}月${day}日（${WEEKDAY_LABELS[weekday]}）${formatJstTime(dateStr)}`;
+  return `${formatJstDateLong(dateStr)}${formatJstTime(dateStr)}`;
+}
+
+function formatDateOnly(dateStr: string) {
+  return formatJstDateLong(dateStr);
 }
 
 function formatTimeOnly(dateStr: string) {
   return formatJstTime(dateStr);
 }
-
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  practice: "練習",
-  practice_game: "練習試合",
-  game: "公式戦",
-  joint_practice: "合同練習",
-  meeting: "会議",
-  other: "その他",
-};
 
 
 function formatRRuleLabel(rruleStr: string): string {
@@ -124,6 +125,28 @@ function EditEventModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
+  const dayOff = isDayOff(eventType);
+  // 「練習なし」に切り替える前のタイトルを保持し、他種別に戻したら復元する
+  const [titleBeforeDayOff, setTitleBeforeDayOff] = useState(
+    isDayOff(event.event_type) ? "" : event.title
+  );
+
+  const handleEventTypeChange = (next: EventType) => {
+    if (isDayOff(next) && !dayOff) {
+      setTitleBeforeDayOff(title);
+      setTitle(DAY_OFF_TITLE);
+    } else if (!isDayOff(next) && dayOff) {
+      setTitle(titleBeforeDayOff);
+      // 練習なしとして保存された 00:00 のままだと時間帯として不自然なため既定値に戻す
+      if (startTime === "00:00" && endTime === "00:00") {
+        setStartTime("09:00");
+        setEndTime("12:00");
+      }
+    }
+    setEventType(next);
+  };
+
   const toggleRecurrenceDay = (day: number) => {
     setRecurrenceDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
@@ -136,8 +159,9 @@ function EditEventModal({
     setSubmitError(null);
     try {
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
-      const startAt = buildJstTimestamp(date, startTime);
-      const endAt = buildJstTimestamp(date, endTime);
+      // 練習なしは終日イベントとして 00:00 JST で登録する
+      const startAt = buildJstTimestamp(date, dayOff ? "00:00" : startTime);
+      const endAt = buildJstTimestamp(date, dayOff ? "00:00" : endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -153,12 +177,14 @@ function EditEventModal({
         location: location.trim() || undefined,
         start_at: startAt,
         end_at: endAt,
-        meeting_time: meetingTime ? buildJstTimestamp(date, meetingTime) : null,
-        meeting_place: meetingPlace.trim() || null,
-        items_to_bring: itemsToBring.trim() || null,
-        rsvp_deadline: rsvpDeadlineDate
-          ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
-          : null,
+        is_all_day: dayOff,
+        meeting_time: !dayOff && meetingTime ? buildJstTimestamp(date, meetingTime) : null,
+        meeting_place: dayOff ? null : meetingPlace.trim() || null,
+        items_to_bring: dayOff ? null : itemsToBring.trim() || null,
+        rsvp_deadline:
+          !dayOff && rsvpDeadlineDate
+            ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
+            : null,
         recurrence_rule: rrule ?? null,
       });
 
@@ -167,7 +193,7 @@ function EditEventModal({
         team_id: event.team_id,
         notification_type: "event",
         title: `予定変更: ${title.trim()}`,
-        message_body: `${date} ${startTime}〜${endTime}`,
+        message_body: dayOff ? `${date} ${DAY_OFF_TITLE}` : `${date} ${startTime}〜${endTime}`,
         link: `/calendar/${event.id}`,
         meta: { event_title: title.trim() },
       });
@@ -199,32 +225,37 @@ function EditEventModal({
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">タイトル</label>
             <input
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+              className={cn(
+                "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20",
+                dayOff && "bg-gray-100 text-gray-500"
+              )}
               placeholder="例: 通常練習"
               value={title}
+              disabled={dayOff}
               onChange={(e) => setTitle(e.target.value)}
             />
+            {dayOff && (
+              <p className="mt-1 text-xs text-gray-500">
+                「{DAY_OFF_TITLE}」はタイトルを変更できません
+              </p>
+            )}
           </div>
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">種別</label>
             <div className="flex flex-wrap gap-2">
-              {([
-                { value: "practice" as EventType, label: "練習" },
-                { value: "practice_game" as EventType, label: "練習試合" },
-                { value: "game" as EventType, label: "公式戦" },
-                { value: "joint_practice" as EventType, label: "合同練習" },
-                { value: "other" as EventType, label: "その他" },
-              ]).map((opt) => (
+              {EVENT_TYPE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
+                  type="button"
+                  aria-pressed={eventType === opt.value}
                   className={cn(
                     "min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium transition-colors",
                     eventType === opt.value
                       ? "bg-green-600 text-white"
                       : "bg-gray-100 text-gray-600"
                   )}
-                  onClick={() => setEventType(opt.value)}
+                  onClick={() => handleEventTypeChange(opt.value)}
                 >
                   {opt.label}
                 </button>
@@ -242,26 +273,29 @@ function EditEventModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">開始時間</label>
-              <input
-                type="time"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
+          {/* 練習なしは終日扱いのため時間帯を入力させない */}
+          {!dayOff && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">開始時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                />
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
-              <input
-                type="time"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
-            </div>
-          </div>
+          )}
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">場所</label>
@@ -273,7 +307,8 @@ function EditEventModal({
             />
           </div>
 
-          {/* 集合情報 */}
+          {/* 集合情報（練習なしでは不要なので非表示） */}
+          {!dayOff && (
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">集合情報（任意）</p>
             <div className="grid grid-cols-2 gap-3">
@@ -323,8 +358,9 @@ function EditEventModal({
               </div>
             </div>
           </div>
+          )}
 
-          {/* 繰り返し設定 */}
+          {/* 繰り返し設定（練習なしでも「毎週日曜は練習なし」等で使うため常に表示） */}
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">繰り返し設定</p>
             <div>
@@ -576,8 +612,13 @@ export default function EventDetailPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
               </svg>
               <div>
-                <p>{formatDateTime(event.start_at)}</p>
-                {event.end_at && (
+                {/* 練習なしは終日扱いのため 00:00 を表示せず日付のみにする */}
+                <p>
+                  {isDayOff(event.event_type)
+                    ? formatDateOnly(event.start_at)
+                    : formatDateTime(event.start_at)}
+                </p>
+                {!isDayOff(event.event_type) && event.end_at && (
                   <p className="text-xs text-gray-900">〜 {formatDateTime(event.end_at)}</p>
                 )}
               </div>
@@ -670,7 +711,8 @@ export default function EventDetailPage() {
         </Card>
       )}
 
-      {/* ナビゲーションボタン */}
+      {/* ナビゲーションボタン（練習なしは集まり自体がないため出欠・参加者を出さない） */}
+      {!isDayOff(event.event_type) && (
       <div className="grid grid-cols-2 gap-3">
         <Link href={`/calendar/${eventId}/attendance`} className="block">
           <Card className="h-full cursor-pointer transition-colors hover:bg-gray-50">
@@ -693,6 +735,7 @@ export default function EventDetailPage() {
           </Card>
         </Link>
       </div>
+      )}
 
       {/* 編集モーダル */}
       {showEditModal && event && (

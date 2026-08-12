@@ -1,14 +1,14 @@
 import { RRule } from "rrule";
-import { toJstWallClock, fromJstWallClock } from "./datetime";
+import { toJstWallClock, fromJstWallClock, WEEKDAY_LABELS } from "./datetime";
 import type { Event } from "@/types";
+
+// 曜日ラベルの実体は datetime.ts に集約（既存の import 経路を保つため再エクスポート）
+export { WEEKDAY_LABELS };
 
 /** Date を RRULE の日時表記（YYYYMMDDTHHMMSSZ）にする */
 function toRRuleDateTime(d: Date): string {
   return `${d.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`;
 }
-
-// 曜日ラベル（共通定数）
-export const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
 // 繰り返し種別
 export type RecurrenceType = "none" | "weekly" | "biweekly" | "monthly";
@@ -96,7 +96,8 @@ export function expandRecurringEvents(
           // ID には JST の日付を使う（UTC 日付だと 09:00 前の予定が前日扱いになる）
           id: `${event.id}_${wallOccurrence.toISOString().split("T")[0]}`,
           start_at: occurrence.toISOString(),
-          end_at: duration
+          // duration が 0（練習なしなどの終日イベント）でも発生日時側に合わせる
+          end_at: event.end_at
             ? new Date(occurrence.getTime() + duration).toISOString()
             : event.end_at,
           meeting_time: event.meeting_time

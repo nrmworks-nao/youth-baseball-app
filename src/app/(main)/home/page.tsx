@@ -15,7 +15,8 @@ import {
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
-import { formatJstTime, getJstParts } from "@/lib/utils/datetime";
+import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
+import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
 import type {
   PostPriority,
   LatestPost,
@@ -41,9 +42,7 @@ const PRIORITY_CONFIG: Record<
 };
 
 function formatDate(dateStr: string) {
-  const { month, day, weekday } = getJstParts(dateStr);
-  const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-  return `${month}/${day}（${weekdays[weekday]}）${formatJstTime(dateStr)}`;
+  return `${formatJstDateShort(dateStr)}${formatJstTime(dateStr)}`;
 }
 
 function formatTimeOnly(dateStr: string) {
@@ -61,15 +60,6 @@ function formatPostDate(dateStr: string) {
   const date = new Date(dateStr);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
-
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  practice: "練習",
-  practice_game: "練習試合",
-  game: "公式戦",
-  joint_practice: "合同練習",
-  meeting: "会議",
-  other: "その他",
-};
 
 function EventTypeBadge({ type }: { type: string }) {
   const label = EVENT_TYPE_LABELS[type] || "その他";
@@ -177,12 +167,15 @@ export default function HomePage() {
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-gray-500">
-                      {formatDate(event.start_at)}
+                      {/* 練習なしは終日扱いのため 00:00 を表示せず日付のみにする */}
+                      {isDayOff(event.event_type)
+                        ? formatJstDateShort(event.start_at)
+                        : formatDate(event.start_at)}
                     </p>
                     {event.location && (
                       <p className="text-xs text-gray-400">{event.location}</p>
                     )}
-                    {event.meeting_time && (
+                    {!isDayOff(event.event_type) && event.meeting_time && (
                       <p className="text-xs text-gray-400">
                         集合 {formatTimeOnly(event.meeting_time)}
                         {event.meeting_place && ` / ${event.meeting_place}`}

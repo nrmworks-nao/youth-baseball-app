@@ -143,7 +143,8 @@ export interface Invitation {
 }
 
 // イベント種別
-export type EventType = "practice" | "practice_game" | "game" | "joint_practice" | "meeting" | "other";
+// day_off = 練習なし（終日イベントとして 00:00 JST で登録される）
+export type EventType = "practice" | "practice_game" | "game" | "joint_practice" | "meeting" | "other" | "day_off";
 
 // イベント
 export interface Event {

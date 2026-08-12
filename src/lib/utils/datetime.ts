@@ -11,6 +11,9 @@
  * 固定オフセット +09:00 で厳密に計算できる。
  */
 
+/** 曜日ラベル（共通定数。0=日曜） */
+export const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
 /** JST の UTC オフセット（ISO 8601 表記） */
 export const JST_OFFSET = "+09:00";
 
@@ -77,4 +80,16 @@ export function formatJstDateInput(value: string | Date): string {
 export function formatJstTime(value: string | Date): string {
   const { hours, minutes } = getJstParts(value);
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+/** JST の日付を "M/D（曜）" 形式にする */
+export function formatJstDateShort(value: string | Date): string {
+  const { month, day, weekday } = getJstParts(value);
+  return `${month}/${day}（${WEEKDAY_LABELS[weekday]}）`;
+}
+
+/** JST の日付を "YYYY年M月D日（曜）" 形式にする */
+export function formatJstDateLong(value: string | Date): string {
+  const { year, month, day, weekday } = getJstParts(value);
+  return `${year}年${month}月${day}日（${WEEKDAY_LABELS[weekday]}）`;
 }

@@ -76,6 +76,7 @@ export async function createEvent(data: {
   location?: string;
   start_at: string;
   end_at: string;
+  is_all_day?: boolean;
   created_by: string;
   meeting_time?: string;
   meeting_place?: string;
@@ -106,6 +107,7 @@ export async function updateEvent(
     location?: string;
     start_at: string;
     end_at: string;
+    is_all_day?: boolean;
     meeting_time?: string | null;
     meeting_place?: string | null;
     items_to_bring?: string | null;

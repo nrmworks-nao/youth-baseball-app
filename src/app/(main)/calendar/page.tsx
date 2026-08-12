@@ -13,44 +13,34 @@ import { getEvents, createEvent, getEventAttendanceCounts } from "@/lib/supabase
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
-import { expandRecurringEvents, buildRRule, WEEKDAY_LABELS } from "@/lib/utils/recurrence";
+import { expandRecurringEvents, buildRRule } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import {
   buildJstTimestamp,
   formatDateInput,
+  formatJstDateShort,
   formatJstTime,
   getJstParts,
+  WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
+import {
+  DAY_OFF_TITLE,
+  EVENT_TYPE_COLORS,
+  EVENT_TYPE_LABELS,
+  EVENT_TYPE_OPTIONS,
+  isDayOff,
+} from "@/lib/utils/event-types";
 import type { Event, EventType } from "@/types";
 
 type ViewMode = "month" | "list";
 
-
-const EVENT_TYPE_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
-  practice: { bg: "bg-blue-100", text: "text-blue-700", dot: "bg-blue-500" },
-  practice_game: { bg: "bg-green-100", text: "text-green-700", dot: "bg-green-500" },
-  game: { bg: "bg-red-100", text: "text-red-700", dot: "bg-red-500" },
-  joint_practice: { bg: "bg-purple-100", text: "text-purple-700", dot: "bg-purple-500" },
-  other: { bg: "bg-gray-100", text: "text-gray-700", dot: "bg-gray-400" },
-  meeting: { bg: "bg-gray-100", text: "text-gray-700", dot: "bg-gray-400" },
-};
-
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  practice: "練習",
-  practice_game: "練習試合",
-  game: "公式戦",
-  joint_practice: "合同練習",
-  meeting: "会議",
-  other: "その他",
-};
 
 function formatTime(dateStr: string) {
   return formatJstTime(dateStr);
 }
 
 function formatDateFull(dateStr: string) {
-  const { month, day, weekday } = getJstParts(dateStr);
-  return `${month}/${day}（${WEEKDAY_LABELS[weekday]}）`;
+  return formatJstDateShort(dateStr);
 }
 
 function getDaysInMonth(year: number, month: number) {
@@ -271,23 +261,26 @@ export default function CalendarPage() {
                     const baseId = event.parent_event_id ?? event.id;
                     const counts = attendanceCounts[baseId];
                     const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
+                    const dayOff = isDayOff(event.event_type);
                     return (
                       <Link
                         key={event.id}
                         href={`/calendar/${baseId}`}
                         className={cn(
                           "relative mt-0.5 block rounded px-1 text-[10px] leading-4",
-                          past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`
+                          past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`,
+                          // 練習なしは破線枠で「予定が入っていない日」であることを補強する
+                          dayOff && "border border-dashed border-gray-300"
                         )}
                       >
                         <span className="block truncate">
                           {isRecurring && <span className="mr-0.5 opacity-70">↺</span>}
                           {event.title}
                         </span>
-                        {counts && counts.players > 0 && (
+                        {!dayOff && counts && counts.players > 0 && (
                           <span className="block leading-4 opacity-75">部員{counts.players}</span>
                         )}
-                        {counts && counts.parents > 0 && (
+                        {!dayOff && counts && counts.parents > 0 && (
                           <span className="block leading-4 opacity-75">保護者{counts.parents}</span>
                         )}
                       </Link>
@@ -317,6 +310,7 @@ export default function CalendarPage() {
               const baseId = event.parent_event_id ?? event.id;
               const counts = attendanceCounts[baseId];
               const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
+              const dayOff = isDayOff(event.event_type);
               return (
                 <Link key={event.id} href={`/calendar/${baseId}`}>
                   <Card className={cn("p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}>
@@ -331,19 +325,21 @@ export default function CalendarPage() {
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-gray-500">
-                          {formatDateFull(event.start_at)} {formatTime(event.start_at)}
-                          {event.end_at && ` - ${formatTime(event.end_at)}`}
+                          {formatDateFull(event.start_at)}
+                          {/* 練習なしは終日扱いのため 00:00 を表示しない */}
+                          {!dayOff && ` ${formatTime(event.start_at)}`}
+                          {!dayOff && event.end_at && ` - ${formatTime(event.end_at)}`}
                         </p>
                         {event.location && (
                           <p className="text-xs text-gray-400">{event.location}</p>
                         )}
-                        {event.meeting_time && (
+                        {!dayOff && event.meeting_time && (
                           <p className="text-xs text-gray-400">
                             集合 {formatTime(event.meeting_time)}
                             {event.meeting_place && ` / ${event.meeting_place}`}
                           </p>
                         )}
-                        {counts && (counts.players > 0 || counts.parents > 0) && (
+                        {!dayOff && counts && (counts.players > 0 || counts.parents > 0) && (
                           <p className="mt-0.5 text-xs text-gray-500">
                             {counts.players > 0 && <span>部員{counts.players}</span>}
                             {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
@@ -409,6 +405,21 @@ function CreateEventModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
+  const dayOff = isDayOff(eventType);
+  // 「練習なし」に切り替える前のタイトルを保持し、他種別に戻したら復元する
+  const [titleBeforeDayOff, setTitleBeforeDayOff] = useState("");
+
+  const handleEventTypeChange = (next: EventType) => {
+    if (isDayOff(next) && !dayOff) {
+      setTitleBeforeDayOff(title);
+      setTitle(DAY_OFF_TITLE);
+    } else if (!isDayOff(next) && dayOff) {
+      setTitle(titleBeforeDayOff);
+    }
+    setEventType(next);
+  };
+
   const toggleRecurrenceDay = (day: number) => {
     setRecurrenceDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
@@ -424,8 +435,9 @@ function CreateEventModal({
       if (!user) throw new Error("ログインが必要です");
 
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
-      const startAt = buildJstTimestamp(date, startTime);
-      const endAt = buildJstTimestamp(date, endTime);
+      // 練習なしは終日イベントとして 00:00 JST で登録する
+      const startAt = buildJstTimestamp(date, dayOff ? "00:00" : startTime);
+      const endAt = buildJstTimestamp(date, dayOff ? "00:00" : endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -442,13 +454,15 @@ function CreateEventModal({
         location: location.trim() || undefined,
         start_at: startAt,
         end_at: endAt,
+        is_all_day: dayOff,
         created_by: user.id,
-        meeting_time: meetingTime ? buildJstTimestamp(date, meetingTime) : undefined,
-        meeting_place: meetingPlace.trim() || undefined,
-        items_to_bring: itemsToBring.trim() || undefined,
-        rsvp_deadline: rsvpDeadlineDate
-          ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
-          : undefined,
+        meeting_time: !dayOff && meetingTime ? buildJstTimestamp(date, meetingTime) : undefined,
+        meeting_place: dayOff ? undefined : meetingPlace.trim() || undefined,
+        items_to_bring: dayOff ? undefined : itemsToBring.trim() || undefined,
+        rsvp_deadline:
+          !dayOff && rsvpDeadlineDate
+            ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
+            : undefined,
         recurrence_rule: rrule,
       });
 
@@ -457,7 +471,9 @@ function CreateEventModal({
         team_id: teamId,
         notification_type: "event",
         title: `新しい予定: ${title.trim()}`,
-        message_body: `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
+        message_body: dayOff
+          ? `${date} ${DAY_OFF_TITLE}${location.trim() ? ` 場所: ${location.trim()}` : ""}`
+          : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
         link: "/calendar",
         meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
       });
@@ -489,32 +505,37 @@ function CreateEventModal({
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">タイトル</label>
             <input
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+              className={cn(
+                "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20",
+                dayOff && "bg-gray-100 text-gray-500"
+              )}
               placeholder="例: 通常練習"
               value={title}
+              disabled={dayOff}
               onChange={(e) => setTitle(e.target.value)}
             />
+            {dayOff && (
+              <p className="mt-1 text-xs text-gray-500">
+                「{DAY_OFF_TITLE}」はタイトルを変更できません
+              </p>
+            )}
           </div>
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">種別</label>
             <div className="flex flex-wrap gap-2">
-              {([
-                { value: "practice" as EventType, label: "練習" },
-                { value: "practice_game" as EventType, label: "練習試合" },
-                { value: "game" as EventType, label: "公式戦" },
-                { value: "joint_practice" as EventType, label: "合同練習" },
-                { value: "other" as EventType, label: "その他" },
-              ]).map((opt) => (
+              {EVENT_TYPE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
+                  type="button"
+                  aria-pressed={eventType === opt.value}
                   className={cn(
                     "min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium transition-colors",
                     eventType === opt.value
                       ? "bg-green-600 text-white"
                       : "bg-gray-100 text-gray-600"
                   )}
-                  onClick={() => setEventType(opt.value)}
+                  onClick={() => handleEventTypeChange(opt.value)}
                 >
                   {opt.label}
                 </button>
@@ -532,26 +553,29 @@ function CreateEventModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">開始時間</label>
-              <input
-                type="time"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
+          {/* 練習なしは終日扱いのため時間帯を入力させない */}
+          {!dayOff && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">開始時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
+                <input
+                  type="time"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                />
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
-              <input
-                type="time"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
-            </div>
-          </div>
+          )}
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">場所</label>
@@ -563,7 +587,8 @@ function CreateEventModal({
             />
           </div>
 
-          {/* 集合情報 */}
+          {/* 集合情報（練習なしでは不要なので非表示） */}
+          {!dayOff && (
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">集合情報（任意）</p>
             <div className="grid grid-cols-2 gap-3">
@@ -613,8 +638,9 @@ function CreateEventModal({
               </div>
             </div>
           </div>
+          )}
 
-          {/* 繰り返し設定 */}
+          {/* 繰り返し設定（練習なしでも「毎週日曜は練習なし」等で使うため常に表示） */}
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">繰り返し設定</p>
             <div>
