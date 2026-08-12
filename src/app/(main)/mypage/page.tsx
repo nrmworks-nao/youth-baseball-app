@@ -237,7 +237,18 @@ export default function MyPage() {
   // チームの既存選手を取得（自分に紐づいていない選手のみ）
   const fetchExistingPlayers = useCallback(async (teamId: string) => {
     try {
-      const res = await fetch(`/api/teams/players?teamId=${teamId}`);
+      // 子供の氏名を含むため、在籍メンバーであることをサーバー側で検証する
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const res = await fetch(
+        `/api/teams/players?teamId=${encodeURIComponent(teamId)}`,
+        {
+          headers: session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : {},
+        }
+      );
       const data = await res.json();
       if (!res.ok) return;
       // 自分に既に紐づいている選手を除外

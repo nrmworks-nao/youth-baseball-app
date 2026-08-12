@@ -120,8 +120,9 @@ export default function InvitePage() {
   const fetchExistingPlayers = useCallback(async (teamId: string) => {
     setIsLoadingPlayers(true);
     try {
+      // 参加前（未ログイン・未所属）で呼ばれるため、招待コードを認可根拠として渡す
       const response = await fetch(
-        `/api/teams/players?teamId=${encodeURIComponent(teamId)}`
+        `/api/teams/players?teamId=${encodeURIComponent(teamId)}&inviteCode=${encodeURIComponent(code)}`
       );
       const data = await response.json();
       if (response.ok && data.players) {
@@ -136,7 +137,7 @@ export default function InvitePage() {
     } finally {
       setIsLoadingPlayers(false);
     }
-  }, []);
+  }, [code]);
 
   useEffect(() => {
     async function loadInvite() {

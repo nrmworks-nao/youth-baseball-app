@@ -95,7 +95,7 @@ export default function MembersPage() {
       }
       const { data: memberData } = await supabase
         .from("team_members")
-        .select("team_id, is_admin")
+        .select("team_id, is_admin, permission_group")
         .eq("user_id", user.id)
         .eq("is_active", true)
         .limit(1)
@@ -111,10 +111,14 @@ export default function MembersPage() {
       setTeamId(tId);
       setCurrentMemberIsAdmin(memberData.is_admin ?? false);
 
+      // 選手一覧は表示権限（director / サイト管理者）がある場合のみ取得する
+      const canSeePlayers =
+        memberData.is_admin === true || memberData.permission_group === "director";
+
       const [pending, active, teamPlayers] = await Promise.all([
         getPendingMembers(tId),
         getTeamMembers(tId),
-        getPlayersWithGuardians(tId),
+        canSeePlayers ? getPlayersWithGuardians(tId) : Promise.resolve([]),
       ]);
 
       setPendingMembers(pending);
@@ -429,9 +433,9 @@ export default function MembersPage() {
                     teamId={teamId}
                     members={members}
                     onClose={() => setShowAddPlayer(false)}
-                    onSaved={() => {
+                    onSaved={(message) => {
                       setShowAddPlayer(false);
-                      showMessage("選手を登録しました");
+                      showMessage(message ?? "選手を登録しました");
                       loadData();
                     }}
                     onError={showMessage}
@@ -456,9 +460,9 @@ export default function MembersPage() {
                           player={player}
                           members={members}
                           onClose={() => setEditingPlayerId(null)}
-                          onSaved={() => {
+                          onSaved={(message) => {
                             setEditingPlayerId(null);
-                            showMessage("保存しました");
+                            showMessage(message ?? "保存しました");
                             loadData();
                           }}
                           onError={showMessage}
@@ -573,7 +577,8 @@ function PlayerForm({
   player?: PlayerWithGuardians;
   members: TeamMember[];
   onClose: () => void;
-  onSaved: () => void;
+  /** 保存後に表示するメッセージ（省略時は「保存しました」） */
+  onSaved: (message?: string) => void;
   onError: (msg: string) => void;
 }) {
   const isEdit = !!player;
@@ -630,14 +635,25 @@ function PlayerForm({
           playerId: player!.id,
           data: playerData,
         });
-        // 編集時は保護者欄が選択されていれば追加で紐づける
+        // 編集時は保護者欄が選択されていれば追加で紐づける。
+        // 選手情報は保存済みなので、紐づけだけ失敗した場合は
+        // 「全部失敗した」と誤解されないよう部分成功として伝え、一覧も再読込する
         if (guardianUserId) {
-          await callPlayerApi("/api/teams/players/guardians", "POST", {
-            teamId,
-            playerId: player!.id,
-            guardianUserId,
-            relationship,
-          });
+          try {
+            await callPlayerApi("/api/teams/players/guardians", "POST", {
+              teamId,
+              playerId: player!.id,
+              guardianUserId,
+              relationship,
+            });
+          } catch (linkErr) {
+            onSaved(
+              `選手情報は保存しましたが、保護者の紐づけに失敗しました: ${
+                linkErr instanceof Error ? linkErr.message : "不明なエラー"
+              }`
+            );
+            return;
+          }
         }
       } else {
         await callPlayerApi("/api/teams/players", "POST", {
@@ -662,7 +678,7 @@ function PlayerForm({
         playerId: player!.id,
         guardianUserId: targetUserId,
       });
-      onSaved();
+      onSaved("紐づけを解除しました");
     } catch (err) {
       onError(err instanceof Error ? err.message : "紐づけ解除に失敗しました");
       setIsSaving(false);

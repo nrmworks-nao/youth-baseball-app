@@ -1,5 +1,11 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import {
+  createAdminClient,
+  isActiveTeamMember,
+  jsonError,
+  requireTeamAdmin,
+} from "@/lib/supabase/api-auth";
 import { RELATIONSHIP_VALUES } from "@/lib/utils/player-options";
 
 /**
@@ -12,65 +18,6 @@ import { RELATIONSHIP_VALUES } from "@/lib/utils/player-options";
  * 管理者が登録した選手は保護者未紐づけでも存在できるため、
  * 紐づけは後から本APIで追加・解除できる。
  */
-
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-function createAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
-}
-
-type AuthResult =
-  | { ok: true; userId: string }
-  | { ok: false; response: NextResponse };
-
-async function requireTeamAdmin(
-  supabaseAdmin: SupabaseClient,
-  req: Request,
-  teamId: string
-): Promise<AuthResult> {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
-  if (!token) {
-    return { ok: false, response: jsonError("認証が必要です", 401) };
-  }
-
-  const {
-    data: { user: authUser },
-    error: authError,
-  } = await supabaseAdmin.auth.getUser(token);
-  if (authError || !authUser) {
-    return { ok: false, response: jsonError("認証に失敗しました", 401) };
-  }
-
-  const { data: membership } = await supabaseAdmin
-    .from("team_members")
-    .select("permission_group, is_admin")
-    .eq("team_id", teamId)
-    .eq("user_id", authUser.id)
-    .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (!membership) {
-    return {
-      ok: false,
-      response: jsonError("このチームへのアクセス権限がありません", 403),
-    };
-  }
-  if (membership.permission_group !== "director" && !membership.is_admin) {
-    return {
-      ok: false,
-      response: jsonError("選手を管理する権限がありません", 403),
-    };
-  }
-
-  return { ok: true, userId: authUser.id };
-}
 
 /** 選手が対象チームに属していることを確認する */
 async function assertPlayerInTeam(
@@ -101,30 +48,28 @@ export async function POST(req: Request) {
     };
 
     if (!teamId) return jsonError("チームIDが必要です", 400);
+
+    // 認可を最初に行い、その後に入力値を検証する（players/route.ts と順序を統一）
+    const supabaseAdmin = createAdminClient();
+    const auth = await requireTeamAdmin(supabaseAdmin, req, teamId);
+    if (!auth.ok) return auth.response;
+
     if (!playerId) return jsonError("選手IDが必要です", 400);
     if (!guardianUserId) return jsonError("保護者の指定が必要です", 400);
     if (relationship && !RELATIONSHIP_VALUES.includes(relationship)) {
       return jsonError("続柄の値が不正です", 400);
     }
 
-    const supabaseAdmin = createAdminClient();
-    const auth = await requireTeamAdmin(supabaseAdmin, req, teamId);
-    if (!auth.ok) return auth.response;
-
     const playerError = await assertPlayerInTeam(supabaseAdmin, playerId, teamId);
     if (playerError) return playerError;
 
     // 保護者が同一チームの在籍メンバーであることを検証（チーム跨ぎの紐づけ防止）
-    const { data: guardianMembership } = await supabaseAdmin
-      .from("team_members")
-      .select("id")
-      .eq("team_id", teamId)
-      .eq("user_id", guardianUserId)
-      .eq("is_active", true)
-      .limit(1)
-      .maybeSingle();
-
-    if (!guardianMembership) {
+    const guardianInTeam = await isActiveTeamMember(
+      supabaseAdmin,
+      guardianUserId,
+      teamId
+    );
+    if (!guardianInTeam) {
       return jsonError("保護者はこのチームの在籍メンバーではありません", 400);
     }
 
@@ -162,12 +107,13 @@ export async function DELETE(req: Request) {
     };
 
     if (!teamId) return jsonError("チームIDが必要です", 400);
-    if (!playerId) return jsonError("選手IDが必要です", 400);
-    if (!guardianUserId) return jsonError("保護者の指定が必要です", 400);
 
     const supabaseAdmin = createAdminClient();
     const auth = await requireTeamAdmin(supabaseAdmin, req, teamId);
     if (!auth.ok) return auth.response;
+
+    if (!playerId) return jsonError("選手IDが必要です", 400);
+    if (!guardianUserId) return jsonError("保護者の指定が必要です", 400);
 
     const playerError = await assertPlayerInTeam(supabaseAdmin, playerId, teamId);
     if (playerError) return playerError;

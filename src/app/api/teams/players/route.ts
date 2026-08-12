@@ -1,5 +1,12 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import {
+  createAdminClient,
+  isActiveTeamMember,
+  jsonError,
+  requireTeamAdmin,
+  resolveRequester,
+} from "@/lib/supabase/api-auth";
 import {
   BATTING_VALUES,
   GRADE_MAX,
@@ -13,13 +20,12 @@ import {
 } from "@/lib/utils/player-options";
 
 /**
- * 管理者による選手（子供）管理API
+ * チームの選手（子供）管理API
  *
- * POST:   選手を新規登録（任意で保護者を紐づけ）
- * PUT:    選手情報を更新
- * DELETE: 選手を退団扱いにする（is_active = false のソフト削除）
- *
- * 権限: 対象チームに在籍（is_active = TRUE）する director または is_admin のみ。
+ * GET:    既存選手一覧（保護者選択・招待参加フローで使用）
+ * POST:   選手を新規登録（任意で保護者を紐づけ）— 管理者専用
+ * PUT:    選手情報を更新 — 管理者専用
+ * DELETE: 選手を退団扱いにする（is_active = false のソフト削除）— 管理者専用
  *
  * service_role を使う理由:
  *   1. user_children の INSERT は service_role API 経由に一本化する方針
@@ -28,70 +34,6 @@ import {
  *      「選手が同チームか」の検証がなく、チーム跨ぎの紐づけを防げないため、
  *      本APIで明示的に検証する
  */
-
-/** 子供の個人情報を扱うため、レスポンスに保存内容を含めない（漏洩面の最小化） */
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-function createAdminClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
-}
-
-type AuthResult =
-  | { ok: true; userId: string }
-  | { ok: false; response: NextResponse };
-
-/**
- * リクエスタが対象チームの director / is_admin であることを検証する
- * （Authorization ヘッダのトークンのみを認可根拠とし、body の userId は信用しない）
- */
-async function requireTeamAdmin(
-  supabaseAdmin: SupabaseClient,
-  req: Request,
-  teamId: string
-): Promise<AuthResult> {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
-  if (!token) {
-    return { ok: false, response: jsonError("認証が必要です", 401) };
-  }
-
-  const {
-    data: { user: authUser },
-    error: authError,
-  } = await supabaseAdmin.auth.getUser(token);
-  if (authError || !authUser) {
-    return { ok: false, response: jsonError("認証に失敗しました", 401) };
-  }
-
-  const { data: membership } = await supabaseAdmin
-    .from("team_members")
-    .select("permission_group, is_admin")
-    .eq("team_id", teamId)
-    .eq("user_id", authUser.id)
-    .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (!membership) {
-    return {
-      ok: false,
-      response: jsonError("このチームへのアクセス権限がありません", 403),
-    };
-  }
-  if (membership.permission_group !== "director" && !membership.is_admin) {
-    return {
-      ok: false,
-      response: jsonError("選手を管理する権限がありません", 403),
-    };
-  }
-
-  return { ok: true, userId: authUser.id };
-}
 
 type PlayerInput = {
   name?: unknown;
@@ -102,8 +44,8 @@ type PlayerInput = {
   batting_hand?: unknown;
 };
 
-type NormalizedPlayer = {
-  name?: string;
+type PlayerColumns = {
+  name: string;
   number: number | null;
   grade: number | null;
   position: string | null;
@@ -111,77 +53,161 @@ type NormalizedPlayer = {
   batting_hand: string | null;
 };
 
-/** 入力値を検証して DB 保存用に正規化する（エラー時は文字列を返す） */
+/** 空値を null、範囲外を不正として扱う整数パース */
+function parseOptionalInt(
+  value: unknown,
+  min: number,
+  max: number
+): { ok: true; value: number | null } | { ok: false } {
+  if (value == null || value === "") return { ok: true, value: null };
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    return { ok: false };
+  }
+  return { ok: true, value: parsed };
+}
+
+/** 空値を null、許可値以外を不正として扱う列挙パース */
+function parseOptionalEnum(
+  value: unknown,
+  allowed: string[]
+): { ok: true; value: string | null } | { ok: false } {
+  if (value == null || value === "") return { ok: true, value: null };
+  if (typeof value !== "string" || !allowed.includes(value)) return { ok: false };
+  return { ok: true, value };
+}
+
+/**
+ * 入力値を検証して DB 保存用に正規化する（エラー時はメッセージ文字列を返す）
+ *
+ * 部分更新方式: 入力に含まれるキーだけを結果に含める。
+ * これがないと、投打の入力欄を持たない管理者の編集フォームからの PUT で
+ * 保護者が設定した throwing_hand / batting_hand が null 上書きされてしまう。
+ */
 function normalizePlayerInput(
   input: PlayerInput,
   { requireName }: { requireName: boolean }
-): NormalizedPlayer | string {
-  const name = typeof input.name === "string" ? input.name.trim() : "";
-  if (requireName && !name) return "選手名は必須です";
-  if (name && name.length > PLAYER_NAME_MAX_LENGTH) {
-    return `選手名は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
+): Partial<PlayerColumns> | string {
+  const result: Partial<PlayerColumns> = {};
+
+  if (requireName || "name" in input) {
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (!name) return "選手名は必須です";
+    if (name.length > PLAYER_NAME_MAX_LENGTH) {
+      return `選手名は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
+    }
+    result.name = name;
   }
 
-  let number: number | null = null;
-  if (input.number != null && input.number !== "") {
-    const parsed = Number(input.number);
-    if (!Number.isInteger(parsed) || parsed < PLAYER_NUMBER_MIN || parsed > PLAYER_NUMBER_MAX) {
+  if ("number" in input) {
+    const parsed = parseOptionalInt(input.number, PLAYER_NUMBER_MIN, PLAYER_NUMBER_MAX);
+    if (!parsed.ok) {
       return `背番号は${PLAYER_NUMBER_MIN}〜${PLAYER_NUMBER_MAX}の整数で入力してください`;
     }
-    number = parsed;
+    result.number = parsed.value;
   }
 
-  let grade: number | null = null;
-  if (input.grade != null && input.grade !== "") {
-    const parsed = Number(input.grade);
-    if (!Number.isInteger(parsed) || parsed < GRADE_MIN || parsed > GRADE_MAX) {
+  if ("grade" in input) {
+    const parsed = parseOptionalInt(input.grade, GRADE_MIN, GRADE_MAX);
+    if (!parsed.ok) {
       return `学年は${GRADE_MIN}〜${GRADE_MAX}の範囲で入力してください`;
     }
-    grade = parsed;
+    result.grade = parsed.value;
   }
 
-  const pickEnum = (value: unknown, allowed: string[]): string | null | undefined => {
-    if (value == null || value === "") return null;
-    if (typeof value !== "string" || !allowed.includes(value)) return undefined;
-    return value;
-  };
+  if ("position" in input) {
+    const parsed = parseOptionalEnum(input.position, POSITION_VALUES);
+    if (!parsed.ok) return "ポジションの値が不正です";
+    result.position = parsed.value;
+  }
 
-  const position = pickEnum(input.position, POSITION_VALUES);
-  if (position === undefined) return "ポジションの値が不正です";
-  const throwingHand = pickEnum(input.throwing_hand, THROWING_VALUES);
-  if (throwingHand === undefined) return "投球方向の値が不正です";
-  const battingHand = pickEnum(input.batting_hand, BATTING_VALUES);
-  if (battingHand === undefined) return "打席方向の値が不正です";
+  if ("throwing_hand" in input) {
+    const parsed = parseOptionalEnum(input.throwing_hand, THROWING_VALUES);
+    if (!parsed.ok) return "投球方向の値が不正です";
+    result.throwing_hand = parsed.value;
+  }
 
-  return {
-    ...(name ? { name } : {}),
-    number,
-    grade,
-    position,
-    throwing_hand: throwingHand,
-    batting_hand: battingHand,
-  };
+  if ("batting_hand" in input) {
+    const parsed = parseOptionalEnum(input.batting_hand, BATTING_VALUES);
+    if (!parsed.ok) return "打席方向の値が不正です";
+    result.batting_hand = parsed.value;
+  }
+
+  return result;
 }
 
-/** 紐づけ先の保護者が同一チームの在籍メンバーであることを検証する */
-async function assertGuardianInTeam(
+/**
+ * GET の認可: 対象チームの在籍メンバー、または有効な招待コードの提示者。
+ *
+ * 招待コード枝が必要な理由: 招待参加フロー（/invite/[code]）は、まだチームに
+ * 所属していない（多くの場合ログインもしていない）状態で既存選手を選択するため。
+ * かつては認証なしで誰でも teamId を指定して子供の氏名を列挙できたため、
+ * 招待コードの提示を必須にして塞ぐ。
+ */
+async function authorizePlayerListAccess(
   supabaseAdmin: SupabaseClient,
-  guardianUserId: string,
-  teamId: string
-): Promise<NextResponse | null> {
-  const { data: guardianMembership } = await supabaseAdmin
-    .from("team_members")
-    .select("id")
-    .eq("team_id", teamId)
-    .eq("user_id", guardianUserId)
-    .eq("is_active", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (!guardianMembership) {
-    return jsonError("保護者はこのチームの在籍メンバーではありません", 400);
+  req: Request,
+  teamId: string,
+  inviteCode: string | null
+): Promise<boolean> {
+  const userId = await resolveRequester(supabaseAdmin, req);
+  if (userId && (await isActiveTeamMember(supabaseAdmin, userId, teamId))) {
+    return true;
   }
-  return null;
+
+  if (inviteCode) {
+    const { data: team } = await supabaseAdmin
+      .from("teams")
+      .select("id")
+      .eq("id", teamId)
+      .eq("invite_code", inviteCode)
+      .limit(1)
+      .maybeSingle();
+    if (team) return true;
+  }
+
+  return false;
+}
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const teamId = searchParams.get("teamId");
+    const inviteCode = searchParams.get("inviteCode");
+
+    if (!teamId) return jsonError("チームIDが必要です", 400);
+
+    const supabaseAdmin = createAdminClient();
+    const authorized = await authorizePlayerListAccess(
+      supabaseAdmin,
+      req,
+      teamId,
+      inviteCode
+    );
+    if (!authorized) {
+      return jsonError("選手一覧を取得する権限がありません", 403);
+    }
+
+    // 選手の選択に必要な最小限の項目のみ返す（生年月日・写真などは含めない）
+    const { data: players, error } = await supabaseAdmin
+      .from("players")
+      .select(
+        "id, name, number, grade, position, user_children(relationship, users:user_id(display_name))"
+      )
+      .eq("team_id", teamId)
+      .eq("is_active", true)
+      .order("number", { ascending: true });
+
+    if (error) {
+      console.error("選手一覧取得エラー:", error);
+      return jsonError("選手一覧の取得に失敗しました", 500);
+    }
+
+    return NextResponse.json({ players: players || [] });
+  } catch (err) {
+    console.error("選手一覧APIエラー:", err);
+    return jsonError("処理に失敗しました", 500);
+  }
 }
 
 export async function POST(req: Request) {
@@ -207,12 +233,14 @@ export async function POST(req: Request) {
       return jsonError("続柄の値が不正です", 400);
     }
     if (guardianUserId) {
-      const guardianError = await assertGuardianInTeam(
+      const guardianInTeam = await isActiveTeamMember(
         supabaseAdmin,
         guardianUserId,
         teamId
       );
-      if (guardianError) return guardianError;
+      if (!guardianInTeam) {
+        return jsonError("保護者はこのチームの在籍メンバーではありません", 400);
+      }
     }
 
     const { data: newPlayer, error: playerError } = await supabaseAdmin
@@ -242,7 +270,13 @@ export async function POST(req: Request) {
       if (linkError) {
         console.error("保護者紐づけエラー:", linkError);
         // 紐づけに失敗した選手を残すと重複登録の温床になるためロールバックする
-        await supabaseAdmin.from("players").delete().eq("id", newPlayer.id);
+        const { error: rollbackError } = await supabaseAdmin
+          .from("players")
+          .delete()
+          .eq("id", newPlayer.id);
+        if (rollbackError) {
+          console.error("選手ロールバック失敗（孤児レコード残存）:", rollbackError);
+        }
         return jsonError("保護者の紐づけに失敗しました", 500);
       }
     }
@@ -310,7 +344,8 @@ export async function DELETE(req: Request) {
 
     // 物理削除ではなく is_active = false のソフト削除にする。
     // 成績・出欠などの関連データは ON DELETE CASCADE で消えるため、
-    // 「退団時の成績データは匿名化して保持」の方針に反するのを避ける。
+    // 「退団時の成績データは匿名化して保持」の方針に反するのを避ける
+    // （個人情報の匿名化は未実装。docs/DECISIONS.md の設計判断を参照）。
     const { data: updated, error } = await supabaseAdmin
       .from("players")
       .update({ is_active: false })

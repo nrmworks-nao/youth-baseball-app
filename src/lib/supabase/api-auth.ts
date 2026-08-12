@@ -1,0 +1,131 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
+
+/**
+ * API Route 共通の認可ヘルパー
+ *
+ * Authorization ヘッダのトークンのみを認可根拠とし、リクエストボディの
+ * userId は信用しない（なりすまし防止）。同じ認可ブロックが各 route に
+ * コピーされると片方だけ修正される認可バグの温床になるため、ここに集約する。
+ */
+
+/** エラーレスポンス（保存内容・内部情報を含めない） */
+export function jsonError(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+/** service_role クライアント（サーバーサイド専用） */
+export function createAdminClient(): SupabaseClient {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
+
+export type AuthResult =
+  | { ok: true; userId: string }
+  | { ok: false; response: NextResponse };
+
+/** Authorization ヘッダのトークンからユーザーIDを解決する */
+export async function resolveRequester(
+  supabaseAdmin: SupabaseClient,
+  req: Request
+): Promise<string | null> {
+  const token = req.headers.get("authorization")?.replace("Bearer ", "");
+  if (!token) return null;
+
+  const {
+    data: { user },
+    error,
+  } = await supabaseAdmin.auth.getUser(token);
+  if (error || !user) return null;
+  return user.id;
+}
+
+/**
+ * リクエスタが対象チームの在籍メンバー（is_active = TRUE）であることを検証する
+ */
+export async function requireTeamMember(
+  supabaseAdmin: SupabaseClient,
+  req: Request,
+  teamId: string
+): Promise<AuthResult> {
+  const userId = await resolveRequester(supabaseAdmin, req);
+  if (!userId) return { ok: false, response: jsonError("認証が必要です", 401) };
+
+  const { data: membership } = await supabaseAdmin
+    .from("team_members")
+    .select("id")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (!membership) {
+    return {
+      ok: false,
+      response: jsonError("このチームへのアクセス権限がありません", 403),
+    };
+  }
+  return { ok: true, userId };
+}
+
+/**
+ * リクエスタが対象チームの在籍 director またはサイト管理者であることを検証する
+ *
+ * 子供（選手）の個人情報を直接操作する API で使用する。
+ * UI 側の usePermission.canManagePlayers と条件を一致させること。
+ */
+export async function requireTeamAdmin(
+  supabaseAdmin: SupabaseClient,
+  req: Request,
+  teamId: string
+): Promise<AuthResult> {
+  const userId = await resolveRequester(supabaseAdmin, req);
+  if (!userId) return { ok: false, response: jsonError("認証が必要です", 401) };
+
+  const { data: membership } = await supabaseAdmin
+    .from("team_members")
+    .select("permission_group, is_admin")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (!membership) {
+    return {
+      ok: false,
+      response: jsonError("このチームへのアクセス権限がありません", 403),
+    };
+  }
+  if (membership.permission_group !== "director" && !membership.is_admin) {
+    return {
+      ok: false,
+      response: jsonError("選手を管理する権限がありません", 403),
+    };
+  }
+  return { ok: true, userId };
+}
+
+/**
+ * 対象ユーザーが指定チームの在籍メンバーであることを確認する
+ * （保護者紐づけのチーム跨ぎ防止に使用）
+ */
+export async function isActiveTeamMember(
+  supabaseAdmin: SupabaseClient,
+  userId: string,
+  teamId: string
+): Promise<boolean> {
+  const { data } = await supabaseAdmin
+    .from("team_members")
+    .select("id")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .limit(1)
+    .maybeSingle();
+  return !!data;
+}
