@@ -64,11 +64,11 @@ ON CONFLICT DO NOTHING;
 -- 4. テスト用選手（5名、各学年）
 -- ========================================
 INSERT INTO players (id, team_id, name, number, position, grade, birth_date) VALUES
-  (v_player1_id, v_team_id, '鈴木大翔', 1,  'pitcher',      6, '2014-04-15'),
-  (v_player2_id, v_team_id, '田中陽太', 6,  'shortstop',    5, '2015-08-22'),
-  (v_player3_id, v_team_id, '高橋蓮',   3,  'first_base',   4, '2016-01-10'),
-  (v_player4_id, v_team_id, '伊藤悠真', 8,  'center_field', 3, '2017-06-30'),
-  (v_player5_id, v_team_id, '渡辺結月', 10, 'second_base',  2, '2018-11-05')
+  (v_player1_id, v_team_id, '鈴木大翔', 1,  '投手',      6, '2014-04-15'),
+  (v_player2_id, v_team_id, '田中陽太', 6,  '遊撃手',    5, '2015-08-22'),
+  (v_player3_id, v_team_id, '高橋蓮',   3,  '一塁手',   4, '2016-01-10'),
+  (v_player4_id, v_team_id, '伊藤悠真', 8,  '中堅手', 3, '2017-06-30'),
+  (v_player5_id, v_team_id, '渡辺結月', 10, '二塁手',  2, '2018-11-05')
 ON CONFLICT (id) DO NOTHING;
 
 -- 保護者と選手の紐付け
@@ -116,11 +116,11 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 打撃成績
 INSERT INTO player_game_stats (game_id, player_id, batting_order, position, at_bats, hits, doubles, triples, home_runs, rbis, walks, strikeouts, stolen_bases, sacrifice_bunts, sacrifice_flies) VALUES
-  (v_game1_id, v_player1_id, 1, 'pitcher',       3, 2, 1, 0, 0, 1, 1, 0, 1, 0, 0),
-  (v_game1_id, v_player2_id, 2, 'shortstop',     3, 1, 0, 0, 0, 2, 0, 1, 0, 1, 0),
-  (v_game1_id, v_player3_id, 3, 'first_base',    3, 2, 0, 0, 1, 2, 0, 0, 0, 0, 0),
-  (v_game1_id, v_player4_id, 4, 'center_field',  3, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-  (v_game1_id, v_player5_id, 5, 'second_base',   2, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0)
+  (v_game1_id, v_player1_id, 1, '投手',       3, 2, 1, 0, 0, 1, 1, 0, 1, 0, 0),
+  (v_game1_id, v_player2_id, 2, '遊撃手',     3, 1, 0, 0, 0, 2, 0, 1, 0, 1, 0),
+  (v_game1_id, v_player3_id, 3, '一塁手',    3, 2, 0, 0, 1, 2, 0, 0, 0, 0, 0),
+  (v_game1_id, v_player4_id, 4, '中堅手',  3, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+  (v_game1_id, v_player5_id, 5, '二塁手',   2, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0)
 ON CONFLICT DO NOTHING;
 
 -- 投手成績（鈴木大翔がフル登板）
