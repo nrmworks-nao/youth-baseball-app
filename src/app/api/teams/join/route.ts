@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { findTeamByValidInviteCode } from "@/lib/supabase/api-auth";
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
@@ -163,18 +164,11 @@ export async function POST(req: Request) {
     // 当該チームへの参加権限（既存選手との紐づけを含む）とみなす。
     // 承認制チーム（require_approval）では is_active = FALSE で登録され、
     // 管理者承認までチームデータへのアクセスは制限される
-    const { data: team, error: teamError } = await supabaseAdmin
-      .from("teams")
-      .select("id, require_approval, invite_expires_at")
-      .eq("invite_code", inviteCode)
-      .single();
+    // コード一致と有効期限の検証は共通ヘルパーに集約している
+    // （消費箇所ごとに条件がコピーされて片方だけ欠けるのを防ぐため）
+    const team = await findTeamByValidInviteCode(supabaseAdmin, inviteCode);
 
-    if (
-      teamError ||
-      !team ||
-      (team.invite_expires_at &&
-        new Date(team.invite_expires_at) < new Date())
-    ) {
+    if (!team) {
       return NextResponse.json(
         { error: "招待リンクが無効か期限切れです" },
         { status: 404 }

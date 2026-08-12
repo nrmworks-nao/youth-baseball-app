@@ -2,6 +2,7 @@ import { type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import {
   createAdminClient,
+  findTeamByValidInviteCode,
   isActiveTeamMember,
   jsonError,
   requireTeamAdmin,
@@ -156,14 +157,10 @@ async function authorizePlayerListAccess(
   }
 
   if (inviteCode) {
-    const { data: team } = await supabaseAdmin
-      .from("teams")
-      .select("id")
-      .eq("id", teamId)
-      .eq("invite_code", inviteCode)
-      .limit(1)
-      .maybeSingle();
-    if (team) return true;
+    // 期限切れの招待コードで子供の氏名を列挙されないよう、
+    // コード一致だけでなく有効期限も検証する（共通ヘルパー）
+    const invitedTeam = await findTeamByValidInviteCode(supabaseAdmin, inviteCode);
+    if (invitedTeam && invitedTeam.id === teamId) return true;
   }
 
   return false;

@@ -110,6 +110,36 @@ export async function requireTeamAdmin(
   return { ok: true, userId };
 }
 
+export type InvitedTeam = { id: string; require_approval: boolean };
+
+/**
+ * 招待コードからチームを解決する（コード一致 + 有効期限の両方を検証）
+ *
+ * 期限チェックが消費箇所ごとにコピーされると片方だけ欠ける事故が起きるため
+ * （失効済みコードで選手一覧を列挙できた不具合の再発防止）、ここに集約する。
+ * 招待コードを認可根拠に使う経路は必ず本関数を通すこと。
+ */
+export async function findTeamByValidInviteCode(
+  supabaseAdmin: SupabaseClient,
+  inviteCode: string
+): Promise<InvitedTeam | null> {
+  const { data: team } = await supabaseAdmin
+    .from("teams")
+    .select("id, require_approval, invite_expires_at")
+    .eq("invite_code", inviteCode)
+    .limit(1)
+    .maybeSingle();
+
+  if (!team) return null;
+  if (
+    team.invite_expires_at &&
+    new Date(team.invite_expires_at) < new Date()
+  ) {
+    return null;
+  }
+  return { id: team.id, require_approval: team.require_approval };
+}
+
 /**
  * 対象ユーザーが指定チームの在籍メンバーであることを確認する
  * （保護者紐づけのチーム跨ぎ防止に使用）
