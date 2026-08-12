@@ -165,25 +165,6 @@ export async function getTeamFitnessRecords(teamId: string) {
   })[];
 }
 
-/** 選手登録 */
-export async function registerPlayer(data: {
-  team_id: string;
-  name: string;
-  number?: number;
-  grade?: number;
-  position?: string;
-  throwing_hand?: string;
-  batting_hand?: string;
-}) {
-  const { data: player, error } = await supabase
-    .from("players")
-    .insert({ ...data, is_active: true })
-    .select()
-    .single();
-  if (error) throw error;
-  return player as Player;
-}
-
 /** 選手情報更新 */
 export async function updatePlayer(
   playerId: string,

@@ -34,6 +34,7 @@ import {
   POSITION_OPTIONS,
   RELATIONSHIP_OPTIONS,
   THROWING_OPTIONS,
+  normalizePosition,
 } from "@/lib/utils/player-options";
 
 
@@ -351,7 +352,10 @@ export default function MyPage() {
       name: child.player.name,
       number: child.player.number?.toString() || "",
       grade: child.player.grade?.toString() || "",
-      position: child.player.position || "",
+      // 旧カタカナ表記で保存された値も選択肢に一致させる
+      position: child.player.position
+        ? normalizePosition(child.player.position) ?? ""
+        : "",
       throwing_hand: child.player.throwing_hand || "",
       batting_hand: child.player.batting_hand || "",
     });

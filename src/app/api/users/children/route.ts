@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { normalizePosition } from "@/lib/utils/player-options";
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
@@ -176,7 +177,8 @@ export async function POST(req: Request) {
           name: player!.name.trim(),
           number: player!.number || null,
           grade: player!.grade || null,
-          position: player!.position || null,
+          // 表記ゆれ（旧カタカナ表記）を正規化し、許可値以外は保存しない
+          position: player!.position ? normalizePosition(player!.position) : null,
           throwing_hand: player!.throwing_hand || null,
           batting_hand: player!.batting_hand || null,
           is_active: true,
@@ -320,8 +322,9 @@ export async function PUT(req: Request) {
     if (data.name !== undefined) updateData.name = data.name.trim();
     if (data.number !== undefined) updateData.number = data.number || null;
     if (data.grade !== undefined) updateData.grade = data.grade || null;
-    if (data.position !== undefined)
-      updateData.position = data.position || null;
+    if (data.position !== undefined) {
+      updateData.position = data.position ? normalizePosition(data.position) : null;
+    }
     if (data.throwing_hand !== undefined)
       updateData.throwing_hand = data.throwing_hand || null;
     if (data.batting_hand !== undefined)

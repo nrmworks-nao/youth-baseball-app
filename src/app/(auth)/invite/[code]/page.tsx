@@ -38,7 +38,8 @@ interface ExistingPlayer {
   position: string | null;
   user_children: {
     relationship: string | null;
-    users: { display_name: string } | null;
+    // 在籍メンバーとして取得した場合のみ返る（参加前は続柄のみ）
+    users?: { display_name: string } | null;
   }[];
 }
 

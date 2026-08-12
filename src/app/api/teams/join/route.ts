@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { findTeamByValidInviteCode } from "@/lib/supabase/api-auth";
+import { normalizePosition } from "@/lib/utils/player-options";
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
@@ -263,7 +264,12 @@ export async function POST(req: Request) {
             name: child.newPlayer.name,
             number: child.newPlayer.number || null,
             grade: child.newPlayer.grade || null,
-            position: child.newPlayer.position || null,
+            // 表記ゆれ（旧カタカナ表記）を正規化し、許可値以外は保存しない。
+            // 管理者の編集APIはホワイトリスト検証するため、ここで揃えないと
+            // 招待経由で登録された選手が後から編集できなくなる
+            position: child.newPlayer.position
+              ? normalizePosition(child.newPlayer.position)
+              : null,
             throwing_hand: child.newPlayer.throwing_hand || null,
             batting_hand: child.newPlayer.batting_hand || null,
             is_active: isActive,
