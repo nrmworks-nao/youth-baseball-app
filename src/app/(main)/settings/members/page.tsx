@@ -22,12 +22,48 @@ import {
   countAdmins,
   getMemberChildren,
 } from "@/lib/supabase/queries/members";
+import {
+  getPlayersWithGuardians,
+  type PlayerWithGuardians,
+} from "@/lib/supabase/queries/players";
 import { getRoleLabel, ROLE_OPTIONS } from "@/lib/utils/roles";
+import {
+  GRADES,
+  POSITION_OPTIONS,
+  RELATIONSHIP_OPTIONS,
+  PLAYER_NAME_MAX_LENGTH,
+  PLAYER_NUMBER_MAX,
+  PLAYER_NUMBER_MIN,
+} from "@/lib/utils/player-options";
 import type { TeamMember } from "@/types";
+
+/** 選手管理APIの共通呼び出し（アクセストークンを付与する） */
+async function callPlayerApi(
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  body: Record<string, unknown>
+) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const res = await fetch(path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "処理に失敗しました");
+  return data;
+}
 
 export default function MembersPage() {
   const { currentMembership } = useCurrentTeam();
-  const { canManageMembersPage } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canManageMembersPage, canManagePlayers } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [currentMemberIsAdmin, setCurrentMemberIsAdmin] = useState(false);
   const [pendingMembers, setPendingMembers] = useState<TeamMember[]>([]);
@@ -41,6 +77,11 @@ export default function MembersPage() {
   const [pendingChildren, setPendingChildren] = useState<
     Record<string, { name: string; number?: number }[]>
   >({});
+  // 選手（子供）管理
+  const [players, setPlayers] = useState<PlayerWithGuardians[]>([]);
+  const [showAddPlayer, setShowAddPlayer] = useState(false);
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [confirmDeletePlayerId, setConfirmDeletePlayerId] = useState<string | null>(null);
 
   const loadDataRef = useRef(async () => {
     try {
@@ -70,13 +111,15 @@ export default function MembersPage() {
       setTeamId(tId);
       setCurrentMemberIsAdmin(memberData.is_admin ?? false);
 
-      const [pending, active] = await Promise.all([
+      const [pending, active, teamPlayers] = await Promise.all([
         getPendingMembers(tId),
         getTeamMembers(tId),
+        getPlayersWithGuardians(tId),
       ]);
 
       setPendingMembers(pending);
       setMembers(active);
+      setPlayers(teamPlayers);
 
       // 承認待ちメンバーの子供情報を取得
       const childrenMap: Record<string, { name: string; number?: number }[]> =
@@ -161,6 +204,18 @@ export default function MembersPage() {
       loadData();
     } catch {
       showMessage("更新に失敗しました");
+    }
+  };
+
+  const handleDeletePlayer = async (playerId: string) => {
+    if (!teamId) return;
+    try {
+      await callPlayerApi("/api/teams/players", "DELETE", { teamId, playerId });
+      showMessage("退団処理が完了しました");
+      setConfirmDeletePlayerId(null);
+      loadData();
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "退団処理に失敗しました");
     }
   };
 
@@ -346,6 +401,425 @@ export default function MembersPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* 選手一覧（director / サイト管理者のみ） */}
+        {canManagePlayers() && teamId && (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>選手一覧（{players.length}名）</CardTitle>
+                {!showAddPlayer && (
+                  <Button
+                    size="sm"
+                    className="min-h-[44px] sm:min-h-0"
+                    onClick={() => {
+                      setShowAddPlayer(true);
+                      setEditingPlayerId(null);
+                    }}
+                  >
+                    + 選手を追加
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {showAddPlayer && (
+                <div className="mb-3 rounded-lg border border-green-200 bg-green-50/50 p-3">
+                  <PlayerForm
+                    teamId={teamId}
+                    members={members}
+                    onClose={() => setShowAddPlayer(false)}
+                    onSaved={() => {
+                      setShowAddPlayer(false);
+                      showMessage("選手を登録しました");
+                      loadData();
+                    }}
+                    onError={showMessage}
+                  />
+                </div>
+              )}
+
+              {players.length === 0 && !showAddPlayer ? (
+                <p className="py-4 text-center text-sm text-gray-400">
+                  登録されている選手はいません
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {players.map((player) => (
+                    <div
+                      key={player.id}
+                      className="rounded-lg border border-gray-100 p-3"
+                    >
+                      {editingPlayerId === player.id ? (
+                        <PlayerForm
+                          teamId={teamId}
+                          player={player}
+                          members={members}
+                          onClose={() => setEditingPlayerId(null)}
+                          onSaved={() => {
+                            setEditingPlayerId(null);
+                            showMessage("保存しました");
+                            loadData();
+                          }}
+                          onError={showMessage}
+                        />
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-medium text-gray-900">
+                              {player.name}
+                            </p>
+                            {player.number != null && (
+                              <Badge variant="primary">#{player.number}</Badge>
+                            )}
+                            {player.grade != null && (
+                              <span className="text-xs text-gray-500">
+                                {player.grade}年生
+                              </span>
+                            )}
+                            {player.position && (
+                              <span className="text-xs text-gray-500">
+                                {player.position}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-gray-500">
+                            保護者:{" "}
+                            {player.user_children.length === 0
+                              ? "未紐づけ"
+                              : player.user_children
+                                  .map(
+                                    (g) =>
+                                      `${g.users?.display_name || "不明"}${
+                                        g.relationship ? `（${g.relationship}）` : ""
+                                      }`
+                                  )
+                                  .join("、")}
+                          </p>
+                          <div className="flex gap-1 flex-wrap">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-[44px] sm:min-h-0"
+                              onClick={() => {
+                                setEditingPlayerId(player.id);
+                                setShowAddPlayer(false);
+                              }}
+                            >
+                              編集
+                            </Button>
+                            {confirmDeletePlayerId === player.id ? (
+                              <div className="flex gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  className="min-h-[44px] sm:min-h-0"
+                                  onClick={() => handleDeletePlayer(player.id)}
+                                >
+                                  確認
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="min-h-[44px] sm:min-h-0"
+                                  onClick={() => setConfirmDeletePlayerId(null)}
+                                >
+                                  戻る
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="min-h-[44px] sm:min-h-0"
+                                onClick={() => setConfirmDeletePlayerId(player.id)}
+                              >
+                                退団
+                              </Button>
+                            )}
+                          </div>
+                          {confirmDeletePlayerId === player.id && (
+                            <p className="text-xs text-gray-500">
+                              一覧から外します。成績・記録データは保持されます。
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 選手の登録・編集フォーム
+ * player が渡された場合は編集モード（保護者の追加・解除も行える）
+ */
+function PlayerForm({
+  teamId,
+  player,
+  members,
+  onClose,
+  onSaved,
+  onError,
+}: {
+  teamId: string;
+  player?: PlayerWithGuardians;
+  members: TeamMember[];
+  onClose: () => void;
+  onSaved: () => void;
+  onError: (msg: string) => void;
+}) {
+  const isEdit = !!player;
+  // 追加フォームと編集フォームで id が衝突しないよう選手ごとに一意にする
+  const formId = player ? `player-${player.id}` : "player-new";
+  const [name, setName] = useState(player?.name ?? "");
+  const [number, setNumber] = useState(player?.number?.toString() ?? "");
+  const [grade, setGrade] = useState(player?.grade?.toString() ?? "");
+  const [position, setPosition] = useState(player?.position ?? "");
+  const [guardianUserId, setGuardianUserId] = useState("");
+  const [relationship, setRelationship] = useState(RELATIONSHIP_OPTIONS[0].value);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // 既に紐づいている保護者は選択肢から除外する
+  const linkedUserIds = new Set(player?.user_children.map((g) => g.user_id) ?? []);
+  const guardianCandidates = members.filter((m) => !linkedUserIds.has(m.user_id));
+
+  const validate = (): string | null => {
+    if (!name.trim()) return "選手名を入力してください";
+    if (name.trim().length > PLAYER_NAME_MAX_LENGTH) {
+      return `選手名は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
+    }
+    if (number !== "") {
+      const parsed = Number(number);
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < PLAYER_NUMBER_MIN ||
+        parsed > PLAYER_NUMBER_MAX
+      ) {
+        return `背番号は${PLAYER_NUMBER_MIN}〜${PLAYER_NUMBER_MAX}の整数で入力してください`;
+      }
+    }
+    return null;
+  };
+
+  const handleSave = async () => {
+    const validationError = validate();
+    if (validationError) {
+      onError(validationError);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const playerData = {
+        name: name.trim(),
+        number: number === "" ? null : Number(number),
+        grade: grade === "" ? null : Number(grade),
+        position: position || null,
+      };
+
+      if (isEdit) {
+        await callPlayerApi("/api/teams/players", "PUT", {
+          teamId,
+          playerId: player!.id,
+          data: playerData,
+        });
+        // 編集時は保護者欄が選択されていれば追加で紐づける
+        if (guardianUserId) {
+          await callPlayerApi("/api/teams/players/guardians", "POST", {
+            teamId,
+            playerId: player!.id,
+            guardianUserId,
+            relationship,
+          });
+        }
+      } else {
+        await callPlayerApi("/api/teams/players", "POST", {
+          teamId,
+          player: playerData,
+          guardianUserId: guardianUserId || null,
+          relationship: guardianUserId ? relationship : null,
+        });
+      }
+      onSaved();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "保存に失敗しました");
+      setIsSaving(false);
+    }
+  };
+
+  const handleUnlinkGuardian = async (targetUserId: string) => {
+    setIsSaving(true);
+    try {
+      await callPlayerApi("/api/teams/players/guardians", "DELETE", {
+        teamId,
+        playerId: player!.id,
+        guardianUserId: targetUserId,
+      });
+      onSaved();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "紐づけ解除に失敗しました");
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-semibold text-gray-900">
+        {isEdit ? "選手情報を編集" : "選手を追加"}
+      </p>
+
+      <div>
+        <label
+          htmlFor={`${formId}-name`}
+          className="mb-1 block text-xs font-medium text-gray-600"
+        >
+          名前<span className="ml-1 text-red-500">*</span>
+        </label>
+        <input
+          id={`${formId}-name`}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+          placeholder="選手の名前"
+          maxLength={PLAYER_NAME_MAX_LENGTH}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label
+            htmlFor={`${formId}-number`}
+            className="mb-1 block text-xs font-medium text-gray-600"
+          >
+            背番号
+          </label>
+          <input
+            id={`${formId}-number`}
+            type="number"
+            inputMode="numeric"
+            min={PLAYER_NUMBER_MIN}
+            max={PLAYER_NUMBER_MAX}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+          />
+        </div>
+        <div>
+          <Select
+            id={`${formId}-grade`}
+            label="学年"
+            value={grade}
+            onChange={(e) => setGrade(e.target.value)}
+          >
+            <option value="">未選択</option>
+            {GRADES.map((g) => (
+              <option key={g} value={g}>
+                {g}年生
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      <Select
+        id={`${formId}-position`}
+        label="ポジション"
+        value={position}
+        onChange={(e) => setPosition(e.target.value)}
+      >
+        {POSITION_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </Select>
+
+      {/* 既存の紐づけ（編集時のみ） */}
+      {isEdit && player!.user_children.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-medium text-gray-600">紐づけ済みの保護者</p>
+          <div className="space-y-1">
+            {player!.user_children.map((g) => (
+              <div
+                key={g.id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2"
+              >
+                <span className="text-sm text-gray-700">
+                  {g.users?.display_name || "不明"}
+                  {g.relationship && `（${g.relationship}）`}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[44px] sm:min-h-0"
+                  disabled={isSaving}
+                  onClick={() => handleUnlinkGuardian(g.user_id)}
+                >
+                  解除
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <Select
+          id={`${formId}-guardian`}
+          label={isEdit ? "保護者を追加（任意）" : "保護者（任意）"}
+          value={guardianUserId}
+          onChange={(e) => setGuardianUserId(e.target.value)}
+        >
+          <option value="">未選択</option>
+          {guardianCandidates.map((m) => (
+            <option key={m.id} value={m.user_id}>
+              {m.users?.display_name || "不明"}
+            </option>
+          ))}
+        </Select>
+        <Select
+          id={`${formId}-relationship`}
+          label="続柄"
+          value={relationship}
+          disabled={!guardianUserId}
+          onChange={(e) => setRelationship(e.target.value)}
+        >
+          {RELATIONSHIP_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <p className="text-xs text-gray-500">
+        保護者は後から紐づけることもできます。
+      </p>
+
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          className="flex-1 min-h-[44px] sm:min-h-0"
+          onClick={handleSave}
+          disabled={isSaving || !name.trim()}
+        >
+          {isSaving ? "保存中..." : "保存"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1 min-h-[44px] sm:min-h-0"
+          disabled={isSaving}
+          onClick={onClose}
+        >
+          キャンセル
+        </Button>
       </div>
     </div>
   );

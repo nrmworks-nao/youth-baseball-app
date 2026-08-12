@@ -121,6 +121,13 @@ export function usePermission(
     return hasPermission(MANAGEMENT_TIER_GROUPS);
   }, [hasPermission]);
 
+  // 選手（子供）の登録・編集・退団権限
+  // 子供の個人情報を直接操作するため、監督(director)とサイト管理者に限定する
+  // （API 側 /api/teams/players の認可条件と一致させること）
+  const canManagePlayers = useCallback((): boolean => {
+    return hasPermission(["director"]);
+  }, [hasPermission]);
+
   // 権限レベルの取得（数値が小さいほど強い権限）
   const getPermissionLevel = useCallback((): number => {
     if (!currentPermission) return 8;
@@ -214,6 +221,7 @@ export function usePermission(
     canManageTeamChallenge,
     canManageSettings,
     canManageMembersPage,
+    canManagePlayers,
     // 後方互換
     canPost,
     canCreateEvent,

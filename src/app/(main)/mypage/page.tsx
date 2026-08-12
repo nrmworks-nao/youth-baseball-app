@@ -28,42 +28,14 @@ import type {
   ChildWithTeam,
   NotificationSettings,
 } from "@/types";
+import {
+  BATTING_OPTIONS,
+  GRADES,
+  POSITION_OPTIONS,
+  RELATIONSHIP_OPTIONS,
+  THROWING_OPTIONS,
+} from "@/lib/utils/player-options";
 
-const POSITION_OPTIONS = [
-  { value: "", label: "未選択" },
-  { value: "投手", label: "投手" },
-  { value: "捕手", label: "捕手" },
-  { value: "一塁手", label: "一塁手" },
-  { value: "二塁手", label: "二塁手" },
-  { value: "三塁手", label: "三塁手" },
-  { value: "遊撃手", label: "遊撃手" },
-  { value: "左翼手", label: "左翼手" },
-  { value: "中堅手", label: "中堅手" },
-  { value: "右翼手", label: "右翼手" },
-];
-
-const THROWING_OPTIONS = [
-  { value: "", label: "未選択" },
-  { value: "右投", label: "右投" },
-  { value: "左投", label: "左投" },
-];
-
-const BATTING_OPTIONS = [
-  { value: "", label: "未選択" },
-  { value: "右打", label: "右打" },
-  { value: "左打", label: "左打" },
-  { value: "両打", label: "両打" },
-];
-
-const RELATIONSHIP_OPTIONS = [
-  { value: "父", label: "父" },
-  { value: "母", label: "母" },
-  { value: "祖父", label: "祖父" },
-  { value: "祖母", label: "祖母" },
-  { value: "その他", label: "その他" },
-];
-
-const GRADES = ["1", "2", "3", "4", "5", "6"];
 
 interface ExistingPlayer {
   id: string;

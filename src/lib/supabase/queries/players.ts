@@ -19,6 +19,38 @@ export async function getPlayers(teamId: string) {
   return data as Player[];
 }
 
+/** 選手に紐づく保護者情報 */
+export type PlayerGuardian = {
+  id: string;
+  user_id: string;
+  relationship: string | null;
+  users: { display_name: string | null } | null;
+};
+
+/** 保護者紐づけ付きの選手 */
+export type PlayerWithGuardians = Player & {
+  user_children: PlayerGuardian[];
+};
+
+/**
+ * 選手一覧を保護者紐づけ付きで取得する（メンバー管理画面の選手一覧用）
+ *
+ * 保護者が未紐づけの選手も含む（管理者が登録した直後は紐づけなしで存在しうる）。
+ */
+export async function getPlayersWithGuardians(teamId: string) {
+  const { data, error } = await supabase
+    .from("players")
+    .select(
+      "*, user_children(id, user_id, relationship, users:user_id(display_name))"
+    )
+    .eq("team_id", teamId)
+    .eq("is_active", true)
+    .order("number", { ascending: true, nullsFirst: false })
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return data as unknown as PlayerWithGuardians[];
+}
+
 /** 選手詳細取得 */
 export async function getPlayer(playerId: string) {
   const { data, error } = await supabase
