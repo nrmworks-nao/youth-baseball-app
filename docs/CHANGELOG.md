@@ -6,6 +6,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-12（管理者による選手登録）
+
+> ブランチ `feature/admin-player-registration`（コミット範囲 e794895..b7538f3）。レビュー反復の結果、全4レビュワー（security-auditor / child-safety-reviewer / code-reviewer / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
+
+### Added
+- **F-AUTH-009 管理者による選手登録・管理**（ADR-0030）: 監督（director）とサイト管理者が、設定→メンバー管理画面から選手（子供）を直接登録・編集・退団させ、保護者を紐づけられる機能。従来は保護者がマイページから登録する経路しかなく、保護者未登録の選手を作れなかった
+  - 設定→メンバー管理に「選手一覧」カードと「+ 選手を追加」を追加（`src/app/(main)/settings/members/page.tsx`）— 登録項目: 名前（必須・50文字以内）/ 背番号（0〜99）/ 学年（1〜6）/ ポジション / 保護者（任意・在籍メンバーから選択、続柄も指定可）。一覧に紐づけ済み保護者を表示、編集フォームから保護者の追加・解除が可能
+  - 新 API `POST/PUT/DELETE /api/teams/players` — 管理者による選手 CRUD（service_role 経由。チーム整合性・在籍状態・入力値をサーバー側で検証）。退団は `is_active = false` のソフト削除（成績・記録データは保持）
+  - 新 API `POST/DELETE /api/teams/players/guardians` — 保護者紐づけの追加・解除（選手が同チーム・保護者が同チームの在籍メンバーであることを検証）
+  - 権限: director または is_admin のみ（`usePermission.canManagePlayers` / `src/lib/utils/roles.ts` の `canManagePlayersRole`。API 側は `requireTeamAdmin` と条件を一致）
+  - 認可ヘルパー `src/lib/supabase/api-auth.ts` — `requireTeamAdmin` / `resolveRequester` / `isActiveTeamMember` / `findTeamByValidInviteCode`（招待コードのコード一致 + 有効期限検証を1箇所に集約）。認可根拠は Authorization ヘッダのトークンのみで、body の userId は信用しない
+  - 選手入力の共通選択肢 `src/lib/utils/player-options.ts` — ポジション・投打・続柄・学年・背番号の選択肢と許可値、`normalizePosition()`（マイページ・メンバー管理・API バリデーションで共用）
+
+### Changed
+- **ポジション表記の統一**: `players.position` の選択肢が登録経路ごとに分裂していた問題（マイページ = 漢字表記、招待参加フロー / 選手ダッシュボード = カタカナ表記）を解消。全画面の選択肢を漢字表記（投手・捕手…）に統一し、`players.position` を書く全経路（`/api/teams/join`、`/api/users/children`、`/api/teams/players`）でサーバー側の `normalizePosition()` 正規化を実施。`supabase/seed.sql` の表記も修正
+
+### Fixed
+- カタカナ表記で登録された選手が、管理者の編集 API のホワイトリスト検証により名前を変えるだけでも保存できなかった問題を修正（書き込み時正規化 + 既存データの正規化マイグレーション `20260812000002`）
+
+### Security
+- **`players` / `user_children` RLS 強化**（`supabase/migrations/20260812000001_harden_players_user_children_rls.sql`）: PostgREST 直叩きに対する RLS 側の防御の欠落を解消（正規経路は service_role API で検証済みのため機能影響なし。API と RLS の二層防御）
+  - `players` UPDATE に WITH CHECK を明示。保護者枝に `player_id` 相関の `team_id` 条件を追加し、保護者が自分の子の `team_id` を任意チームへ付け替えられる越境データ混入を遮断
+  - `players` の INSERT / UPDATE / DELETE と `user_children` の INSERT / DELETE の実行者枝に `is_active = true` を追加（退団済みメンバーによる旧チームの子供情報の操作を遮断）
+  - `user_children` INSERT に選手・保護者のチーム整合性チェックを追加（チームを跨いだ保護者-選手紐づけの遮断。紐づけが成立すると `avatars` 書き込み・`player_measurements` 閲覧が越境するため）
+- **既存選手一覧 API（`GET /api/teams/players`）の認可必須化**: 在籍メンバーの Bearer トークン、または有効な招待コード（コード一致 + `invite_expires_at` の有効期限検証）を認可根拠とする。失効済み招待コードでの選手一覧の列挙を遮断
+- **招待経路への情報露出の最小化**: 保護者の実名は在籍メンバーにのみ返し、招待コード提示者（未ログインの招待参加フロー）には続柄のみ返す
+
+### 残作業（本番適用・未実施）
+
+> 本番 Supabase は現在 INACTIVE（一時停止中）のため、本ブランチのマイグレーション2本は本番未適用。プロジェクト再開後に手動適用が必要。
+
+- [ ] `20260812000001_harden_players_user_children_rls.sql` を本番に適用
+- [ ] `20260812000002_normalize_player_positions.sql` を本番に適用
+
+### 既知の課題（本PRのスコープ外・別タスクでの対応が必要）
+
+> security-auditor と child-safety-reviewer の両方から申し送られた**既存の欠陥**（本PRで導入されたものではない）。優先度: **高（承認制チームの運用開始前に必須）**。
+
+- **`rejectMember`（`src/lib/supabase/queries/members.ts`）の権限不整合による孤児行**
+  - 承認拒否 UI は director / president / vice_president（+ is_admin）に開放されているが、RLS の `players` / `user_children` DELETE は director / is_admin のみ
+  - vice_president が実行すると `team_members` だけ削除され、`players` と `user_children` が孤児化。残った `user_children` 行は拒否済みユーザーに「自分の子」由来の権限（`players` UPDATE の保護者枝、`avatars` の書き込み、`player_measurements` の閲覧）を旧チームに対して残し続ける
+  - president が実行すると3テーブルすべて0行の no-op だが、UI は「拒否しました」と表示する（無音の失敗）
+  - `.in("player_id", playerIds)` が共有保護者機能で他家庭と共有中の選手も削除対象にする
+  - 推奨修正: `rejectMember` の service_role API 化（認可検証 + 削除件数検証 + 共有保護者の考慮）、`team_members_delete_admin` / `_vp` への `is_active` 追加、既存孤児行の検出・クリーンアップ、president 実行時の無音 no-op 解消
+
+---
+
 ## [Unreleased] - 2026-08-11（ログアウトセッション修正）
 
 > ブランチ `fix/logout-session`（コミット範囲 972595e..20b7328）。レビュー反復3回で全2レビュワー（security-auditor / code-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。

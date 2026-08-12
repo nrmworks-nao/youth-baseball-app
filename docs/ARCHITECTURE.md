@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-11（LINE 認証のセッション確立方式変更（magiclink 検証）・メール/パスワード後設定 API 追加）
+> 最終更新: 2026-08-12（管理者による選手登録 API・認可ヘルパー `api-auth.ts` 追加、`players` / `user_children` RLS 強化）
 
 ---
 
@@ -70,7 +70,7 @@ youth-baseball-app/
 │   │   │   │   ├── games/[gameId]/  # 公開試合データ（anon key + is_public=true）
 │   │   │   │   └── teams/[teamId]/  # 公開チームデータ
 │   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
-│   │   │   ├── teams/           # チーム操作 (create, join, leave, players)
+│   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
 │   │   │   └── webhooks/        # LINE Webhook受信
 │   │   └── page.tsx             # ルートリダイレクト
@@ -89,6 +89,7 @@ youth-baseball-app/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
+│   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
@@ -233,6 +234,33 @@ youth-baseball-app/
   ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
     game_scorebook_images.image_url 等）は public URL 形式の文字列を
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）
+```
+
+#### 管理者による選手登録・管理（F-AUTH-009）
+
+```
+設定→メンバー管理「選手一覧」（src/app/(main)/settings/members/page.tsx、
+director / is_admin のみ表示: usePermission.canManagePlayers）
+  → POST / PUT / DELETE /api/teams/players（選手の登録・更新・退団）
+  → POST / DELETE /api/teams/players/guardians（保護者紐づけの追加・解除）
+    Authorization: Bearer {Supabase JWT} で認証
+    → requireTeamAdmin（src/lib/supabase/api-auth.ts）:
+      対象チームに在籍（is_active = TRUE）する director または is_admin を検証。
+      認可根拠は Authorization ヘッダのトークンのみ（body の userId は信用しない）
+    → 入力値検証: 名前必須（50文字以内）・背番号 0〜99・学年 1〜6・
+      ポジション等はホワイトリスト（src/lib/utils/player-options.ts）。
+      ポジションは normalizePosition() で漢字表記に正規化
+      （/api/teams/join・/api/users/children の書き込み経路でも同様に正規化）
+    → 保護者紐づけはチーム整合性を検証（選手が同チーム・保護者が同チームの
+      在籍メンバー）したうえで service_role で user_children を追加・解除
+    → 退団（DELETE）は players.is_active = false のソフト削除
+      （成績・記録データは保持。個人情報の匿名化は未実装の残課題、ADR-0030）
+
+既存選手一覧（GET /api/teams/players）
+  → 認可: 在籍メンバーの Bearer トークン、または有効な招待コード
+    （findTeamByValidInviteCode でコード一致 + 有効期限を検証）
+  → 保護者の実名は在籍メンバーにのみ返却。招待コード提示者（未ログインの
+    招待参加フロー）には続柄のみ返却（個人情報の露出最小化）
 ```
 
 #### CRON ジョブ
@@ -457,6 +485,8 @@ LINE Webhook（Botグループ参加時）
 | `20260810000005_storage_security_fix.sql` | 本番残存の旧 broad Storage ポリシー削除・`avatars` バケット作成（private、選手顔写真の新規保存先）・`albums`/`avatars`/`scorebooks` にチームスコープの SELECT/INSERT/UPDATE ポリシー適用（SELECT は `is_active = TRUE`、`avatars` 書き込みは「在籍メンバー OR 自分の子」。ADR-0023） |
 | `20260810000006_storage_buckets_private.sql` | `albums`/`avatars`/`scorebooks` バケットの private 化。**署名URL対応コードのデプロイ・写真移設後に Supabase SQL Editor で手動適用**（自動適用しない。適用手順は冒頭コメントと ADR-0025 を参照） |
 | `20260810000007_fix_user_children_insert_rls.sql` | `user_children` INSERT ポリシーの無条件自己紐づけ枝（`user_id = auth.uid()`）を削除（`avatars` 書き込みポリシー迂回・`player_measurements` 越境読取の遮断。正規経路は service_role API のみ、ADR-0023） |
+| `20260812000001_harden_players_user_children_rls.sql` | `players` の UPDATE に WITH CHECK を明示（保護者枝に `player_id` 相関の `team_id` 条件を追加し、保護者による子の `team_id` 付け替えを遮断）。`players` の INSERT / UPDATE / DELETE と `user_children` の INSERT / DELETE の実行者枝に `is_active = true` を追加（退団済みメンバーの操作遮断）。`user_children` INSERT に選手・保護者のチーム整合性チェックを追加。**本番 Supabase は現在 INACTIVE のため未適用（再開後に手動適用が必要）** |
+| `20260812000002_normalize_player_positions.sql` | `players.position` のカタカナ表記（ピッチャー等）を漢字表記（投手等）に正規化（登録経路ごとの表記分裂の解消。冪等）。**本番 Supabase は現在 INACTIVE のため未適用（再開後に手動適用が必要）** |
 
 ---
 
@@ -507,12 +537,13 @@ LINE Webhook（Botグループ参加時）
 
 ### 7.4 子供データ保護
 
-- 選手（子供）の個人情報は `players` テーブルで管理
-- 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可。`user_children` の作成は service_role API（`/api/teams/join`・`/api/users/children`、Bearer 認証 + セッション由来 userId）経由のみで、クライアント直接 INSERT は RLS で遮断（`20260810000007`、ADR-0023 / ADR-0024）
+- 選手（子供）の個人情報は `players` テーブルで管理。管理者（director / is_admin）による登録・編集・退団は service_role API（`/api/teams/players`）経由で、チーム整合性・在籍状態・入力値をサーバー側で検証（F-AUTH-009、ADR-0030）
+- 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可。`user_children` の作成は service_role API（`/api/teams/join`・`/api/users/children`・`/api/teams/players/guardians`、Bearer 認証 + セッション由来 userId）経由のみで、クライアント直接 INSERT は RLS で遮断（`20260810000007`、ADR-0023 / ADR-0024）。RLS 側にも選手・保護者のチーム整合性チェックと在籍（`is_active = true`）条件を適用し、API と二層で防御（`20260812000001`）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
-- 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（実装予定）
+- 選手の退団は `players.is_active = false` のソフト削除（物理削除すると `ON DELETE CASCADE` で成績・出欠・測定データが消えるため、ADR-0030）
+- 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（**匿名化は未実装の残課題**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま残るため、匿名化バッチまたは運用手順の整備が別途必要、ADR-0030）
 
 ---
 

@@ -1,92 +1,55 @@
 ---
-name: 実装状況スナップショット（2026-05-03 最終更新）
-description: 2026-05-03時点での機能実装状況の概要。早稲田式スコアシート表示コンポーネント実装・全レビュワー純粋APPROVE後の最終状態
-type: project
+name: implementation-snapshot
+description: 2026-08-10時点での機能実装状況の概要。全機能実装完了（進捗率100%、スコープ外2機能を母数から除外）後の最終状態
+metadata:
+  type: project
 ---
 
-## 2026-05-03時点の実装状況（早稲田式スコアシート表示後）
+## 2026-08-10時点の実装状況（コミット範囲 6fcdb62..44bf5ab レビュー完了後）
 
-**全体進捗: 47/58機能が実装済（81%）、部分実装10、未実装1（F-SHOP-006 スコープ外）**
-※ F-AUTH-001b・001c を含む58機能カウント（仕様書ではF-AUTH-001の1IDだが実装は3行に分割）
-※ 仕様書ベースの機能IDは56個（F-AUTH-001/001b/001c + 残り53）。F-SHOP-006 除く55機能が実装対象
+**全体進捗: 対象56機能すべて実装済（100%）。スコープ外2機能（F-STAT-003 / F-SHOP-006）を進捗母数から除外**
 
-### 最新の変更内容（早稲田式スコアシート表示）
-- F-SCR-004 スコアシート表示を早稲田式ダイヤモンド表示に拡充
-  - `src/components/scorebook/DiamondCell.tsx` — 塁線SVGコンポーネント（色分け: 安打=赤/四死球=青/エラー=緑）
-  - `src/components/scorebook/ScoresheetGrid.tsx` — 打順×イニンググリッド（aria-label日本語付き・sticky header）
-  - `src/components/scorebook/PitcherStatsPanel.tsx` — 投手成績パネル
-  - `src/components/scorebook/InningScoreBoard.tsx` — R/H/Eイニングスコアボード
-  - `src/lib/utils/baseball.ts` — `formatInningsPitched` 共通ユーティリティ（重複定義をDRY化）
-  - game_play_by_play なし時は従来テーブルにフォールバック・印刷対応CSS追加
-- F-SCR-005 公開ページ（/public/games/[gameId]）にも早稲田式スコアシートを反映
-  - show_player_names 設定により選手名/背番号を表示制御
+- スコープ外の扱い（ユーザー指示で確定した方針）:
+  - F-STAT-003（打撃成績）: 手動入力・集計は実装済みだが、中核要件「スコアブック解析データからのAI自動集計」が将来対応のため**機能単位で母数から除外**
+  - F-SHOP-006（EC機能への拡張準備）: 仕様書でも将来対応と明記
+  - FEATURE_MAPPING に「➖ スコープ外」ステータスを新設し、進捗サマリーに「スコープ外」列＋脚注で表現
 
-### 前回の変更内容（F-SCR-004/005 スコアブック入力・試合共有）
-- F-SCR-004: リアルタイムスコアブック入力 ✅実装済
-  - ライブ入力画面（/games/[gameId]/live）・スコアシート表示（/games/[gameId]/scoresheet）
-  - ゲームエンジン（純粋関数）・統計計算・プレーバイプレーDB保存・中断再開対応
-  - game_play_by_play / game_substitutions テーブル追加
-  - ADR-0012: ゲームエンジンを React 非依存の純粋関数として実装
-- F-SCR-005: 試合速報・結果共有 ✅実装済
-  - 公開ページ（/public/games/[gameId]/live, /public/games/[gameId], /public/teams/[teamId]）
-  - 公開API（/api/public/games/[gameId], /api/public/teams/[teamId]）
-  - 30秒ポーリング・OGP・LINE共有・show_player_names制御
-  - ADR-0013: 試合速報ページのポーリング採用（将来 Supabase Realtime 移行前提）
-- middleware.ts に /public/ を PUBLIC_PATHS として追加
+### 2026-08-10 に完成した機能（3回反復で全5レビュワー純粋 APPROVE）
+- F-INTER-004: 練習試合承認時のカレンダー自動登録（`/api/inter-team/calendar`、権限は RLS match_requests_update と同一・冪等性ガード付き・フェイルセーフ）
+- F-NOTIF-002: 個人通知ON/OFF配信反映（通知タイプ→設定キー対応表、ADR-0014。photo_report は意図的に非連動）
+- F-KIDS-009: ベストプレー自動ピックアップ（猛打賞/決勝打/無失点の好投/スピードスター、ADR-0015）＋手動追加
+- F-RANK-002: ランキング指標非表示設定（`teams.ranking_config`）＋週次ランキング通知CRON（毎週月曜）。全指標非表示時は縮退表示
+- F-ALB-003: ストレージ使用量表示（ADR-0016）＋不適切写真の報告フロー（`photo_reports` テーブル）
+- F-STAT-003/004 関連: 成績計算を `src/lib/utils/baseball.ts` に共通化
 
-### 前回の変更内容（通知ページセキュリティ修正）
-- notifications/page.tsx: isSafeLink() 検証関数を追加し、通知リンク href の javascript: プロトコルおよびプロトコル相対URL（//evil.com）によるオープンリダイレクト攻撃を防止
+### レビューで確立した設計判断（ADR-0014〜0020）
+- ADR-0014: 通知タイプ→個人設定キー対応表＋安全側デフォルト（photo_report 非連動）
+- ADR-0015: ベストプレー自動検出（重複防止キー game_id+player_id+title、フェイルセーフ）
+- ADR-0016: ストレージ使用量は storage.list() ページネーション集計
+- ADR-0017: Storage ポリシーはテーブル RLS と権限整合（対照表をマイグレーションに明記）
+- ADR-0018: CRON 認証は fail-closed（CRON_SECRET 未設定時は拒否）
+- ADR-0019: storage.remove() は削除件数＋実在確認で検証（孤児レコードは成功扱い）
+- ADR-0020: RLS マイグレーション記述規約（冪等スタイル・UPDATE は USING+WITH CHECK 両方明示・fix は別ファイル＋本体にも反映）
 
-### 前回の変更内容（全体レビュー品質改善）
-- 全 API Route のエラーメッセージ漏洩修正（api/users/profile・api/teams/players・api/teams/leave・api/auth/email・api/teams/create）
-- ESLint 警告 59 件を全解消（未使用 import/変数 削除・<img>→<Image>変換・exhaustive-deps・prefer-const）
-- blob URL 使用箇所に unoptimized prop 追加・サムネイル width/height 統一・記事画像 max-w-full 追加
-- CLAUDE.md 技術スタック AI/LLM を Anthropic Claude API → Google Gemini API に修正・rrule 追記
-- docs/DEPLOY_CHECKLIST.md 新規作成（Vercel/Supabase/LINE デプロイ設定チェックリスト）
+### マイグレーション（2026-08-10 追加分）
+- 20260810000001: teams.ranking_config (JSONB)
+- 20260810000002: photo_reports テーブル（RLS強化済み本体）
+- 20260810000003: albums/avatars/scorebooks Storage DELETE ポリシー修正（旧ロール名 team_admin 残存解消）
+- 20260810000004: photo_reports RLS 強化 fix（適用済み環境向け、本体と双方冪等）
 
-### 前回完了した機能（参考）
-- エラーメッセージ漏洩修正（api/auth/line・api/users/children・api/teams/join）
-- console.log 全削除（onboarding・api/teams/create・useCurrentTeam・api/auth/line・lib/line/liff）
-- axios・follow-redirects の脆弱性修正（npm audit fix）
-- 収支台帳カテゴリフィルタを Select ドロップダウンに変更（アクセシビリティ改善）
-- Recharts を dynamic import（ssr: false）に変更（初期バンドルサイズ削減）
-- ranking ページの useMemo メモ化・通知クエリのカラム最適化
-- 静的アセットを next/image に変換・動的画像に loading="lazy" 追加
-- any 型を具体的な型（PostRow・ProductRow・SupabaseClient）に変更
+## 2026-08-11 追記: F-AUTH-008（メール/パスワード後設定）を追加
+- ブランチ `feature/auth-email-password`（3回反復で security-auditor / ui-reviewer / code-reviewer の3レビュワー純粋 APPROVE）。対象機能数は 57（進捗率100%維持）。
+- プロジェクト採番ID（仕様書は F-AUTH-007 まで）。LINE 認証のセッション確立は magiclink 検証方式に変更（決定的パスワード signInWithPassword 廃止・lineUserId 直送撤去）。
+- ADR-0026〜0029 を追加（確認メールなし即時変更 / magiclink セッション / app_metadata フラグ / users.email 非同期）。
 
-### 前回完了した機能（参考）
-- F-ALB-001: EXIF メタデータ自動除去（Canvas 再描画方式）追加、ObjectURL cleanup 実装
-- F-ALB-002: `ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化、ARIA 属性完備
-- F-ALB-003: `canDeleteAnyPhoto()` フック経由に写真削除権限を統一
-- F-INTER-003/004/005: メニュー画面・サイドバーへのナビゲーション追加
-- F-SCR-002: ✅実装済（Google Gemini API gemini-2.5-flash によるAI解析）
-- F-NOTIF-001: ✅実装済（LINEグループ通知連携）
-- F-NOTIF-003: ✅実装済（アプリ内通知）
-- F-SHOP-004: ✅実装済（ダッシュボードにピン留め商品セクション）
-- F-SHOP-005: ✅実装済（is_team_supply カラム・チーム備品トグル・バッジ）
+## 2026-08-12 追記: F-AUTH-009（管理者による選手登録・管理）を追加
+- ブランチ `feature/admin-player-registration`（e794895..b7538f3、security-auditor / child-safety-reviewer / code-reviewer / migration-reviewer の4レビュワー純粋 APPROVE）。対象機能数は 58（進捗率100%維持）。
+- プロジェクト採番ID。ADR-0030（service_role API 経由 / 保護者未紐づけ許容 / ソフト削除）は programmer 側で追加済みだった（doc-updater は重複追加せず整合性確認のみ）。
+- **未解決の残課題（埋もれ注意）**:
+  - 退団時の個人情報匿名化が未実装（ADR-0030 デメリット欄・ARCHITECTURE 7.4・FEATURE_MAPPING 備考に記載）
+  - `rejectMember` の権限不整合による孤児行（既存欠陥・優先度高。CHANGELOG 2026-08-12 セクションの「既知の課題」に詳細記録。承認制チームの運用開始前に service_role API 化が必要）
+  - 本番 Supabase が INACTIVE のため `20260812000001` / `20260812000002` は本番未適用（CHANGELOG の残作業チェックリスト参照）
 
-### 未実装機能（❌）
-- F-SHOP-006: 将来的なEC機能への拡張準備（仕様書でもスコープ外明記）
+**Why:** 全機能実装完了時点のスナップショット。以降の変更は保守・改善フェーズになる見込み。
 
-### 部分実装（🔧）の主な課題
-- F-AUTH-001c: LINE後付け連携フローの完全動作要確認
-- F-AUTH-005: 保護者間の子供情報自動共有は未確認
-- F-STAT-003: スコアブックAI解析からの自動集計は未実装（F-SCR-002完成で実装可能）
-- F-STAT-004: 守備率・投手専用統計の集計・表示は簡易的
-- F-RANK-002: 監督による非表示設定・週次通知は未実装
-- F-KIDS-003: 練習参加率・バッジ獲得数の集計が簡易的
-- F-KIDS-009: ベストプレー自動ピックアップなし（手動登録のみ）
-- F-ALB-003: 不適切写真の報告フロー・ストレージ使用量表示なし
-- F-INTER-004: 練習試合確定後の両チームカレンダー自動登録なし
-- F-NOTIF-002: 個別通知 `target_user_ids` は実装済。ユーザーごとのON/OFF設定は未実装
-
-### 追加された ADR
-- ADR-0009: 権限定数の集約パターン（usePermission.ts エクスポート方式）
-- ADR-0010: アルバムフィーチャーフラグ廃止による正式有効化
-- ADR-0011: dangerouslySetInnerHTML のサニタイズに DOMPurify を採用
-- ADR-0012: スコアブックゲームエンジンを React 非依存の純粋関数として実装
-- ADR-0013: 試合速報ページのデータ更新方式としてポーリング（30秒間隔）を採用
-
-**Why:** 早稲田式スコアシート表示コンポーネント実装後の最終スナップショット。残り未実装は F-SHOP-006（スコープ外）のみ。全レビュワー純粋 APPROVE（3回反復修正）後の最終状態。
-
-**How to apply:** 新機能を実装するたびにFEATURE_MAPPINGを更新し、このスナップショットも合わせて更新する。
+**How to apply:** 新たな機能追加・仕様変更時は FEATURE_MAPPING の進捗サマリー（スコープ外列・脚注を含む）とこのスナップショットを合わせて更新する。進捗率の母数は「対象合計」（スコープ外を除く56）で計算する。

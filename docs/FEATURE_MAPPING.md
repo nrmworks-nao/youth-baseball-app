@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-11（ブランチ `feature/auth-email-password` のレビュー完了。全3レビュワー純粋 APPROVE。F-AUTH-008 メール/パスワード後設定を追加）
+> 最終更新: 2026-08-12（ブランチ `feature/admin-player-registration` のレビュー完了。全4レビュワー純粋 APPROVE。F-AUTH-009 管理者による選手登録・管理を追加）
 > 仕様書バージョン: v3.0
 
 ---
@@ -21,7 +21,7 @@
 
 | カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | スコープ外※ | 対象合計 | 進捗率 |
 |---------|-------|---------|-------|-------|-----------|---------|-------|
-| 認証・チーム管理 | 10 | 0 | 0 | 0 | 0 | 10 | 100% |
+| 認証・チーム管理 | 11 | 0 | 0 | 0 | 0 | 11 | 100% |
 | カレンダー | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
@@ -33,7 +33,7 @@
 | チーム間連携 | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
 | 通知 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 5 | 0 | 0 | 0 | 1 | 5 | 100% |
-| **合計** | **57** | **0** | **0** | **0** | **2** | **57** | **100%** |
+| **合計** | **58** | **0** | **0** | **0** | **2** | **58** | **100%** |
 
 ※ スコープ外（進捗率の母数から除外）:
 - **F-STAT-003（打撃成績）** — 中核要件「スコアブック解析データからのAI自動集計」が将来対応のため機能単位で除外。試合ごとの手動入力・集計は実装済み（`src/lib/utils/baseball.ts` に計算ロジックを共通化済み）
@@ -53,12 +53,13 @@
 | F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
 | F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx` | QRコード生成対応、招待コード再生成対応 |
 | F-AUTH-004 | 保護者の参加フロー | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/join/route.ts` | 子供情報登録・既存選手との紐づけ対応 |
-| F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけに加え、同じ子供を共有する保護者間で新しい子供を自動共有（upsert で重複防止） |
+| F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけに加え、同じ子供を共有する保護者間で新しい子供を自動共有（upsert で重複防止）。管理者による紐づけの追加・解除は F-AUTH-009 の `/api/teams/players/guardians` で対応 |
 | F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx` | 8役割 + is_admin対応 |
 | F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可 |
 | F-AUTH-008 | ログイン設定（メール/パスワードの後設定） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx`、`src/app/api/auth/update-credentials/route.ts`、`src/lib/utils/auth.ts` | LINEログインユーザー（ダミーメール + 決定的パスワード）が実メール・パスワードを後から設定し、LINE が使えない環境（PC 等）からもログイン可能に。確認メールなしの即時変更・現在パスワード検証・レート制限（15分5回）・判定フラグの `app_metadata` 保存（ADR-0026〜0029） |
+| F-AUTH-009 | 管理者による選手登録・管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/players/route.ts`、`src/app/api/teams/players/guardians/route.ts`、`src/lib/supabase/api-auth.ts`、`src/lib/utils/player-options.ts` | director / is_admin が設定→メンバー管理の「選手一覧」から選手（子供）を直接登録・編集・退団（`is_active = false` のソフト削除、成績・記録データは保持）。保護者（在籍メンバー・続柄付き）の紐づけ追加・解除に対応。保護者未紐づけの選手を許容（ADR-0030）。権限は `usePermission.canManagePlayers`（`src/lib/utils/roles.ts` の `canManagePlayersRole`）とAPI側 `requireTeamAdmin` の二層。**退団時の個人情報匿名化は未実装の残課題**（ADR-0030） |
 
-※ F-AUTH-008 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
+※ F-AUTH-008 / F-AUTH-009 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
 
 ### 3.2 スケジュール・カレンダー
 
