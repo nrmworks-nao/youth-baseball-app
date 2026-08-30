@@ -95,12 +95,15 @@ select {
   border-radius: 2px;
 }
 
-/* PC表示時のコンテンツ最大幅 */
-@media (min-width: 1024px) {
+/* PC表示時のコンテンツ最大幅（サイドバー分を除いた領域で中央寄せ）
+   ブレークポイントは Tailwind v4 の lg（64rem）に揃える */
+@media (min-width: 64rem) {
   .app-container {
-    max-width: 480px;
+    max-width: 1200px;
     margin-left: auto;
     margin-right: auto;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
   }
 }
 

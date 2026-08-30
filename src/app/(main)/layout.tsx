@@ -278,9 +278,7 @@ function TeamBrandingHeader({
   const userLabel = useCurrentUserDisplay(currentMembership);
 
   return (
-    <header className="sticky top-0 z-30 overflow-hidden">
-      {/* モバイル: チームブランディングヘッダー */}
-      <div className="lg:hidden">
+    <header className="sticky top-0 z-30 overflow-hidden lg:hidden">
       <div className="relative h-20">
         {/* バナー背景 */}
         {currentTeam?.banner_url ? (
@@ -323,9 +321,11 @@ function TeamBrandingHeader({
           {/* 通知ベル */}
           <Link
             href="/notifications"
+            aria-label={unreadNotificationCount > 0 ? `通知（未読 ${unreadNotificationCount} 件）` : "通知"}
             className="relative flex h-11 w-11 items-center justify-center"
           >
             <svg
+              aria-hidden="true"
               className="h-6 w-6 text-white drop-shadow-sm"
               fill="none"
               viewBox="0 0 24 24"
@@ -354,41 +354,6 @@ function TeamBrandingHeader({
           <p className="text-sm text-gray-600 text-right truncate">{userLabel}</p>
         </div>
       )}
-      </div>
-
-      {/* PC: 従来のヘッダー */}
-      <div className="hidden lg:block border-b border-border bg-card">
-        <div className="flex h-14 items-center justify-between px-6">
-          <div />
-          <div className="flex items-center gap-2">
-            <Link
-              href="/notifications"
-              className="relative flex h-11 w-11 items-center justify-center rounded-lg hover:bg-muted"
-            >
-              <svg
-                className="h-6 w-6 text-muted-foreground"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={1.5}
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
-                />
-              </svg>
-              {unreadNotificationCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
-                  {unreadNotificationCount > 99
-                    ? "99+"
-                    : unreadNotificationCount}
-                </span>
-              )}
-            </Link>
-          </div>
-        </div>
-      </div>
     </header>
   );
 }
@@ -495,11 +460,36 @@ export default function MainLayout({
         {/* PC用サイドバー */}
         <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:border-border lg:bg-card">
           <SidebarTeamBanner />
-          {userLabel && (
-            <div className="border-b border-border px-3 py-2">
-              <p className="text-sm text-muted-foreground truncate">{userLabel}</p>
-            </div>
-          )}
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{userLabel}</p>
+            <Link
+              href="/notifications"
+              aria-label={unreadNotificationCount > 0 ? `通知（未読 ${unreadNotificationCount} 件）` : "通知"}
+              className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted"
+            >
+              <svg
+                aria-hidden="true"
+                className="h-6 w-6 text-muted-foreground"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+                />
+              </svg>
+              {unreadNotificationCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                  {unreadNotificationCount > 99
+                    ? "99+"
+                    : unreadNotificationCount}
+                </span>
+              )}
+            </Link>
+          </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4">
             <ul className="space-y-1">
               {visibleSidebarItems.map((item) => {
@@ -550,7 +540,7 @@ export default function MainLayout({
           />
 
           {/* メインコンテンツ */}
-          <main className="flex-1 pb-20 lg:pb-6 overflow-x-hidden max-w-[100vw]">
+          <main className="flex-1 pb-20 lg:pb-8 overflow-x-clip max-w-[100vw]">
             <div className="app-container">{children}</div>
           </main>
 
