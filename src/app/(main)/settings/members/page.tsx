@@ -11,6 +11,8 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { callApi } from "@/lib/supabase/api-client";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
+import { useIsWideDesktop } from "@/hooks/useMediaQuery";
+import { cn } from "@/lib/utils/cn";
 import {
   getPendingMembers,
   approveMember,
@@ -97,6 +99,9 @@ export default function MembersPage() {
   const currentTeamId = currentMembership?.team.id ?? null;
   const currentPermissionGroup = currentMembership?.permission_group ?? null;
   const currentIsAdmin = currentMembership?.is_admin ?? false;
+  // PC（xl以上）でリスト-詳細パターンにする。lg では左カラムがスマホより
+  // 狭くなってしまうため、xl 未満は従来どおり行内のインライン編集にする。
+  const isWideDesktop = useIsWideDesktop();
   const [pendingMembers, setPendingMembers] = useState<TeamMember[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -129,6 +134,12 @@ export default function MembersPage() {
   const retiredSectionHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const playerListHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const prevRetiredWithLinksCountRef = useRef(0);
+  // 詳細ペインの見出し（編集を開いた時のフォーカス移動先）
+  const paneHeadingRef = useRef<HTMLSpanElement | null>(null);
+  // 「編集」「+ 選手を追加」トリガーボタンの参照。編集を閉じた時にフォーカスを
+  // 戻すため、キー（member-${id} / player-${id} / add-player）ごとに保持する。
+  const editTriggerButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const prevEditorKeyRef = useRef<string | null>(null);
   // 承認待ちメンバーの user_id 集合。players.is_active = false が「退団済み」なのか
   // 「承認待ちの申請で新規作成された選手」なのかを判別するために guardian-links 側へ渡す
   const pendingUserIds = useMemo(
@@ -448,6 +459,142 @@ export default function MembersPage() {
     }
   }, [retiredWithLinks.length]);
 
+  // 開いている編集対象を一意に表すキー（フォーカス制御に使う）
+  const activeEditorKey = editingId
+    ? `member-${editingId}`
+    : editingPlayerId
+      ? `player-${editingPlayerId}`
+      : showAddPlayer
+        ? "add-player"
+        : null;
+
+  /** 「編集」「+ 選手を追加」ボタンの参照をキーごとに保持する ref コールバック */
+  const setEditTriggerRef =
+    (key: string) => (el: HTMLButtonElement | null) => {
+      if (el) {
+        editTriggerButtonsRef.current.set(key, el);
+      } else {
+        editTriggerButtonsRef.current.delete(key);
+      }
+    };
+
+  // 編集を開いた（切り替えた）時は詳細ペインの見出しへ、閉じた時は元のトリガー
+  // ボタンへフォーカスを移す。トリガーが消えている場合のみ選手一覧見出しへ退避。
+  useEffect(() => {
+    const prevKey = prevEditorKeyRef.current;
+    prevEditorKeyRef.current = activeEditorKey;
+    if (prevKey === activeEditorKey) return;
+    if (activeEditorKey) {
+      // インライン編集（xl未満）はフォームが行内に現れるため介入しない
+      if (isWideDesktop) paneHeadingRef.current?.focus();
+      return;
+    }
+    if (!prevKey) return;
+    const trigger = editTriggerButtonsRef.current.get(prevKey);
+    if (trigger) {
+      trigger.focus();
+    } else if (document.activeElement === document.body) {
+      playerListHeadingRef.current?.focus();
+    }
+  }, [activeEditorKey, isWideDesktop]);
+
+  // 編集対象は排他にする（メンバー編集・選手編集・選手追加のいずれか1つのみ開く）。
+  // モバイルでも常に排他だが、同時に2つ開くユースケースがないため問題ない。
+  const openMemberEdit = (id: string) => {
+    setEditingId(id);
+    setEditingPlayerId(null);
+    setShowAddPlayer(false);
+  };
+  const openPlayerEdit = (id: string) => {
+    setEditingPlayerId(id);
+    setEditingId(null);
+    setShowAddPlayer(false);
+  };
+  const openAddPlayer = () => {
+    setShowAddPlayer(true);
+    setEditingId(null);
+    setEditingPlayerId(null);
+  };
+  const closeEditors = () => {
+    setEditingId(null);
+    setEditingPlayerId(null);
+    setShowAddPlayer(false);
+  };
+
+  // PC（lg以上）の詳細ペインに表示する編集対象（該当が消えていれば null 扱い）
+  const editingMember = members.find((m) => m.id === editingId) ?? null;
+  const editingPlayer = activePlayers.find((p) => p.id === editingPlayerId) ?? null;
+  const paneTitle = editingMember
+    ? "メンバーを編集"
+    : editingPlayer
+      ? "選手情報を編集"
+      : showAddPlayer
+        ? "選手を追加"
+        : "編集";
+
+  // インライン（モバイル）・詳細ペイン（PC）の両方から呼べるようフォーム描画を共通化する
+  const renderMemberEditForm = (member: TeamMember) => (
+    <MemberEditForm
+      member={member}
+      teamId={currentTeamId}
+      players={players}
+      pendingUserIds={pendingUserIds}
+      showChildLinks={canManagePlayers()}
+      onClose={closeEditors}
+      onSave={() => {
+        closeEditors();
+        showMessage("保存しました");
+        reloadAll();
+      }}
+      onError={(msg) => showMessage(msg, "error")}
+      onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
+      onLinksError={handlePlayersRelatedFormError}
+    />
+  );
+
+  const renderPlayerForm = (
+    teamId: string,
+    player?: PlayerWithGuardians,
+    // 詳細ペインではペイン見出しと重複するため、フォーム内の見出しを隠す
+    hideHeading?: boolean
+  ) => {
+    if (player) {
+      return (
+        <PlayerForm
+          teamId={teamId}
+          player={player}
+          hideHeading={hideHeading}
+          members={members}
+          pendingUserIds={pendingUserIds}
+          onClose={closeEditors}
+          onSaved={() => {
+            closeEditors();
+            showMessage("保存しました");
+            reloadAll();
+          }}
+          onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
+          onLinksError={handlePlayersRelatedFormError}
+          onError={(msg) => showMessage(msg, "error")}
+        />
+      );
+    }
+    return (
+      <PlayerForm
+        teamId={teamId}
+        hideHeading={hideHeading}
+        members={members}
+        pendingUserIds={pendingUserIds}
+        onClose={closeEditors}
+        onSaved={() => {
+          closeEditors();
+          showMessage("選手を登録しました");
+          reloadAll();
+        }}
+        onError={(msg) => showMessage(msg, "error")}
+      />
+    );
+  };
+
   if (isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} />;
   if (!canManageMembersPage()) return <ErrorDisplay message="権限がありません" />;
@@ -476,7 +623,7 @@ export default function MembersPage() {
       {actionMessage && (
         <div
           role={actionMessage.kind === "error" ? "alert" : "status"}
-          className={`mx-4 mt-4 flex items-start gap-2 rounded-lg p-3 text-sm ${
+          className={`mx-4 mt-4 flex items-start gap-2 rounded-lg p-3 text-sm lg:mx-6 ${
             actionMessage.kind === "error"
               ? "bg-red-50 text-red-800"
               : "bg-green-50 text-green-800"
@@ -501,7 +648,8 @@ export default function MembersPage() {
         </div>
       )}
 
-      <div className="space-y-4 p-3 sm:p-4 max-w-2xl w-full mx-auto">
+      <div className="p-3 sm:p-4 max-w-2xl w-full mx-auto lg:max-w-3xl lg:p-6 xl:max-w-none xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:items-start xl:gap-6">
+      <div className="space-y-4">
         {/* 参加承認待ち */}
         {pendingMembers.length > 0 && (
           <Card className="border-l-4 border-l-orange-400">
@@ -612,25 +760,13 @@ export default function MembersPage() {
               {members.map((member) => (
                 <div
                   key={member.id}
-                  className="rounded-lg border border-gray-100 p-3"
+                  className={cn(
+                    "rounded-lg border border-gray-100 p-3",
+                    editingId === member.id && isWideDesktop && "ring-2 ring-green-500"
+                  )}
                 >
-                  {editingId === member.id ? (
-                    <MemberEditForm
-                      member={member}
-                      teamId={currentTeamId}
-                      players={players}
-                      pendingUserIds={pendingUserIds}
-                      showChildLinks={canManagePlayers()}
-                      onClose={() => setEditingId(null)}
-                      onSave={() => {
-                        setEditingId(null);
-                        showMessage("保存しました");
-                        reloadAll();
-                      }}
-                      onError={(msg) => showMessage(msg, "error")}
-                      onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
-                      onLinksError={handlePlayersRelatedFormError}
-                    />
+                  {editingId === member.id && !isWideDesktop ? (
+                    renderMemberEditForm(member)
                   ) : (
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -663,12 +799,18 @@ export default function MembersPage() {
                           </Button>
                         )}
                         <Button
+                          ref={setEditTriggerRef(`member-${member.id}`)}
                           size="sm"
                           variant="outline"
                           className="min-h-[44px] sm:min-h-0"
-                          onClick={() => setEditingId(member.id)}
+                          onClick={() => openMemberEdit(member.id)}
+                          aria-current={
+                            isWideDesktop && editingId === member.id ? "true" : undefined
+                          }
                         >
-                          編集
+                          {isWideDesktop && editingId === member.id
+                            ? "編集中"
+                            : "編集"}
                         </Button>
                         {confirmDeleteId === member.id ? (
                           <div className="flex gap-1">
@@ -727,12 +869,10 @@ export default function MembersPage() {
                 </CardTitle>
                 {!showAddPlayer && (
                   <Button
+                    ref={setEditTriggerRef("add-player")}
                     size="sm"
                     className="min-h-[44px] sm:min-h-0"
-                    onClick={() => {
-                      setShowAddPlayer(true);
-                      setEditingPlayerId(null);
-                    }}
+                    onClick={openAddPlayer}
                   >
                     + 選手を追加
                   </Button>
@@ -740,24 +880,13 @@ export default function MembersPage() {
               </div>
             </CardHeader>
             <CardContent>
-              {showAddPlayer && (
+              {showAddPlayer && !isWideDesktop && (
                 <div className="mb-3 rounded-lg border border-green-200 bg-green-50/50 p-3">
-                  <PlayerForm
-                    teamId={currentTeamId}
-                    members={members}
-                    pendingUserIds={pendingUserIds}
-                    onClose={() => setShowAddPlayer(false)}
-                    onSaved={() => {
-                      setShowAddPlayer(false);
-                      showMessage("選手を登録しました");
-                      reloadAll();
-                    }}
-                    onError={(msg) => showMessage(msg, "error")}
-                  />
+                  {renderPlayerForm(currentTeamId)}
                 </div>
               )}
 
-              {activePlayers.length === 0 && !showAddPlayer ? (
+              {activePlayers.length === 0 && (!showAddPlayer || isWideDesktop) ? (
                 <p className="py-4 text-center text-sm text-gray-500">
                   登録されている選手はいません
                 </p>
@@ -766,24 +895,15 @@ export default function MembersPage() {
                   {activePlayers.map((player) => (
                     <div
                       key={player.id}
-                      className="rounded-lg border border-gray-100 p-3"
+                      className={cn(
+                        "rounded-lg border border-gray-100 p-3",
+                        editingPlayerId === player.id &&
+                          isWideDesktop &&
+                          "ring-2 ring-green-500"
+                      )}
                     >
-                      {editingPlayerId === player.id ? (
-                        <PlayerForm
-                          teamId={currentTeamId}
-                          player={player}
-                          members={members}
-                          pendingUserIds={pendingUserIds}
-                          onClose={() => setEditingPlayerId(null)}
-                          onSaved={() => {
-                            setEditingPlayerId(null);
-                            showMessage("保存しました");
-                            reloadAll();
-                          }}
-                          onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
-                          onLinksError={handlePlayersRelatedFormError}
-                          onError={(msg) => showMessage(msg, "error")}
-                        />
+                      {editingPlayerId === player.id && !isWideDesktop ? (
+                        renderPlayerForm(currentTeamId, player)
                       ) : (
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -819,15 +939,20 @@ export default function MembersPage() {
                           </p>
                           <div className="flex gap-1 flex-wrap">
                             <Button
+                              ref={setEditTriggerRef(`player-${player.id}`)}
                               size="sm"
                               variant="outline"
                               className="min-h-[44px] sm:min-h-0"
-                              onClick={() => {
-                                setEditingPlayerId(player.id);
-                                setShowAddPlayer(false);
-                              }}
+                              onClick={() => openPlayerEdit(player.id)}
+                              aria-current={
+                                isWideDesktop && editingPlayerId === player.id
+                                  ? "true"
+                                  : undefined
+                              }
                             >
-                              編集
+                              {isWideDesktop && editingPlayerId === player.id
+                                ? "編集中"
+                                : "編集"}
                             </Button>
                             {confirmDeletePlayerId === player.id ? (
                               <div className="flex gap-1">
@@ -917,12 +1042,53 @@ export default function MembersPage() {
           </Card>
         )}
       </div>
+
+      {/* PC（xl以上）: 詳細ペイン（sticky）。編集対象のメンバー・選手の編集フォーム、
+          または選手追加フォームを表示する。ビューポートより高い場合でも保存・キャンセル
+          に到達できるよう、ペイン単体でスクロールさせる。 */}
+      <div className="hidden xl:block xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+        {isWideDesktop && (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                {/* 編集を開いた時のフォーカス移動先。CardTitle は ref を転送しないため
+                    内側にフォーカス可能な span を置く */}
+                <span
+                  ref={paneHeadingRef}
+                  tabIndex={-1}
+                  className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2"
+                >
+                  {paneTitle}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {editingMember
+                ? renderMemberEditForm(editingMember)
+                : editingPlayer && currentTeamId
+                  ? renderPlayerForm(currentTeamId, editingPlayer, true)
+                  : showAddPlayer && currentTeamId
+                    ? renderPlayerForm(currentTeamId, undefined, true)
+                    : (
+                        <p className="py-8 text-center text-sm text-gray-500">
+                          {canManagePlayers()
+                            ? "左の一覧から「編集」または「+ 選手を追加」を選ぶと、ここに編集フォームが表示されます"
+                            : "左の一覧から「編集」を選ぶと、ここに編集フォームが表示されます"}
+                        </p>
+                      )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </div>
     </div>
   );
 }
 
 type PlayerFormBaseProps = {
   teamId: string;
+  /** 詳細ペインのようにフォーム外に見出しがある場合、フォーム内の見出しを隠す */
+  hideHeading?: boolean;
   members: TeamMember[];
   /** 承認待ちメンバーの user_id 集合。保護者紐づけセクションの承認待ち判定に使う */
   pendingUserIds: ReadonlySet<string>;
@@ -963,6 +1129,7 @@ type PlayerFormProps =
 function PlayerForm({
   teamId,
   player,
+  hideHeading,
   members,
   pendingUserIds,
   onClose,
@@ -1050,9 +1217,11 @@ function PlayerForm({
 
   return (
     <div className="space-y-3">
-      <h4 className="text-sm font-semibold text-gray-900">
-        {isEdit ? "選手情報を編集" : "選手を追加"}
-      </h4>
+      {!hideHeading && (
+        <h4 className="text-sm font-semibold text-gray-900">
+          {isEdit ? "選手情報を編集" : "選手を追加"}
+        </h4>
+      )}
 
       <div>
         <label

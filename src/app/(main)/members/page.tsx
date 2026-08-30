@@ -196,7 +196,7 @@ export default function MembersPage() {
 
       {/* 検索バー */}
       <div className="bg-white px-4 py-2 border-b border-gray-100">
-        <div className="relative">
+        <div className="relative lg:max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <input
             type="text"
@@ -213,7 +213,7 @@ export default function MembersPage() {
         <button
           onClick={() => setActiveTab("players")}
           className={cn(
-            "flex-1 py-3 text-sm font-medium text-center border-b-2 transition-colors",
+            "flex-1 py-3 text-sm font-medium text-center border-b-2 transition-colors lg:flex-none lg:px-8",
             activeTab === "players"
               ? "border-green-600 text-green-600"
               : "border-transparent text-gray-500 hover:text-gray-700"
@@ -224,7 +224,7 @@ export default function MembersPage() {
         <button
           onClick={() => setActiveTab("staff")}
           className={cn(
-            "flex-1 py-3 text-sm font-medium text-center border-b-2 transition-colors",
+            "flex-1 py-3 text-sm font-medium text-center border-b-2 transition-colors lg:flex-none lg:px-8",
             activeTab === "staff"
               ? "border-green-600 text-green-600"
               : "border-transparent text-gray-500 hover:text-gray-700"
@@ -332,7 +332,7 @@ export default function MembersPage() {
               description="条件を変更してみてください"
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3 p-4">
+            <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-2 lg:gap-4 lg:p-6 2xl:grid-cols-3">
               {filteredPlayers.map((player) => (
                 <Link key={player.id} href={`/players/${player.id}`}>
                   <div className="relative overflow-hidden rounded-xl border-2 border-gray-200 bg-white p-3 transition-transform active:scale-[0.98]">
@@ -463,7 +463,7 @@ export default function MembersPage() {
               description="条件を変更してみてください"
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3 p-4">
+            <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-2 lg:gap-4 lg:p-6 2xl:grid-cols-3">
               {filteredStaff.map((staff) => (
                 <Link key={staff.id} href={`/members/staff/${staff.id}`}>
                   <div className="relative overflow-hidden rounded-xl border-2 border-blue-300 bg-gradient-to-br from-blue-50 to-blue-100 p-3 transition-transform active:scale-[0.98]">
