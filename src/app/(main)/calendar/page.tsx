@@ -198,7 +198,7 @@ export default function CalendarPage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
           </svg>
         </button>
-        <h2 className="text-base font-bold text-gray-900">
+        <h2 className="text-base font-bold text-gray-900 lg:text-lg">
           {year}年{month + 1}月
         </h2>
         <button
@@ -214,13 +214,13 @@ export default function CalendarPage() {
 
       {/* 月表示 */}
       {viewMode === "month" && (
-        <div className="bg-white px-2 pb-4">
+        <div className="bg-white px-2 pb-4 lg:px-4 lg:pb-6">
           <div className="grid grid-cols-7 text-center">
             {WEEKDAY_LABELS.map((day, i) => (
               <div
                 key={day}
                 className={cn(
-                  "py-2 text-xs font-medium",
+                  "py-2 text-xs font-medium lg:py-3 lg:text-sm",
                   i === 0 ? "text-red-500" : i === 6 ? "text-blue-500" : "text-gray-500"
                 )}
               >
@@ -230,14 +230,14 @@ export default function CalendarPage() {
           </div>
           <div className="grid grid-cols-7">
             {Array.from({ length: firstDay }).map((_, i) => (
-              <div key={`empty-${i}`} className="min-h-[80px] p-1" />
+              <div key={`empty-${i}`} className="min-h-[80px] p-1 lg:min-h-[120px] lg:p-2" />
             ))}
             {Array.from({ length: daysInMonth }).map((_, i) => {
               const day = i + 1;
               const dayEvents = getEventsForDay(day);
               const dayOfWeek = (firstDay + i) % 7;
               return (
-                <div key={day} className="relative min-h-[80px] border-t border-gray-100 p-1">
+                <div key={day} className="relative min-h-[80px] border-t border-gray-100 p-1 lg:min-h-[120px] lg:p-2">
                   {/* セル全体を新規作成のタップ領域にする（イベント名リンクのみ詳細へ遷移） */}
                   {canCreate && (
                     <button
@@ -249,13 +249,13 @@ export default function CalendarPage() {
                   )}
                   <div
                     className={cn(
-                      "pointer-events-none relative text-xs font-medium",
+                      "pointer-events-none relative text-xs font-medium lg:text-sm",
                       dayOfWeek === 0 ? "text-red-500" : dayOfWeek === 6 ? "text-blue-500" : "text-gray-700"
                     )}
                   >
                     {day}
                   </div>
-                  {dayEvents.slice(0, 2).map((event) => {
+                  {dayEvents.slice(0, 4).map((event, idx) => {
                     const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
                     const past = isPastEvent(event.start_at);
                     const baseId = event.parent_event_id ?? event.id;
@@ -267,10 +267,11 @@ export default function CalendarPage() {
                         key={event.id}
                         href={`/calendar/${baseId}`}
                         className={cn(
-                          "relative mt-0.5 block rounded px-1 text-[10px] leading-4",
+                          "relative mt-0.5 block rounded px-1 text-[10px] leading-4 lg:mt-1 lg:px-1.5 lg:text-xs lg:leading-5",
                           past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`,
                           // 練習なしは破線枠で「予定が入っていない日」であることを補強する
-                          dayOff && "border border-dashed border-gray-300"
+                          dayOff && "border border-dashed border-gray-300",
+                          idx >= 2 && "hidden lg:block"
                         )}
                       >
                         <span className="block truncate">
@@ -278,17 +279,22 @@ export default function CalendarPage() {
                           {event.title}
                         </span>
                         {!dayOff && counts && counts.players > 0 && (
-                          <span className="block leading-4 opacity-75">部員{counts.players}</span>
+                          <span className="block leading-4 opacity-75 lg:leading-5">部員{counts.players}</span>
                         )}
                         {!dayOff && counts && counts.parents > 0 && (
-                          <span className="block leading-4 opacity-75">保護者{counts.parents}</span>
+                          <span className="block leading-4 opacity-75 lg:leading-5">保護者{counts.parents}</span>
                         )}
                       </Link>
                     );
                   })}
                   {dayEvents.length > 2 && (
-                    <p className="pointer-events-none relative text-[10px] text-gray-400">
+                    <p className="pointer-events-none relative text-[10px] text-gray-400 lg:hidden">
                       +{dayEvents.length - 2}
+                    </p>
+                  )}
+                  {dayEvents.length > 4 && (
+                    <p className="pointer-events-none relative hidden text-xs text-gray-400 lg:block">
+                      +{dayEvents.length - 4}
                     </p>
                   )}
                 </div>
