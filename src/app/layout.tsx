@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: "Youth Baseball Team Hub",
   description: "少年野球チーム管理WEBアプリ",
   manifest: "/manifest.json",
+  // ファビコン・ホーム画面アイコンはログイン画面と同じ野球ボール（public/app-icon.png 由来）
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -32,7 +37,6 @@ export default function RootLayout({
   return (
     <html lang="ja" className="light h-full antialiased" style={{ colorScheme: 'light' }} suppressHydrationWarning>
       <head>
-        <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
         <meta name="mobile-web-app-capable" content="yes" />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
