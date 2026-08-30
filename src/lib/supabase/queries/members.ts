@@ -16,64 +16,109 @@ export async function isAlreadyMember(
   return !!data;
 }
 
-/** 承認待ちメンバー取得 */
+/**
+ * 承認待ちメンバー取得
+ *
+ * 承認待ち = is_active = false かつ left_at IS NULL。
+ * is_active = false は退会処理（deactivateMember / /api/teams/leave）を経た
+ * 退団済みメンバーにも使われるため、left_at で区別しないと退団者が
+ * 承認待ち一覧に混入し、「拒否」操作が退団児童のデータを誤って巻き込む。
+ */
 export async function getPendingMembers(teamId: string) {
   const { data, error } = await supabase
     .from("team_members")
-    .select("*, users(*)")
+    .select("*, users(id, display_name, avatar_url)")
     .eq("team_id", teamId)
     .eq("is_active", false)
+    .is("left_at", null)
     .order("created_at", { ascending: false });
   if (error) throw error;
   return data as TeamMember[];
 }
 
-/** メンバー承認 */
-export async function approveMember(memberId: string): Promise<void> {
-  const { error } = await supabase
-    .from("team_members")
-    .update({ is_active: true })
-    .eq("id", memberId);
-  if (error) throw error;
+/**
+ * メンバー承認
+ *
+ * team_members の有効化に加えて、申請時に新規作成された選手（players.is_active = false）
+ * の有効化も必要になる。/api/teams/join は承認制チームで選手を is_active = false のまま
+ * 作成するが、それを有効化する処理が他にないため、service_role API 側でまとめて行う
+ * （クライアント直接 update では team_members しか更新できず、承認後も選手が
+ * is_active = false のまま残ってしまう）。
+ * 戻り値の playersActivationFailed は、選手の有効化処理自体がエラーになった場合に
+ * true になる（activatedPlayers: 0 が「対象0名」なのか「失敗」なのかを区別するため）。
+ */
+export async function approveMember(
+  teamId: string,
+  memberId: string
+): Promise<{ activatedPlayers: number; playersActivationFailed?: boolean }> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const res = await fetch("/api/teams/members/approve", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : {}),
+    },
+    body: JSON.stringify({ teamId, memberId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "承認処理に失敗しました");
+  return data;
 }
 
-/** メンバー拒否（関連データ含め削除） */
-export async function rejectMember(memberId: string): Promise<void> {
-  // まずメンバー情報を取得
-  const { data: member, error: fetchError } = await supabase
-    .from("team_members")
-    .select("*")
-    .eq("id", memberId)
-    .single();
-  if (fetchError) throw fetchError;
-
-  // 関連するuser_childrenを取得
-  const { data: children } = await supabase
-    .from("user_children")
-    .select("player_id")
-    .eq("user_id", member.user_id)
-    .eq("team_id", member.team_id);
-
-  // 関連するplayersを削除
-  if (children && children.length > 0) {
-    const playerIds = children.map((c: { player_id: string }) => c.player_id);
-    await supabase.from("user_children").delete().in("player_id", playerIds);
-    await supabase.from("players").delete().in("id", playerIds);
-  }
-
-  // team_memberを削除
-  const { error } = await supabase
-    .from("team_members")
-    .delete()
-    .eq("id", memberId);
-  if (error) throw error;
+/**
+ * メンバー拒否（承認待ち申請の却下）
+ *
+ * 削除は申請者本人の紐づけと、申請時に新規作成された選手のみに限定される
+ * （既存選手・記録のある選手は温存される。詳細は API 側コメントを参照）。
+ * user_children / players を直接操作すると他の保護者の紐づけや既存選手を
+ * 巻き込んで削除してしまうため、件数検証を行う service_role API を経由する。
+ * 戻り値の keptPlayers は業務判断による温存件数（既存選手・他の保護者に紐づく・
+ * 記録あり等）、failedPlayers は count/fetch/delete/rpc のエラーで判定・削除
+ * できなかった件数（kept とは区別し、要フォローとして扱う）、orphanedPlayers は
+ * 拒否の結果として保護者が0名になった選手件数（要フォロー）、removedPhotos は
+ * 削除した顔写真件数。cleanupFailed は claim（申請の取り消し）は成功したが、
+ * その後の紐づけ整理でエラーが起きたことを示す（申請は既に取り消し済みのため
+ * 部分成功として扱い、他のフィールドは全て 0 になる）。
+ */
+export async function rejectMember(
+  teamId: string,
+  memberId: string
+): Promise<{
+  unlinked: number;
+  deletedPlayers: number;
+  keptPlayers: number;
+  failedPlayers: number;
+  orphanedPlayers: number;
+  removedPhotos: number;
+  cleanupFailed?: boolean;
+}> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const res = await fetch("/api/teams/members/reject", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : {}),
+    },
+    body: JSON.stringify({ teamId, memberId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "拒否処理に失敗しました");
+  return data;
 }
 
 /** アクティブメンバー一覧取得 */
 export async function getTeamMembers(teamId: string) {
   const { data, error } = await supabase
     .from("team_members")
-    .select("*, users(*)")
+    .select("*, users(id, display_name, avatar_url)")
     .eq("team_id", teamId)
     .eq("is_active", true)
     .order("created_at", { ascending: true });
@@ -81,39 +126,91 @@ export async function getTeamMembers(teamId: string) {
   return data as TeamMember[];
 }
 
-/** メンバー役割更新 */
+/**
+ * メンバー役割更新
+ *
+ * RLS 拒否時に更新0件のまま「保存しました」と表示されないよう、
+ * 更新行数を検証して fail-loud にする。
+ */
 export async function updateMemberRole(
   memberId: string,
   permissionGroup: string
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("team_members")
     .update({
       permission_group: permissionGroup,
     })
-    .eq("id", memberId);
+    .eq("id", memberId)
+    .select("id");
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error("更新できませんでした（権限がありません）");
+  }
 }
 
-/** メンバーのサイト管理者フラグ更新 */
+/**
+ * メンバーのサイト管理者フラグ更新
+ *
+ * RLS 拒否時に更新0件のまま成功扱いにならないよう、更新行数を検証して fail-loud にする。
+ */
 export async function updateMemberAdmin(
   memberId: string,
   isAdmin: boolean
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("team_members")
     .update({ is_admin: isAdmin })
-    .eq("id", memberId);
+    .eq("id", memberId)
+    .select("id");
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error("更新できませんでした（権限がありません）");
+  }
 }
 
-/** メンバー退会（論理削除） */
-export async function deactivateMember(memberId: string): Promise<void> {
-  const { error } = await supabase
+/**
+ * メンバー退会（論理削除）
+ *
+ * is_active = false と同時に left_at を設定し、承認待ち（left_at IS NULL）と
+ * 区別できるようにする。更新行数を検証し、0件（権限不足等）なら fail-loud にする。
+ *
+ * 対象がサイト管理者（is_admin = true）の場合、退会によりチームのサイト管理者が
+ * 0人になるとアプリ内で復旧不能になる（is_admin の付与は既に非 is_admin の
+ * 管理職からは行えない RLS 分割済みのため）。そのため退会処理の前に
+ * 現在有効なサイト管理者数を確認し、対象が最後の1人であれば拒否する。
+ */
+export async function deactivateMember(
+  teamId: string,
+  memberId: string
+): Promise<void> {
+  const { data: target, error: fetchError } = await supabase
     .from("team_members")
-    .update({ is_active: false })
-    .eq("id", memberId);
+    .select("id, is_admin")
+    .eq("id", memberId)
+    .eq("team_id", teamId)
+    .single();
+  if (fetchError) throw fetchError;
+
+  if (target.is_admin) {
+    const adminCount = await countAdmins(teamId);
+    if (adminCount <= 1) {
+      throw new Error(
+        "サイト管理者は最低1名必要です。先に別のメンバーをサイト管理者に設定してください"
+      );
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("team_members")
+    .update({ is_active: false, left_at: new Date().toISOString() })
+    .eq("id", memberId)
+    .eq("team_id", teamId)
+    .select("id");
   if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error("退会処理ができませんでした（権限がありません）");
+  }
 }
 
 /** サイト管理者の数をカウント */
@@ -141,16 +238,31 @@ export async function getStaffMembers(teamId: string) {
   return data as TeamMember[];
 }
 
-/** スタッフプロフィール更新 */
+/**
+ * スタッフプロフィール（経験・意気込み）更新
+ *
+ * team_members への直接 update は RLS に自己更新枝がなく無音で0件更新になるため、
+ * 本人確認・列制限を行う service_role API（/api/teams/members/profile）を経由する。
+ */
 export async function updateStaffProfile(
   memberId: string,
   updates: { experience?: string; motivation?: string }
 ): Promise<void> {
-  const { error } = await supabase
-    .from("team_members")
-    .update(updates)
-    .eq("id", memberId);
-  if (error) throw error;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const res = await fetch("/api/teams/members/profile", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : {}),
+    },
+    body: JSON.stringify({ memberId, ...updates }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "保存に失敗しました");
 }
 
 /** メンバーの子供情報取得 */

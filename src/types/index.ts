@@ -22,6 +22,9 @@ export interface User {
   created_at: string;
 }
 
+/** 結合表示用のユーザー要約（埋め込み select の列に対応） */
+export type UserSummary = Pick<User, "id" | "display_name" | "avatar_url">;
+
 // 通知設定
 export interface NotificationSettings {
   schedule: boolean;
@@ -78,11 +81,13 @@ export interface TeamMember {
   permission_group: PermissionGroup;
   is_admin: boolean;
   is_active: boolean;
+  /** 退団日時。承認待ち（未承認の申請）は null、退会処理を経ると設定される */
+  left_at?: string | null;
   experience?: string | null;
   motivation?: string | null;
   created_at: string;
   // 結合データ
-  users?: User;
+  users?: UserSummary;
 }
 
 // スタッフメンバー（team_member + user情報マージ済み）
@@ -128,7 +133,7 @@ export interface ParentPlayerRelation {
   relationship?: string;
   created_at: string;
   // 結合データ
-  users?: User;
+  users?: UserSummary;
   players?: Player;
 }
 

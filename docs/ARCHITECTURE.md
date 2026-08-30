@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-12（管理者による選手登録 API・認可ヘルパー `api-auth.ts` 追加、`players` / `user_children` RLS 強化）
+> 最終更新: 2026-08-30（`team_members` SELECT RLS の自己参照バグを SECURITY DEFINER 関数で修正、メンバー承認・拒否・退会の service_role API 化、`left_at` 列追加）
 
 ---
 
@@ -70,7 +70,7 @@ youth-baseball-app/
 │   │   │   │   ├── games/[gameId]/  # 公開試合データ（anon key + is_public=true）
 │   │   │   │   └── teams/[teamId]/  # 公開チームデータ
 │   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
-│   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians)
+│   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians, members/approve, members/reject, members/profile)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
 │   │   │   └── webhooks/        # LINE Webhook受信
 │   │   └── page.tsx             # ルートリダイレクト
@@ -263,6 +263,48 @@ director / is_admin のみ表示: usePermission.canManagePlayers）
     招待参加フロー）には続柄のみ返却（個人情報の露出最小化）
 ```
 
+#### メンバーの承認・拒否・退会（F-AUTH-003 / F-AUTH-006 / F-AUTH-007）
+
+```
+設定→メンバー管理（src/app/(main)/settings/members/page.tsx）
+
+同チームメンバーの閲覧（getPendingMembers / getTeamMembers）
+  → team_members_select_same_team RLS: get_my_team_ids()（SECURITY DEFINER 関数、
+    ADR-0031）で自分の在籍チームID配列を非再帰的に取得し team_id = ANY (...) で判定
+    （旧定義は自テーブルを自己参照するサブクエリで 42P17 になり本番未適用のまま
+      放置されており、team_members_select_own〔自分の行のみ〕しか効いていなかった
+      → メンバー一覧・承認待ち一覧・countAdmins が「自分自身」しか返さなかった不具合の原因）
+  → 承認待ち = is_active = false AND left_at IS NULL、退団済み = left_at あり
+    （left_at 追加前は両者を区別できず、退団者が承認待ち一覧に混入し得た）
+
+承認（POST /api/teams/members/approve）/ 拒否（POST /api/teams/members/reject）
+  Authorization: Bearer {Supabase JWT} で認証
+  → requireMemberManager（src/lib/supabase/api-auth.ts）:
+    対象チームに在籍する director / president / vice_president または is_admin を検証
+    （仕様書 2.2 権限マトリクス「メンバー招待・ロール変更」に一致。
+      canManageMembersRole〔src/lib/utils/roles.ts〕で UI・API・RLS を単一ソース化）
+  → 承認: team_members.is_active を true に更新し、申請時に新規作成された選手
+    （players.is_active = false かつ申請日時以降作成）も有効化する
+  → 拒否: claim-first（先に申請行を削除して確保）で申請者本人の user_children
+    紐づけのみ削除し、その申請で新規作成された選手のみ物理削除する。
+    既存選手・他の保護者に紐づく選手・記録のある選手（player_has_records()、
+    service_role 専用関数、ADR-0032）は温存し、顔写真（avatars）も選手削除時のみ
+    合わせて削除する。件数（keptPlayers/failedPlayers/orphanedPlayers等）を
+    レスポンスで返し、UI は要フォロー事項を分けて表示する
+
+退会（POST /api/teams/leave）
+  Authorization: Bearer {Supabase JWT} で認証
+  → resolveRequester で本人を解決し、body の userId は本人と不一致なら拒否
+    （旧実装は body の userId を無認証で信用しており、任意の他人を退会させられた）
+  → 最後のサイト管理者は退会不可。team_members.is_active = false + left_at を設定
+
+ロール変更・サイト管理者フラグ変更（updateMemberRole / updateMemberAdmin）
+  → RLS（team_members_update_site_admin / update_admin_vp）に一致しない更新は
+    0行のまま成功扱いにせず、更新行数を検証して fail-loud にする
+  → 管理職（非 is_admin）は is_admin = true の行を変更できず、自分や他人を
+    サイト管理者に昇格させられない（RLS の WITH CHECK で is_admin = false を強制）
+```
+
 #### CRON ジョブ
 
 ```
@@ -391,7 +433,7 @@ LINE Webhook（Botグループ参加時）
 |-----------|------|----------------------|
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
 | `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config カラム追加） | Phase 1 |
-| `team_members` | チームメンバー（permission_group + is_admin） | Phase 1 |
+| `team_members` | チームメンバー（permission_group + is_admin + left_at〔退団日時〕） | Phase 1 |
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール | Phase 2 |
@@ -485,8 +527,10 @@ LINE Webhook（Botグループ参加時）
 | `20260810000005_storage_security_fix.sql` | 本番残存の旧 broad Storage ポリシー削除・`avatars` バケット作成（private、選手顔写真の新規保存先）・`albums`/`avatars`/`scorebooks` にチームスコープの SELECT/INSERT/UPDATE ポリシー適用（SELECT は `is_active = TRUE`、`avatars` 書き込みは「在籍メンバー OR 自分の子」。ADR-0023） |
 | `20260810000006_storage_buckets_private.sql` | `albums`/`avatars`/`scorebooks` バケットの private 化。**署名URL対応コードのデプロイ・写真移設後に Supabase SQL Editor で手動適用**（自動適用しない。適用手順は冒頭コメントと ADR-0025 を参照） |
 | `20260810000007_fix_user_children_insert_rls.sql` | `user_children` INSERT ポリシーの無条件自己紐づけ枝（`user_id = auth.uid()`）を削除（`avatars` 書き込みポリシー迂回・`player_measurements` 越境読取の遮断。正規経路は service_role API のみ、ADR-0023） |
-| `20260812000001_harden_players_user_children_rls.sql` | `players` の UPDATE に WITH CHECK を明示（保護者枝に `player_id` 相関の `team_id` 条件を追加し、保護者による子の `team_id` 付け替えを遮断）。`players` の INSERT / UPDATE / DELETE と `user_children` の INSERT / DELETE の実行者枝に `is_active = true` を追加（退団済みメンバーの操作遮断）。`user_children` INSERT に選手・保護者のチーム整合性チェックを追加。**本番 Supabase は現在 INACTIVE のため未適用（再開後に手動適用が必要）** |
-| `20260812000002_normalize_player_positions.sql` | `players.position` のカタカナ表記（ピッチャー等）を漢字表記（投手等）に正規化（登録経路ごとの表記分裂の解消。冪等）。**本番 Supabase は現在 INACTIVE のため未適用（再開後に手動適用が必要）** |
+| `20260812000001_harden_players_user_children_rls.sql` | `players` の UPDATE に WITH CHECK を明示（保護者枝に `player_id` 相関の `team_id` 条件を追加し、保護者による子の `team_id` 付け替えを遮断）。`players` の INSERT / UPDATE / DELETE と `user_children` の INSERT / DELETE の実行者枝に `is_active = true` を追加（退団済みメンバーの操作遮断）。`user_children` INSERT に選手・保護者のチーム整合性チェックを追加。**本番適用状況は要確認**（作成時点で参照していた「本番 INACTIVE」は旧プロジェクト `youth-baseball-db` の話で、現行本番 `youth-baseball`〔`zmzllmpqurgzrqcqybqs`、2026-08-10 作成〕は稼働中。適用前提で書かれた当時の記述であり、`pg_policies` を直接確認して要否を判断すること） |
+| `20260812000002_normalize_player_positions.sql` | `players.position` のカタカナ表記（ピッチャー等）を漢字表記（投手等）に正規化（登録経路ごとの表記分裂の解消。冪等）。**本番適用状況は要確認**（上記と同様の理由） |
+| `20260830000001_fix_team_members_select_rls.sql` | `team_members_select_same_team` の自己参照サブクエリ（42P17 infinite recursion で本番未適用のまま放置されていた）を SECURITY DEFINER 関数 `get_my_team_ids()` 経由の非再帰版に置換（ADR-0031）。`team_members_select_own` は維持 |
+| `20260830000002_team_members_left_at.sql` | `team_members.left_at`（退団日時）列・正規化トリガー追加（承認待ち = `is_active = false AND left_at IS NULL` の判別）。`is_admin` を NOT NULL 化。`team_members` の書き込み系 RLS をサイト管理者用／管理職（director・president・vice_president）用に再編（president 追加・在籍条件追加・自己昇格防止・INSERT のクライアント許可を撤廃）。`player_has_records()`（service_role 専用）追加（ADR-0032） |
 
 ---
 
@@ -516,12 +560,14 @@ LINE Webhook（Botグループ参加時）
 | 認可（DB） | PostgreSQL RLS（Row Level Security）。全テーブルに必須設定。`team_id` による行レベル分離 |
 | 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証 |
 | 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御 |
+| 認可（RLS・自己参照回避） | `team_members` のように「自テーブルへの所属」を条件にする RLS は、自己参照サブクエリ（`team_id IN (SELECT ... FROM team_members ...)`）を直接書くと Postgres が無限再帰（42P17）と判定し適用できない場合がある。`get_my_team_ids()`（SECURITY DEFINER・`uuid[]` 戻り・`= ANY (...)` で比較）のように、対象テーブルを読む処理を関数に閉じ込めてポリシーからは関数呼び出しのみにする回避パターンを採用する（ADR-0031） |
 
 ### 7.2 マルチテナント設計
 
 - 全テーブルに `team_id` カラムを持ち、RLSポリシーで `team_id` が一致するレコードのみアクセス可能
 - 1ユーザー1チーム制限: `team_members` テーブルで制御
 - チーム間のデータ漏洩防止: `team_id` ベースのRLSが第一の防衛線
+- メンバー管理系の書き込み（承認・拒否・退会・ロール変更）は RLS と `usePermission` / API 側認可ヘルパー（`canManageMembersRole`、`requireMemberManager`）の条件を一致させ、無音の0件更新（fail-silent）を避ける（クライアント側は更新行数を検証して fail-loud にする）
 
 ### 7.3 環境変数管理
 
@@ -544,6 +590,9 @@ LINE Webhook（Botグループ参加時）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
 - 選手の退団は `players.is_active = false` のソフト削除（物理削除すると `ON DELETE CASCADE` で成績・出欠・測定データが消えるため、ADR-0030）
 - 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（**匿名化は未実装の残課題**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま残るため、匿名化バッチまたは運用手順の整備が別途必要、ADR-0030）
+- メンバー申請の拒否（`/api/teams/members/reject`）で選手を物理削除する場合は、その申請で新規作成された選手に限定し、`player_has_records()`（成績・出欠等の記録の有無をFKから動的判定）で1件でも記録があれば温存する（記録付き選手を退団扱いにせず誤って消してしまうことを防ぐ、ADR-0032）。既存選手・他の保護者に紐づく選手も温存対象で、顔写真（`avatars`）は選手を物理削除した場合のみ削除する
+- `team_members.left_at`（退団日時）により「承認待ち」と「退団済み」を区別する。区別がないと退団済みメンバーが承認待ち一覧に混入し、拒否操作が退団児童の成績データを誤って物理削除しかねない（ADR-0032）
+- チーム退会 API（`/api/teams/leave`）は Authorization ヘッダから解決した本人のみを対象にする（旧実装は body の `userId` を無認証で信用しており、任意の他人を退会させるなりすましが可能だった）
 
 ---
 

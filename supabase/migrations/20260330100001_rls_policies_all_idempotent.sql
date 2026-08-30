@@ -63,14 +63,15 @@ CREATE POLICY "teams_insert_authenticated" ON teams FOR INSERT WITH CHECK (auth.
 DROP POLICY IF EXISTS "teams_select_by_invite_code" ON teams;
 CREATE POLICY "teams_select_by_invite_code" ON teams FOR SELECT USING (invite_code IS NOT NULL);
 
-DROP POLICY IF EXISTS "team_members_select_same_team" ON team_members;
-CREATE POLICY "team_members_select_same_team" ON team_members FOR SELECT USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
-DROP POLICY IF EXISTS "team_members_insert_admin" ON team_members;
-CREATE POLICY "team_members_insert_admin" ON team_members FOR INSERT WITH CHECK (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group = 'team_admin') OR user_id = auth.uid());
-DROP POLICY IF EXISTS "team_members_update_admin" ON team_members;
-CREATE POLICY "team_members_update_admin" ON team_members FOR UPDATE USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group = 'team_admin'));
-DROP POLICY IF EXISTS "team_members_delete_admin" ON team_members;
-CREATE POLICY "team_members_delete_admin" ON team_members FOR DELETE USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group = 'team_admin') OR user_id = auth.uid());
+-- team_members_select_same_team は本ファイルでは作成しない。
+-- 旧定義 USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())) は
+-- 自テーブルの自己参照サブクエリのため実行時に 42P17（infinite recursion）となり本番で稼働実績がない。
+-- SECURITY DEFINER 関数 get_my_team_ids() 経由の非再帰版を 20260830000001_fix_team_members_select_rls.sql で定義する
+-- （本ファイルを再適用しても 20260830000001 の定義を落とさないよう、DROP も行わない）。
+-- team_members の INSERT / UPDATE / DELETE ポリシーも本ファイルでは作成しない。
+-- 旧定義（自己枝つき INSERT / DELETE、在籍条件なし・廃止済みロール名 team_admin）は
+-- 20260830000002_team_members_left_at.sql で整理済み（INSERT はクライアント不可、UPDATE / DELETE は
+-- team_members_update_admin_vp / delete_admin_vp のみ）。本ファイルを再適用しても 20260830000002 の定義を落とさないよう、DROP も行わない。
 
 DROP POLICY IF EXISTS "players_select_team_member" ON players;
 CREATE POLICY "players_select_team_member" ON players FOR SELECT USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));

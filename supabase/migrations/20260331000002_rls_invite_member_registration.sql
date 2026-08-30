@@ -6,27 +6,29 @@
 -- ============================================================
 
 -- team_members: vice_president も UPDATE 可能にする
-DROP POLICY IF EXISTS "team_members_update_admin" ON team_members;
-CREATE POLICY "team_members_update_admin_vp" ON team_members
-  FOR UPDATE USING (
-    team_id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid()
-        AND permission_group IN ('system_admin', 'team_admin', 'vice_president')
-    )
-  );
+-- ※ 以下の team_members_update_admin_vp / delete_admin_vp（旧ロール名 system_admin / team_admin）は
+--    20260830000002_team_members_left_at.sql で置換済み。再適用時に実行されないコメントとして履歴保持する。
+-- DROP POLICY IF EXISTS "team_members_update_admin" ON team_members;
+-- CREATE POLICY "team_members_update_admin_vp" ON team_members
+--   FOR UPDATE USING (
+--     team_id IN (
+--       SELECT team_id FROM team_members
+--       WHERE user_id = auth.uid()
+--         AND permission_group IN ('system_admin', 'team_admin', 'vice_president')
+--     )
+--   );
 
 -- team_members: vice_president も DELETE 可能にする
-DROP POLICY IF EXISTS "team_members_delete_admin" ON team_members;
-CREATE POLICY "team_members_delete_admin_vp" ON team_members
-  FOR DELETE USING (
-    team_id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid()
-        AND permission_group IN ('system_admin', 'team_admin', 'vice_president')
-    )
-    OR user_id = auth.uid()
-  );
+-- DROP POLICY IF EXISTS "team_members_delete_admin" ON team_members;
+-- CREATE POLICY "team_members_delete_admin_vp" ON team_members
+--   FOR DELETE USING (
+--     team_id IN (
+--       SELECT team_id FROM team_members
+--       WHERE user_id = auth.uid()
+--         AND permission_group IN ('system_admin', 'team_admin', 'vice_president')
+--     )
+--     OR user_id = auth.uid()
+--   );
 
 -- ============================================================
 -- teams: vice_president も更新可能にする

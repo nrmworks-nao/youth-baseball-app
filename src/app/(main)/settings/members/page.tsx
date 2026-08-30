@@ -65,6 +65,18 @@ async function callPlayerApi(
   return data;
 }
 
+/**
+ * 拒否確認時の説明文を組み立てる。
+ * API の実挙動（新規作成選手のみ削除、既存選手・他の保護者に紐づく選手は温存）に
+ * 合わせた一般文を常に表示し、対象になる可能性がある選手名がわかれば併記する。
+ */
+function buildRejectConfirmMessage(children?: { name: string }[]): string {
+  const base =
+    "この申請で新しく登録された選手のデータは削除されます（元に戻せません）。すでに在籍している選手、他の保護者にも紐づいている選手、記録のある選手は残ります。";
+  if (!children || children.length === 0) return base;
+  return `${base}\n対象になる可能性がある選手: ${children.map((c) => c.name).join("、")}`;
+}
+
 export default function MembersPage() {
   const { currentMembership } = useCurrentTeam();
   const { canManageMembersPage, canManagePlayers } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
@@ -75,8 +87,18 @@ export default function MembersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<
+    { text: string; kind: "success" | "error"; persistent: boolean } | null
+  >(null);
+  const messageTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRejectId, setConfirmRejectId] = useState<string | null>(null);
+  // 承認・拒否のいずれかの処理中のメンバーID（両方で共用する）
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const confirmRejectButtonRef = useRef<HTMLButtonElement | null>(null);
+  // 拒否トリガーボタンの参照（確認解除時にフォーカスを戻すため、メンバーごとに保持）
+  const rejectTriggerButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const prevConfirmRejectIdRef = useRef<string | null>(null);
   // 承認待ちメンバーの子供情報
   const [pendingChildren, setPendingChildren] = useState<
     Record<string, { name: string; number?: number }[]>
@@ -159,39 +181,139 @@ export default function MembersPage() {
     loadDataRef.current();
   }, []);
 
-  const showMessage = (msg: string) => {
-    setActionMessage(msg);
-    setTimeout(() => setActionMessage(null), 2000);
+  // 拒否の確認状態に入ったら「拒否を確定」ボタンへフォーカスを移し、
+  // 確認状態が解除されたら直前の対象メンバーの「拒否」トリガーボタンへ戻す
+  // （キーボード操作でのフォーカス喪失防止。行が既に消えている場合は何もしない）
+  useEffect(() => {
+    if (confirmRejectId) {
+      confirmRejectButtonRef.current?.focus();
+    } else if (prevConfirmRejectIdRef.current) {
+      rejectTriggerButtonsRef.current.get(prevConfirmRejectIdRef.current)?.focus();
+    }
+    prevConfirmRejectIdRef.current = confirmRejectId;
+  }, [confirmRejectId]);
+
+  // アンマウント時に自動消去タイマーが残らないようにする
+  useEffect(() => {
+    return () => {
+      if (messageTimeoutRef.current) clearTimeout(messageTimeoutRef.current);
+    };
+  }, []);
+
+  const showMessage = (
+    text: string,
+    kind: "success" | "error" = "success",
+    options?: { persistent?: boolean; durationMs?: number }
+  ) => {
+    if (messageTimeoutRef.current) {
+      clearTimeout(messageTimeoutRef.current);
+      messageTimeoutRef.current = null;
+    }
+    // エラーは常に持続表示にする（利用者が気づく前に自動で消えないように）
+    const persistent = kind === "error" || options?.persistent === true;
+    setActionMessage({ text, kind, persistent });
+    if (!persistent) {
+      const durationMs = options?.durationMs ?? 2000;
+      messageTimeoutRef.current = setTimeout(() => {
+        setActionMessage(null);
+        messageTimeoutRef.current = null;
+      }, durationMs);
+    }
+  };
+
+  const dismissMessage = () => {
+    if (messageTimeoutRef.current) {
+      clearTimeout(messageTimeoutRef.current);
+      messageTimeoutRef.current = null;
+    }
+    setActionMessage(null);
   };
 
   const handleApprove = async (memberId: string) => {
+    if (!teamId || busyMemberId) return;
+    setBusyMemberId(memberId);
     try {
-      await approveMember(memberId);
-      showMessage("承認しました");
+      const { activatedPlayers, playersActivationFailed } = await approveMember(
+        teamId,
+        memberId
+      );
+      if (playersActivationFailed) {
+        showMessage(
+          "承認しましたが、選手の有効化に失敗しました。監督またはサイト管理者に選手一覧の確認を依頼してください。",
+          "error",
+          { persistent: true }
+        );
+      } else {
+        showMessage(
+          activatedPlayers > 0
+            ? `承認しました（選手 ${activatedPlayers} 名を有効化しました）`
+            : "承認しました"
+        );
+      }
       loadData();
-    } catch {
-      showMessage("承認に失敗しました");
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "承認に失敗しました", "error");
+    } finally {
+      setBusyMemberId(null);
     }
   };
 
   const handleReject = async (memberId: string) => {
+    if (!teamId || busyMemberId) return;
+    setBusyMemberId(memberId);
     try {
-      await rejectMember(memberId);
-      showMessage("拒否しました");
+      const { deletedPlayers, keptPlayers, orphanedPlayers, failedPlayers, cleanupFailed } =
+        await rejectMember(teamId, memberId);
+      if (cleanupFailed) {
+        showMessage(
+          "申請は取り消しましたが、保護者と選手の紐づけの整理に失敗しました。監督またはサイト管理者に確認を依頼してください。",
+          "error"
+        );
+      } else if (failedPlayers > 0) {
+        showMessage(
+          `拒否しましたが、選手 ${failedPlayers} 名のデータ削除に失敗しました。監督またはサイト管理者に選手一覧の確認を依頼してください。`,
+          "error"
+        );
+      } else {
+        const lines = [
+          deletedPlayers > 0
+            ? `拒否しました。申請時に登録された選手 ${deletedPlayers} 名のデータを削除しました。`
+            : "拒否しました。",
+        ];
+        if (keptPlayers > 0) {
+          lines.push(
+            `${keptPlayers} 名の選手データは残しました（他の保護者に紐づく・既存・記録ありのため）。`
+          );
+        }
+        if (orphanedPlayers > 0) {
+          lines.push(
+            `保護者のいない選手が ${orphanedPlayers} 名います。監督またはサイト管理者に選手一覧の確認を依頼してください。`
+          );
+        }
+        showMessage(
+          lines.join("\n"),
+          "success",
+          orphanedPlayers > 0 || keptPlayers > 0 ? { persistent: true } : undefined
+        );
+      }
+      setConfirmRejectId(null);
       loadData();
-    } catch {
-      showMessage("拒否に失敗しました");
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "拒否に失敗しました", "error");
+    } finally {
+      setBusyMemberId(null);
     }
   };
 
   const handleDeactivate = async (memberId: string) => {
+    if (!teamId) return;
     try {
-      await deactivateMember(memberId);
+      await deactivateMember(teamId, memberId);
       showMessage("退会処理が完了しました");
       setConfirmDeleteId(null);
       loadData();
-    } catch {
-      showMessage("退会処理に失敗しました");
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "退会処理に失敗しました", "error");
     }
   };
 
@@ -199,21 +321,21 @@ export default function MembersPage() {
     if (!teamId) return;
     const newAdminState = !member.is_admin;
 
-    // サイト管理者を解除する場合、最後の1人かチェック
-    if (!newAdminState) {
-      const adminCount = await countAdmins(teamId);
-      if (adminCount <= 1) {
-        showMessage("サイト管理者は最低1名必要です");
-        return;
-      }
-    }
-
     try {
+      // サイト管理者を解除する場合、最後の1人かチェック
+      // （countAdmins の失敗も catch で通知する。try の外に置くと未処理 rejection になり無音になる）
+      if (!newAdminState) {
+        const adminCount = await countAdmins(teamId);
+        if (adminCount <= 1) {
+          showMessage("サイト管理者は最低1名必要です", "error");
+          return;
+        }
+      }
       await updateMemberAdmin(member.id, newAdminState);
       showMessage(newAdminState ? "サイト管理者に設定しました" : "サイト管理者を解除しました");
       loadData();
-    } catch {
-      showMessage("更新に失敗しました");
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "更新に失敗しました", "error");
     }
   };
 
@@ -225,7 +347,7 @@ export default function MembersPage() {
       setConfirmDeletePlayerId(null);
       loadData();
     } catch (err) {
-      showMessage(err instanceof Error ? err.message : "退団処理に失敗しました");
+      showMessage(err instanceof Error ? err.message : "退団処理に失敗しました", "error");
     }
   };
 
@@ -255,8 +377,30 @@ export default function MembersPage() {
       </div>
 
       {actionMessage && (
-        <div className="mx-4 mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-600">
-          {actionMessage}
+        <div
+          role={actionMessage.kind === "error" ? "alert" : "status"}
+          className={`mx-4 mt-4 flex items-start gap-2 rounded-lg p-3 text-sm ${
+            actionMessage.kind === "error"
+              ? "bg-red-50 text-red-800"
+              : "bg-green-50 text-green-800"
+          }`}
+        >
+          <span aria-hidden="true">
+            {actionMessage.kind === "error" ? "⚠" : "✓"}
+          </span>
+          <p className="flex-1 whitespace-pre-line">
+            {actionMessage.kind === "error"
+              ? `エラー: ${actionMessage.text}`
+              : actionMessage.text}
+          </p>
+          <button
+            type="button"
+            onClick={dismissMessage}
+            aria-label="メッセージを閉じる"
+            className="min-h-[44px] shrink-0 px-2 text-xs font-medium underline"
+          >
+            閉じる
+          </button>
         </div>
       )}
 
@@ -292,22 +436,66 @@ export default function MembersPage() {
                           </p>
                         ))}
                       </div>
+                      {confirmRejectId === pending.id && (
+                        <p
+                          id={`reject-desc-${pending.id}`}
+                          className="whitespace-pre-line rounded bg-red-50 p-2 text-sm text-red-700"
+                        >
+                          {buildRejectConfirmMessage(pendingChildren[pending.id])}
+                        </p>
+                      )}
                       <div className="flex gap-2">
                         <Button
                           size="sm"
                           className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none"
                           onClick={() => handleApprove(pending.id)}
+                          disabled={confirmRejectId === pending.id || busyMemberId !== null}
+                          aria-busy={busyMemberId === pending.id}
                         >
-                          承認
+                          {busyMemberId === pending.id ? "処理中" : "承認"}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none"
-                          onClick={() => handleReject(pending.id)}
-                        >
-                          拒否
-                        </Button>
+                        {confirmRejectId === pending.id ? (
+                          <div className="flex gap-1 flex-1 sm:flex-none">
+                            <Button
+                              ref={confirmRejectButtonRef}
+                              size="sm"
+                              variant="destructive"
+                              className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none"
+                              onClick={() => handleReject(pending.id)}
+                              disabled={busyMemberId !== null}
+                              aria-busy={busyMemberId === pending.id}
+                              aria-describedby={`reject-desc-${pending.id}`}
+                            >
+                              {busyMemberId === pending.id ? "処理中" : "拒否を確定"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none"
+                              onClick={() => setConfirmRejectId(null)}
+                              disabled={busyMemberId !== null}
+                            >
+                              戻る
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            ref={(el) => {
+                              if (el) {
+                                rejectTriggerButtonsRef.current.set(pending.id, el);
+                              } else {
+                                rejectTriggerButtonsRef.current.delete(pending.id);
+                              }
+                            }}
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none"
+                            onClick={() => setConfirmRejectId(pending.id)}
+                            disabled={busyMemberId !== null}
+                          >
+                            拒否
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -338,7 +526,7 @@ export default function MembersPage() {
                         showMessage("保存しました");
                         loadData();
                       }}
-                      onError={(msg) => showMessage(msg)}
+                      onError={(msg) => showMessage(msg, "error")}
                     />
                   ) : (
                     <div className="flex flex-col gap-2">
@@ -444,7 +632,7 @@ export default function MembersPage() {
                       showMessage(message ?? "選手を登録しました");
                       loadData();
                     }}
-                    onError={showMessage}
+                    onError={(msg) => showMessage(msg, "error")}
                   />
                 </div>
               )}
@@ -471,7 +659,7 @@ export default function MembersPage() {
                             showMessage(message ?? "保存しました");
                             loadData();
                           }}
-                          onError={showMessage}
+                          onError={(msg) => showMessage(msg, "error")}
                         />
                       ) : (
                         <div className="flex flex-col gap-2">
@@ -868,8 +1056,8 @@ function MemberEditForm({
     try {
       await updateMemberRole(member.id, permissionGroup);
       onSave();
-    } catch {
-      onError("保存に失敗しました");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "保存に失敗しました");
     }
     setIsSaving(false);
   };

@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { canManageMembersRole, canManagePlayersRole } from "@/lib/utils/roles";
 
 /**
  * API Route 共通の認可ヘルパー
@@ -73,10 +74,53 @@ export async function requireTeamAdmin(
       response: jsonError("このチームへのアクセス権限がありません", 403),
     };
   }
-  if (membership.permission_group !== "director" && !membership.is_admin) {
+  if (
+    !canManagePlayersRole(membership.permission_group, membership.is_admin === true)
+  ) {
     return {
       ok: false,
       response: jsonError("選手を管理する権限がありません", 403),
+    };
+  }
+  return { ok: true, userId };
+}
+
+/**
+ * リクエスタが対象チームの在籍 director / president / vice_president またはサイト管理者であることを検証する
+ *
+ * メンバーの承認・拒否・退会を扱う API で使用する。仕様書の権限マトリクス
+ * （メンバー招待・ロール変更 = サイト管理者 / 監督 / 会長 / 副会長）と、RLS の
+ * team_members_update_admin_vp / team_members_delete_admin_vp（20260830000002 で
+ * president を追加済み）に一致させる。条件は roles.ts の canManageMembersRole に
+ * 集約し、usePermission.canManageMembersPage と単一ソース化する。
+ */
+export async function requireMemberManager(
+  supabaseAdmin: SupabaseClient,
+  req: Request,
+  teamId: string
+): Promise<AuthResult> {
+  const userId = await resolveRequester(supabaseAdmin, req);
+  if (!userId) return { ok: false, response: jsonError("認証が必要です", 401) };
+
+  const { data: membership } = await supabaseAdmin
+    .from("team_members")
+    .select("permission_group, is_admin")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (!membership) {
+    return {
+      ok: false,
+      response: jsonError("このチームへのアクセス権限がありません", 403),
+    };
+  }
+  if (!canManageMembersRole(membership.permission_group, membership.is_admin === true)) {
+    return {
+      ok: false,
+      response: jsonError("メンバーを管理する権限がありません", 403),
     };
   }
   return { ok: true, userId };

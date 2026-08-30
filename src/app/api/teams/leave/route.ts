@@ -1,43 +1,49 @@
-import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import {
+  createAdminClient,
+  jsonError,
+  resolveRequester,
+} from "@/lib/supabase/api-auth";
 
 /**
  * チーム退会API
+ *
+ * Authorization ヘッダのみを認可根拠とし、本人の退会のみ許可する。
+ * body の userId は信用しない（なりすまし防止。以前の実装は body の userId を
+ * そのまま対象にしており、無認証で任意の他人を退会させられる脆弱性があった）。
+ * 後方互換のため body に userId を含めることは許容するが、セッションの本人と
+ * 一致しない場合は拒否する。
+ *
  * - team_members の is_active を false に変更
  * - サイト管理者が最後の1人の場合は退会不可
  */
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { userId, teamId } = body as { userId: string; teamId: string };
+    const { userId, teamId } = body as { userId?: string; teamId?: string };
 
-    if (!userId || !teamId) {
-      return NextResponse.json(
-        { error: "必須項目が不足しています" },
-        { status: 400 }
-      );
+    if (!teamId) {
+      return jsonError("必須項目が不足しています", 400);
     }
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
+    const supabaseAdmin = createAdminClient();
+    const requesterId = await resolveRequester(supabaseAdmin, req);
+    if (!requesterId) return jsonError("認証が必要です", 401);
+    if (userId && userId !== requesterId) {
+      return jsonError("自分以外のメンバーは退会させられません", 403);
+    }
 
-    // メンバー情報を取得
+    // メンバー情報を取得（対象は常にセッション由来の本人）
     const { data: member, error: memberError } = await supabaseAdmin
       .from("team_members")
       .select("id, is_admin")
       .eq("team_id", teamId)
-      .eq("user_id", userId)
+      .eq("user_id", requesterId)
       .eq("is_active", true)
       .single();
 
     if (memberError || !member) {
-      return NextResponse.json(
-        { error: "メンバー情報が見つかりません" },
-        { status: 404 }
-      );
+      return jsonError("メンバー情報が見つかりません", 404);
     }
 
     // サイト管理者の場合、他に管理者がいるかチェック
@@ -50,40 +56,32 @@ export async function POST(req: Request) {
         .eq("is_active", true);
 
       if (countError) {
-        return NextResponse.json(
-          { error: "管理者チェックに失敗しました" },
-          { status: 500 }
-        );
+        return jsonError("管理者チェックに失敗しました", 500);
       }
 
       if ((count ?? 0) <= 1) {
-        return NextResponse.json(
-          { error: "サイト管理者が他にいないため退会できません。先に別のメンバーをサイト管理者に指定してください。" },
-          { status: 400 }
+        return jsonError(
+          "サイト管理者が他にいないため退会できません。先に別のメンバーをサイト管理者に指定してください。",
+          400
         );
       }
     }
 
-    // 退会処理（論理削除）
+    // 退会処理（論理削除）。left_at を同時に設定し、承認待ち（left_at IS NULL）と
+    // 退団済みを区別できるようにする
     const { error: updateError } = await supabaseAdmin
       .from("team_members")
-      .update({ is_active: false })
+      .update({ is_active: false, left_at: new Date().toISOString() })
       .eq("id", member.id);
 
     if (updateError) {
       console.error("退会処理エラー:", updateError);
-      return NextResponse.json(
-        { error: "退会処理に失敗しました" },
-        { status: 500 }
-      );
+      return jsonError("退会処理に失敗しました", 500);
     }
 
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("チーム退会APIエラー:", err);
-    return NextResponse.json(
-      { error: "チーム退会処理中にエラーが発生しました" },
-      { status: 500 }
-    );
+    return jsonError("チーム退会処理中にエラーが発生しました", 500);
   }
 }

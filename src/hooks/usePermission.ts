@@ -2,13 +2,10 @@
 
 import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
-import { canManagePlayersRole } from "@/lib/utils/roles";
+import { canManagePlayersRole, canManageMembersRole } from "@/lib/utils/roles";
 
 // チーム間連携管理権限のロールセット（canManageInterTeam と同期）
 export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
-
-// メンバー管理権限グループ（管理職ティア）。チーム間連携と同一グループだが意味的に別概念。
-export const MANAGEMENT_TIER_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
 
 /**
  * 権限チェック用フック
@@ -34,10 +31,10 @@ export function usePermission(
     return isAdminFlag;
   }, [isAdminFlag]);
 
-  // メンバー管理権限
+  // メンバー管理権限（条件は roles.ts に集約。RLS の 20260830000002 と一致させる）
   const canManageMembers = useCallback((): boolean => {
-    return hasPermission(MANAGEMENT_TIER_GROUPS);
-  }, [hasPermission]);
+    return canManageMembersRole(currentPermission, isAdminFlag);
+  }, [currentPermission, isAdminFlag]);
 
   // イベント作成権限
   const canCreateEvents = useCallback((): boolean => {
@@ -117,10 +114,10 @@ export function usePermission(
     return isAdminFlag;
   }, [isAdminFlag]);
 
-  // メンバーページ管理権限
+  // メンバーページ管理権限（条件は roles.ts に集約。RLS の 20260830000002 と一致させる）
   const canManageMembersPage = useCallback((): boolean => {
-    return hasPermission(MANAGEMENT_TIER_GROUPS);
-  }, [hasPermission]);
+    return canManageMembersRole(currentPermission, isAdminFlag);
+  }, [currentPermission, isAdminFlag]);
 
   // 選手（子供）の登録・編集・退団権限（条件は roles.ts に集約）
   const canManagePlayers = useCallback((): boolean => {

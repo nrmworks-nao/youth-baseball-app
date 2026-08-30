@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-08-12（ADR-0030 管理者による選手登録の設計判断を追加）
+> 最終更新: 2026-08-30（ADR-0031 / ADR-0032 を追加。`team_members` SELECT RLS の自己参照バグ修正、メンバー承認・拒否・退会の再設計）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -792,3 +792,66 @@ LINEログインユーザーはダミーメール（`line_*@line.youth-baseball.
 - **メリット**: チーム跨ぎの保護者紐づけを API と RLS の二層で遮断できる。保護者が未登録の段階でも名簿を整備できる。退団しても過去の成績・記録が保持される。
 - **デメリット**: **退団時の個人情報の匿名化は未実装**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま無期限に残る。CLAUDE.md の「個人情報は削除」を満たすには、匿名化バッチまたは運用手順の整備が別途必要（未着手の残課題）。
 - **代替案**: クライアントから RLS 依存で直接書き込む（チーム整合性の検証を RLS だけに頼ることになり、director 枝の穴がそのまま残る）、物理削除（成績データが消える）
+
+---
+
+## ADR-0031: team_members の同チーム閲覧 RLS は SECURITY DEFINER 関数（get_my_team_ids）で自己参照を回避する
+
+- **ステータス**: Accepted
+- **日付**: 2026-08-30
+
+### コンテキスト
+
+設定→メンバー管理画面で、`team_members.is_active = true` の行が2件あるのに1件しか表示されない不具合が発覚した。原因は本番 `team_members` の SELECT ポリシーが `team_members_select_own`（自分の行のみ）しか有効になっておらず、リポジトリに存在する `team_members_select_same_team`（`team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())`）が自テーブルへの自己参照サブクエリのため、Postgres が実行時に `infinite recursion detected in policy for relation "team_members"`（42P17）を返し、本番に一度も適用できていなかったことだった。結果としてメンバー一覧・承認待ち一覧・`countAdmins`・同チームの `users` 参照が、在籍人数に関わらず「自分自身」しか返さない状態が続いていた。
+
+RLS 式を `(SELECT team_id FROM team_members WHERE user_id = auth.uid())` の InitPlan 化（Supabase の定石である `(SELECT fn())` 形）で書き直しても、`team_members` の INSERT/UPDATE/DELETE ポリシーが対象テーブルを自己参照するサブクエリを持つ場合、その内側で展開される SELECT ポリシーに SubLink（`IN (SELECT ...)`）が含まれると Postgres は依然として再帰と判定する（本番でロールバック付きトライアルにより実証）。
+
+### 決定
+
+自分の在籍チームIDを返す SECURITY DEFINER 関数 `get_my_team_ids() RETURNS uuid[]` を定義し、ポリシー側は `team_id = ANY (public.get_my_team_ids())` として関数呼び出しのみにする（SubLink を含めない）。
+
+- 関数のオーナーは `postgres`（`team_members` のテーブルオーナー兼 `rolbypassrls`）に固定し、`SET search_path = pg_catalog, public` でサーチパス汚染を防ぐ。`STABLE PARALLEL SAFE` を付与する
+- `get_my_team_ids()` は `is_active = true` の行のみ返す。承認待ち・退団済み本人が自分の行を読む経路は従来どおり `team_members_select_own` が担う
+- `anon` からは `EXECUTE` を明示的に `REVOKE` する（`authenticated` / `service_role` のみ許可）。public スキーマの関数は Supabase のデフォルト権限で `anon` にも `EXECUTE` が付与されるため、`REVOKE ALL FROM public` だけでは剥がれない
+- `team_members_select_same_team` は `TO authenticated` に限定する（未ログインの招待フローで関数が初期化されないようにするため）
+
+### 結果
+
+- **メリット**: 自己参照による無限再帰を発生させずに「同チームメンバーの閲覧」を実現できる。承認待ち一覧・メンバー一覧・管理者数カウントが在籍者全員を正しく返すようになった。同種の「自テーブルへの所属」を条件にする RLS を今後書く際の回避パターンが確立した。
+- **デメリット**: SECURITY DEFINER 関数は RLS をバイパスして対象テーブルを読むため、関数のオーナー・search_path・EXECUTE 権限を誤ると意図しない越境読み取りの穴になる（本 ADR の設定値を変更する際は再レビュー必須）。ポリシーの意図を読むには関数定義まで追う必要があり、単一の CREATE POLICY 文だけでは完結しない。
+- **代替案**: `(SELECT fn())` の InitPlan 化のみで SECURITY DEFINER を使わない（`team_members` 自体を対象にする限り関数内部で結局自己参照が必要になり同じ問題が残る）、マテリアライズドビューや非正規化列（`users.team_id` 等）で所属を別テーブルに持つ（1ユーザー1チーム制限の前提が崩れた際の移行コストが大きい）、RLS を諦めてアプリ層のみで制御する（CLAUDE.md の必須要件に反する）
+
+---
+
+## ADR-0032: メンバーの承認・拒否は service_role API に一本化し、left_at で承認待ちと退団済みを区別する
+
+- **ステータス**: Accepted
+- **日付**: 2026-08-30
+
+### コンテキスト
+
+ADR-0031 の修正で `team_members` の同チーム閲覧が実際に機能するようになったことで、承認待ち一覧（`is_active = false`）が初めて実稼働することになった。ところが `is_active = false` は「承認待ち（未承認の申請）」と「退団済み（退会処理による論理削除）」の両方に使われており、区別する列がなかった。このままでは退団済みメンバーが承認待ち一覧に混入し、「拒否」操作が退団済み児童の成績・出欠等のデータを誤って物理削除しかねなかった。
+
+また、既存の `rejectMember`（クライアント直接 DELETE）には CHANGELOG（2026-08-12）で申し送られていた既知の欠陥があった。
+
+- `user_children` を `player_id` のみで削除しており、同じ子を共有する他の保護者の紐づけまで巻き込んで削除していた
+- `players` を無条件削除しており、既存選手・複数保護者が共有する選手まで消えていた
+- 削除件数の検証がなく、権限不足で0件更新でも「拒否しました」と表示されていた（RLS の `team_members_delete_admin`/`_vp` が director/is_admin のみで president・vice_president 実行時は無音の no-op、または一部テーブルだけ削除される孤児化が起きていた）
+
+さらに RLS の `team_members` 書き込み系ポリシーは director（監督）のみを対象にしており、仕様書 2.2 の権限マトリクス「メンバー招待・ロール変更 = サイト管理者 / 監督 / 会長 / 副会長」を満たしていなかった（UI とAPIは president を許可するのに RLS だけ拒否し、0件更新の無音失敗になっていた）。
+
+### 決定
+
+1. **`team_members.left_at`（退団日時）を追加し、承認待ちを `is_active = false AND left_at IS NULL` で判定する。** BEFORE UPDATE トリガで (a) 在籍中は常に NULL、(b) 在籍中→退団の遷移で自動設定、(c) 退団済みの `left_at` は NULL に戻せない、(d) 承認待ち行に `left_at` を後付けできない、という不変条件を書き込み経路に依存せず DB 側で強制する。(c) を入れないと、管理職が在籍者を「非アクティブ化 → left_at を NULL に戻す」の2手で承認待ちに偽装し、拒否 API の物理削除を在籍者の子に向けられる。
+2. **承認・拒否・退会・プロフィール更新を service_role API（`/api/teams/members/approve`・`/reject`・`/profile`）に一本化する。** `team_members` への自己 UPDATE 枝を RLS に追加すると `permission_group`/`is_admin` の自己変更まで許してしまうため、列を限定したサーバー側検証を経由させる。
+3. **拒否は claim-first（先に申請行を削除して確保）にし、`player_has_records()`（service_role 専用、`players` を参照する全 FK テーブルを `pg_constraint` から動的列挙）で記録の有無を確認してから物理削除するかを決める。** 対象は「その申請で新規作成された選手」に限定し、既存選手・他の保護者に紐づく選手・記録のある選手は温存する。選手を物理削除する場合のみ `avatars` の顔写真も削除する。承認は逆に、申請時に `is_active = false` のまま作成された選手を承認と同時に有効化する（`/api/teams/join` 側が承認制チームでは選手を非アクティブのまま作成するため、これを行う処理が他になかった）。
+4. **`team_members` の UPDATE/DELETE を「サイト管理者（is_admin）」用と「管理職（director/president/vice_president、非 is_admin）」用の2ポリシーに分割し、後者に仕様書どおり president を追加、実行者に在籍条件（`is_active = true`）を課し、対象行が `is_admin = false` であることを USING と WITH CHECK の両方で強制する。** これにより非サイト管理者の管理職が自分や他人をサイト管理者に昇格させたり、サイト管理者の行を変更・削除したりできないようにする。INSERT ポリシーと DELETE の自己枝（`OR user_id = auth.uid()`）は削除し、`team_members` への INSERT/DELETE は service_role API のみに限定する（旧 INSERT の自己枝は権限を一切制限しておらず、自己 DELETE と組み合わせると任意ユーザーが自分の行を消して director/is_admin として再登録できる権限昇格経路になっていた）。
+5. **クライアント側の役割変更・サイト管理者フラグ更新は更新行数を検証し、0件なら fail-loud にする。** RLS 側の条件変更（president 追加、在籍条件追加）に UI 側の権限判定がずれた場合に、無音の失敗として気づけないことを防ぐ。
+
+あわせて `/api/teams/leave`（退会API）を Authorization ヘッダによる本人確認必須に修正する（旧実装は body の `userId` を無認証で信用しており、任意の他人を退会させるなりすましが可能だった）。
+
+### 結果
+
+- **メリット**: 承認待ちと退団済みが常に区別できるようになり、拒否操作による退団済み児童データの誤削除経路が塞がれた。拒否の削除範囲が「その申請で新規作成された選手」に厳密に限定され、既知だった孤児化・巻き込み削除・無音 no-op が解消した。RLS が仕様書の権限マトリクスと一致し、president 実行時の無音失敗もなくなった。
+- **デメリット**: 書き込み経路が service_role API 一本になり、クライアント直接更新に比べてネットワーク往復とサーバー側実装が増える。`player_has_records()` は `players` を参照する FK を動的列挙するため、新しいテーブル追加時の考慮が暗黙化しやすい（関数コメントに設計意図を明記して緩和）。拒否 API のレスポンス（`keptPlayers`/`failedPlayers`/`orphanedPlayers`/`cleanupFailed` 等）が多く、呼び出し側の UI 分岐が複雑になった。
+- **代替案**: `left_at` を追加せず `updated_at` で退団済みを推測する（承認待ち行が一度も更新されない前提に依存し、将来の仕様変更で壊れやすい）、RLS の自己 UPDATE 枝追加によるクライアント直接更新の継続（列制限ができず自己昇格を防げない）、拒否時に選手を一律温存する（記録のない選手が申請取り消し後も残り続け、名簿の肥大化・個人情報保持期間の観点で不利）

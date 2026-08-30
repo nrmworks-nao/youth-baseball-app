@@ -119,6 +119,9 @@ CREATE INDEX idx_team_members_user_id ON team_members(user_id);
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 
 -- 同じチームのメンバーは閲覧可
+-- ※ この定義は自テーブルを自己参照しており実行時に 42P17（infinite recursion detected in policy）となる。
+--    20260830000001_fix_team_members_select_rls.sql で SECURITY DEFINER 関数 get_my_team_ids() 経由の
+--    非再帰版に置換済み（本ファイルは履歴として保持）。
 CREATE POLICY "team_members_select_same_team" ON team_members
   FOR SELECT USING (
     team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())

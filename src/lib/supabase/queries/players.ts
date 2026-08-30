@@ -190,7 +190,7 @@ export async function updatePlayer(
 export async function getPlayerParents(playerId: string) {
   const { data, error } = await supabase
     .from("user_children")
-    .select("*, users(*)")
+    .select("*, users(id, display_name, avatar_url)")
     .eq("player_id", playerId);
   if (error) throw error;
   return data as ParentPlayerRelation[];

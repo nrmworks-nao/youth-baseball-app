@@ -596,9 +596,16 @@ export default function MyPage() {
     setIsLeaving(true);
     setLeaveError(null);
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
       const res = await fetch("/api/teams/leave", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ userId, teamId: currentTeam.id }),
       });
       const data = await res.json();

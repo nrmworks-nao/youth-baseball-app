@@ -9,6 +9,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { getRoleLabel } from "@/lib/utils/roles";
+import { PROFILE_FIELD_MAX_LENGTH } from "@/lib/utils/member-profile";
 import { updateStaffProfile } from "@/lib/supabase/queries/members";
 import { supabase } from "@/lib/supabase/client";
 import type { TeamMember, User } from "@/types";
@@ -50,7 +51,7 @@ export default function StaffDetailPage() {
       // usersからユーザー情報取得
       const { data: userData, error: userError } = await supabase
         .from("users")
-        .select("id, display_name, avatar_url, email, phone, created_at")
+        .select("id, display_name, avatar_url, created_at")
         .eq("id", memberData.user_id)
         .single();
       if (userError) throw userError;
@@ -88,8 +89,8 @@ export default function StaffDetailPage() {
         motivation: editMotivation,
       });
       setIsEditing(false);
-    } catch {
-      alert("保存に失敗しました");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "保存に失敗しました");
     } finally {
       setIsSaving(false);
     }
@@ -167,6 +168,7 @@ export default function StaffDetailPage() {
               onChange={(e) => setEditExperience(e.target.value)}
               placeholder="経験を入力..."
               className="text-sm"
+              maxLength={PROFILE_FIELD_MAX_LENGTH}
             />
           ) : (
             <p className="text-sm text-gray-600 whitespace-pre-wrap">
@@ -195,6 +197,7 @@ export default function StaffDetailPage() {
               onChange={(e) => setEditMotivation(e.target.value)}
               placeholder="意気込みを入力..."
               className="text-sm"
+              maxLength={PROFILE_FIELD_MAX_LENGTH}
             />
           ) : (
             <p className="text-sm text-gray-600 whitespace-pre-wrap">

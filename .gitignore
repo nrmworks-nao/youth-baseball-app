@@ -46,3 +46,8 @@ next-env.d.ts
 
 # supabase
 supabase/.temp/
+
+# 本番バックアップ（本番ダンプ・児童写真を含むためコミット禁止）
+backup_*.sql
+backup_storage/
+backup_storage.sh

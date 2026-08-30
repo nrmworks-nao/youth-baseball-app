@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-30（メンバー一覧の自己参照RLSバグ修正・承認/拒否/退会の再設計）
+
+> ブランチ `fix/team-members-select-rls`。レビュー反復6回で全5レビュワー（migration-reviewer / security-auditor / child-safety-reviewer / code-reviewer / ui-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 migration-reviewer / security-auditor が APPROVE_WITH_WARNINGS → 2回目 migration APPROVE、security 継続 WARNINGS、code-reviewer WARNINGS、child-safety-reviewer REQUEST_CHANGES → 3回目 security / child-safety が REQUEST_CHANGES、code / ui が WARNINGS → 4〜6回目で migration・security が REQUEST_CHANGES から APPROVE へ、child-safety・code・ui が WARNINGS から APPROVE へ順次収束。
+
+### Fixed
+
+- **メンバー管理画面で在籍メンバーが1人しか表示されない不具合を修正**（ADR-0031）: `team_members` の同チーム閲覧 RLS（`team_members_select_same_team`）が自テーブルへの自己参照サブクエリのため Postgres が無限再帰（42P17 `infinite recursion detected in policy`）と判定し、本番に一度も適用できていなかった。結果として `team_members_select_own`（自分の行のみ）しか有効な SELECT ポリシーがなく、メンバー一覧・承認待ち一覧・`countAdmins`・同チームの `users` 参照が在籍人数に関わらず「自分自身」しか返さない状態だった。SECURITY DEFINER 関数 `get_my_team_ids()`（`uuid[]` 戻り、`= ANY (...)` で比較し SubLink を含めない）経由の非再帰版に置換して解消（`supabase/migrations/20260830000001_fix_team_members_select_rls.sql`）
+- **`rejectMember` の権限不整合による孤児行を解消**（2026-08-12 の既知の課題を解消。詳細は ADR-0032）: 承認・拒否・退会・プロフィール更新をクライアント直接書き込みから service_role API（`/api/teams/members/approve`・`/reject`・`/profile`）に一本化し、権限検証・削除件数の検証・共有保護者/記録ありの選手の温存判定をサーバー側に集約した
+
+### Added
+
+- `team_members.left_at`（退団日時）列とその正規化トリガー（`supabase/migrations/20260830000002_team_members_left_at.sql`）: 承認待ち（`is_active = false AND left_at IS NULL`）と退団済み（`left_at` あり）を区別できるようにした。区別がないと退団済みメンバーが承認待ち一覧に混入し、「拒否」操作で退団児童のデータを誤って物理削除しかねなかった
+- `public.get_my_team_ids()`（SECURITY DEFINER、`authenticated`/`service_role` のみ実行可）・`public.player_has_records(uuid)`（service_role 専用。`players` を参照する全 FK テーブルを `pg_constraint` から動的列挙し、記録の有無を判定）
+- 新 API `POST /api/teams/members/approve` — 承認と同時に、申請時に `is_active = false` のまま新規作成された選手を有効化（`/api/teams/join` が承認制チームで選手を非アクティブのまま作成する既存動作の後始末が欠けていたバグを修正）
+- 新 API `POST /api/teams/members/reject` — claim-first（先に申請行を削除して確保）で申請者本人の `user_children` 紐づけのみ削除し、その申請で新規作成された選手のみを対象に `player_has_records()` で記録の有無を確認したうえで物理削除。既存選手・他の保護者に紐づく選手・記録のある選手は温存し、選手を物理削除した場合のみ顔写真（`avatars`）も削除する。`keptPlayers`/`failedPlayers`/`orphanedPlayers`/`cleanupFailed` 等の件数をレスポンスで返す
+- 新 API `PUT /api/teams/members/profile` — スタッフ本人の経歴・意気込み更新（500文字上限、`src/lib/utils/member-profile.ts` の `PROFILE_FIELD_MAX_LENGTH` で API・フォームを単一ソース化）
+- `src/lib/utils/roles.ts` に `canManageMembersRole`（director/president/vice_president/is_admin）を追加し、`usePermission.canManageMembersPage` / API の `requireMemberManager` / RLS の判定条件を一致させた
+
+### Changed
+
+- **メンバー管理の権限を仕様書の権限マトリクスに一致させた**: RLS の `team_members` 更新・削除ポリシーが director（監督）のみを対象にしており、仕様書 2.2「メンバー招待・ロール変更 = サイト管理者 / 監督 / 会長 / 副会長」に反して president（会長）を欠いていた（UI・APIは許可するが RLS だけ拒否し、president 実行時に0件更新の無音失敗になっていた）。RLS をサイト管理者用・管理職（director/president/vice_president）用の2ポリシーに分割し、president を追加。管理職ポリシーは対象行が `is_admin = false` であることを USING/WITH CHECK 双方で強制し、非サイト管理者の管理職による自己昇格・サイト管理者行の変更を防止
+- `updateMemberRole` / `updateMemberAdmin` / `deactivateMember`: 更新行数を検証し、RLS 拒否時に0件更新のまま「保存しました」と表示されないよう fail-loud にした
+- 設定→メンバー管理画面（`src/app/(main)/settings/members/page.tsx`）: 拒否操作を二段階確認に変更（確認文言・`aria-describedby`・フォーカス移動と復帰、確認中は承認ボタンを無効化、二重送信防止）。結果メッセージを成功/エラーで分離表示（`role="status"`/`role="alert"`、エラーは自動消去せず手動クローズ）
+- `team_members.users` / `user_children.users` の埋め込み select を全列取得から `id, display_name, avatar_url` に限定（メンバー一覧・スタッフ詳細で `email`/`phone`/`line_id` 等が不要に取得・表示されていたのを解消）
+- 未使用の `addTeamMember`（`src/lib/supabase/queries/teams.ts`）を削除
+- `.gitignore` に `backup_*.sql` / `backup_storage/` / `backup_storage.sh` を追加（本番ダンプ・児童写真のコミット防止）
+
+### Security
+
+- **チーム退会API（`/api/teams/leave`）のなりすまし脆弱性を修正**: 旧実装は body の `userId` を無認証で信用しており、無認証または他人のトークンで任意のユーザーを退会させることができた。Authorization ヘッダから解決した本人のみを対象にするよう修正（body の `userId` は本人と不一致なら拒否）
+- **`team_members` への INSERT ポリシーと DELETE の自己枝を撤去**: 旧 INSERT ポリシーの自己枝（`OR user_id = auth.uid()`）は `permission_group`/`is_admin`/`team_id` を一切制限しておらず、自己 DELETE と組み合わせると任意の認証ユーザーが自分の行を削除し、任意チームに director/is_admin として再登録できる権限昇格経路になっていた。`team_members` への INSERT/DELETE は service_role API 経由のみに限定
+- `team_members.is_admin` を NOT NULL 化（`is_admin = false` を前提とする RLS 述語を全域化）
+
+### 本番適用手順（未実施）
+
+- [ ] `20260830000001_fix_team_members_select_rls.sql` を Supabase SQL Editor / Management API で適用
+- [ ] 上記の後に `20260830000002_team_members_left_at.sql` を適用（`left_at` 列がない状態でコードをデプロイすると `getPendingMembers` が失敗して fail-closed になるため、必ずマイグレーション適用 → コードデプロイの順で行う）
+
+### 既知の課題（本PRのスコープ外）
+
+- `/api/users/profile` PUT の IDOR（body の `userId` を無認証で信用）— 既存の欠陥、未着手
+- `/api/teams/create` POST が無認証 — 既存の欠陥、未着手
+- `users_select_team_members` RLS が同チームメンバーに `users` の全列（email/phone/line_id/line_user_id/notification_settings）を開放（本PRで UI 経由の取得は絞り込み済みだが、PostgREST 直叩きでの露出は残る。恒久対応にはビュー化または自己プロフィール API 化が必要）
+- `players` / `user_children` の SELECT ポリシーに `is_active` 条件がなく、承認待ち・退団済み本人が PostgREST 直叩きで自チームの選手行を読める
+- 退団済み（`left_at` あり）ユーザーの再入団が `UNIQUE(team_id, user_id)` 制約で500エラーになる（`/api/teams/join` 側の対応が別途必要）
+- 最後のサイト管理者ガードはクライアント側のみで、TOCTOU や PostgREST 直叩きでは0人にできてしまう
+- 拒否後に温存された `is_active = false` の選手を運営 UI から回収する導線がない
+- リポジトリ直下の `backup_*.sql` / `backup_storage/`（本番ダンプ・児童写真）はローカルに残存（`.gitignore` 済みだがリポジトリ外への移動を推奨）
+
+---
+
 ## [Unreleased] - 2026-08-12（管理者による選手登録）
 
 > ブランチ `feature/admin-player-registration`（コミット範囲 e794895..b7538f3）。レビュー反復の結果、全4レビュワー（security-auditor / child-safety-reviewer / code-reviewer / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。
@@ -35,14 +86,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 残作業（本番適用・未実施）
 
-> 本番 Supabase は現在 INACTIVE（一時停止中）のため、本ブランチのマイグレーション2本は本番未適用。プロジェクト再開後に手動適用が必要。
+> **2026-08-30 更新**: 本セクション作成時に前提としていた「本番 Supabase は INACTIVE」は旧プロジェクト `youth-baseball-db` の話だった。現行本番 `youth-baseball`（`zmzllmpqurgzrqcqybqs`、2026-08-10 作成）は稼働中のため、以下2本の本番適用状況は `pg_policies` 等を直接確認して要否を判断すること（本チェックリストは未確認のまま残す）。
 
-- [ ] `20260812000001_harden_players_user_children_rls.sql` を本番に適用
-- [ ] `20260812000002_normalize_player_positions.sql` を本番に適用
+- [ ] `20260812000001_harden_players_user_children_rls.sql` を本番に適用（適用状況要確認）
+- [ ] `20260812000002_normalize_player_positions.sql` を本番に適用（適用状況要確認）
 
 ### 既知の課題（本PRのスコープ外・別タスクでの対応が必要）
 
 > security-auditor と child-safety-reviewer の両方から申し送られた**既存の欠陥**（本PRで導入されたものではない）。優先度: **高（承認制チームの運用開始前に必須）**。
+
+> **2026-08-30 更新: 以下の `rejectMember` の課題は解消済み。** 詳細は [Unreleased] - 2026-08-30 セクションおよび ADR-0032 を参照。
 
 - **`rejectMember`（`src/lib/supabase/queries/members.ts`）の権限不整合による孤児行**
   - 承認拒否 UI は director / president / vice_president（+ is_admin）に開放されているが、RLS の `players` / `user_children` DELETE は director / is_admin のみ

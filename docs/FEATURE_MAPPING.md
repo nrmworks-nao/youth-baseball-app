@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-12（ブランチ `feature/admin-player-registration` のレビュー完了。全4レビュワー純粋 APPROVE。F-AUTH-009 管理者による選手登録・管理を追加）
+> 最終更新: 2026-08-30（ブランチ `fix/team-members-select-rls` のレビュー完了。全5レビュワー純粋 APPROVE。`team_members` SELECT RLS の自己参照バグ修正・メンバー承認/拒否/退会の service_role API 化・`left_at` 追加。新規機能IDの追加なし）
 > 仕様書バージョン: v3.0
 
 ---
@@ -51,11 +51,11 @@
 | F-AUTH-001b | 新規登録（メール/パスワード） | ✅ 実装済 | `src/app/(auth)/register/page.tsx` | Supabase Auth連携済み |
 | F-AUTH-001c | LINE連携（後からの紐づけ） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx` | マイページから LIFF ログイン → プロフィール取得 → `users.line_id` 等の更新まで完結 |
 | F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
-| F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx` | QRコード生成対応、招待コード再生成対応 |
+| F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/members/approve/route.ts`、`src/app/api/teams/members/reject/route.ts` | QRコード生成対応、招待コード再生成対応。承認制チームの承認待ち一覧は `team_members.is_active = false AND left_at IS NULL` で判定（`left_at` 追加により退団済みメンバーとの混同を解消）。承認・拒否は service_role API 経由。承認時は申請で新規作成された選手も有効化、拒否は申請者本人の紐づけと新規作成選手のみを対象に限定削除（既存選手・他の保護者に紐づく選手・記録のある選手は温存、ADR-0032） |
 | F-AUTH-004 | 保護者の参加フロー | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/join/route.ts` | 子供情報登録・既存選手との紐づけ対応 |
 | F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/lib/supabase/queries/players.ts` | 基本紐づけに加え、同じ子供を共有する保護者間で新しい子供を自動共有（upsert で重複防止）。管理者による紐づけの追加・解除は F-AUTH-009 の `/api/teams/players/guardians` で対応 |
-| F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx` | 8役割 + is_admin対応 |
-| F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可 |
+| F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx`、`src/lib/utils/roles.ts`、`src/lib/supabase/api-auth.ts` | 8役割 + is_admin対応。役割変更・承認・拒否・退会は director / president / vice_president / is_admin が実行可（仕様書 2.2 権限マトリクス準拠、`canManageMembersRole` で UI・API・RLS を単一ソース化。旧 RLS は president を欠いており実行時に0件更新の無音失敗になっていた）。is_admin の付与・解除はサイト管理者限定（非 is_admin の管理職は自己昇格不可）。サイト管理者0人化はDB（RLS）とクライアント双方でガード。`team_members` の同チーム閲覧 RLS が自己参照で無限再帰（42P17）となり本番未適用のまま放置され、メンバー一覧・承認待ち一覧が「自分自身」しか表示されない不具合があった（`get_my_team_ids()` による非再帰版に修正、ADR-0031） |
+| F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可。退会APIはAuthorizationヘッダから解決した本人のみを対象にする（旧実装は body の userId を無認証で信用しており、なりすまし退会が可能だった）。退会時に `team_members.left_at` を設定し、承認待ち（`left_at IS NULL`）と区別 |
 | F-AUTH-008 | ログイン設定（メール/パスワードの後設定） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx`、`src/app/api/auth/update-credentials/route.ts`、`src/lib/utils/auth.ts` | LINEログインユーザー（ダミーメール + 決定的パスワード）が実メール・パスワードを後から設定し、LINE が使えない環境（PC 等）からもログイン可能に。確認メールなしの即時変更・現在パスワード検証・レート制限（15分5回）・判定フラグの `app_metadata` 保存（ADR-0026〜0029） |
 | F-AUTH-009 | 管理者による選手登録・管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/players/route.ts`、`src/app/api/teams/players/guardians/route.ts`、`src/lib/supabase/api-auth.ts`、`src/lib/utils/player-options.ts` | director / is_admin が設定→メンバー管理の「選手一覧」から選手（子供）を直接登録・編集・退団（`is_active = false` のソフト削除、成績・記録データは保持）。保護者（在籍メンバー・続柄付き）の紐づけ追加・解除に対応。保護者未紐づけの選手を許容（ADR-0030）。権限は `usePermission.canManagePlayers`（`src/lib/utils/roles.ts` の `canManagePlayersRole`）とAPI側 `requireTeamAdmin` の二層。**退団時の個人情報匿名化は未実装の残課題**（ADR-0030） |
 

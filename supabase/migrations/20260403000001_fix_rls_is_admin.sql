@@ -22,41 +22,43 @@ CREATE POLICY "teams_update_admin_vp" ON teams FOR UPDATE USING (
 -- ============================================================
 -- team_members
 -- ============================================================
-DROP POLICY IF EXISTS "team_members_insert_admin" ON team_members;
-CREATE POLICY "team_members_insert_admin" ON team_members FOR INSERT WITH CHECK (
-  team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
-  OR user_id = auth.uid()
-);
+-- ※ 以下の team_members ポリシー定義は 20260830000002_team_members_left_at.sql で置換済み（自己枝つき INSERT / DELETE と
+--    在籍条件なしの UPDATE / DELETE が復活しないよう、再適用時に実行されないコメントとして履歴保持する）。
+-- DROP POLICY IF EXISTS "team_members_insert_admin" ON team_members;
+-- CREATE POLICY "team_members_insert_admin" ON team_members FOR INSERT WITH CHECK (
+--   team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
+--   OR user_id = auth.uid()
+-- );
 
-DROP POLICY IF EXISTS "team_members_update_admin" ON team_members;
-CREATE POLICY "team_members_update_admin" ON team_members FOR UPDATE USING (
-  team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
-);
+-- DROP POLICY IF EXISTS "team_members_update_admin" ON team_members;
+-- CREATE POLICY "team_members_update_admin" ON team_members FOR UPDATE USING (
+--   team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
+-- );
 
-DROP POLICY IF EXISTS "team_members_delete_admin" ON team_members;
-CREATE POLICY "team_members_delete_admin" ON team_members FOR DELETE USING (
-  team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
-  OR user_id = auth.uid()
-);
+-- DROP POLICY IF EXISTS "team_members_delete_admin" ON team_members;
+-- CREATE POLICY "team_members_delete_admin" ON team_members FOR DELETE USING (
+--   team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
+--   OR user_id = auth.uid()
+-- );
 
-DROP POLICY IF EXISTS "team_members_update_admin_vp" ON team_members;
-CREATE POLICY "team_members_update_admin_vp" ON team_members FOR UPDATE USING (
-  team_id IN (
-    SELECT team_id FROM team_members
-    WHERE user_id = auth.uid()
-      AND (permission_group IN ('director', 'vice_president') OR is_admin = true)
-  )
-);
+-- DROP POLICY IF EXISTS "team_members_update_admin_vp" ON team_members;
+-- CREATE POLICY "team_members_update_admin_vp" ON team_members FOR UPDATE USING (
+--   team_id IN (
+--     SELECT team_id FROM team_members
+--     WHERE user_id = auth.uid()
+--       AND (permission_group IN ('director', 'vice_president') OR is_admin = true)
+--   )
+-- );
 
-DROP POLICY IF EXISTS "team_members_delete_admin_vp" ON team_members;
-CREATE POLICY "team_members_delete_admin_vp" ON team_members FOR DELETE USING (
-  team_id IN (
-    SELECT team_id FROM team_members
-    WHERE user_id = auth.uid()
-      AND (permission_group IN ('director', 'vice_president') OR is_admin = true)
-  )
-  OR user_id = auth.uid()
-);
+-- DROP POLICY IF EXISTS "team_members_delete_admin_vp" ON team_members;
+-- CREATE POLICY "team_members_delete_admin_vp" ON team_members FOR DELETE USING (
+--   team_id IN (
+--     SELECT team_id FROM team_members
+--     WHERE user_id = auth.uid()
+--       AND (permission_group IN ('director', 'vice_president') OR is_admin = true)
+--   )
+--   OR user_id = auth.uid()
+-- );
 
 -- ============================================================
 -- players

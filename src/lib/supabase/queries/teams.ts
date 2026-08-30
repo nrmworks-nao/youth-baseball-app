@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Team, TeamMember, PermissionGroup, RankingConfig } from "@/types";
+import type { Team, TeamMember, RankingConfig } from "@/types";
 
 /** チーム作成 */
 export async function createTeam(data: {
@@ -14,23 +14,6 @@ export async function createTeam(data: {
     .single();
   if (error) throw error;
   return team as Team;
-}
-
-/** チームメンバー追加 */
-export async function addTeamMember(data: {
-  team_id: string;
-  user_id: string;
-  permission_group: PermissionGroup;
-  is_admin?: boolean;
-  is_active?: boolean;
-}) {
-  const { data: member, error } = await supabase
-    .from("team_members")
-    .insert(data)
-    .select()
-    .single();
-  if (error) throw error;
-  return member as TeamMember;
 }
 
 /** 自分の所属チーム一覧 */

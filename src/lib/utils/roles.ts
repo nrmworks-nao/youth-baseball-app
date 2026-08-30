@@ -29,3 +29,17 @@ export const canManagePlayersRole = (
   permissionGroup: string | null,
   isAdmin: boolean
 ): boolean => isAdmin || permissionGroup === "director";
+
+/**
+ * メンバーの承認・拒否・退会・役割変更権限（仕様書: メンバー招待・ロール変更）。
+ * usePermission.canManageMembersPage / API の requireMemberManager /
+ * RLS の team_members_update_admin_vp・delete_admin_vp（20260830000002）と条件を一致させること。
+ */
+export const canManageMembersRole = (
+  permissionGroup: string | null,
+  isAdmin: boolean
+): boolean =>
+  isAdmin ||
+  permissionGroup === "director" ||
+  permissionGroup === "president" ||
+  permissionGroup === "vice_president";
