@@ -117,7 +117,7 @@ export default function HomePage() {
   }, [teamLoading, currentTeam, fetchData]);
 
   return (
-    <div className="space-y-6 p-4">
+    <div className="space-y-6 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0 lg:p-6 2xl:grid-cols-3">
       {/* 直近の予定 */}
       <Card>
         <CardHeader>
