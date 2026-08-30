@@ -587,8 +587,9 @@ function AddLinkForm({
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-lg border border-gray-200 p-2 sm:flex-row sm:items-end">
-      <div className="min-w-0 flex-1">
+    <div className="mt-2 flex flex-col gap-2 rounded-lg border border-gray-200 p-2">
+      {/* 1行目: 対象セレクトを単独で幅いっぱいに配置（候補名が長くても潰れないように） */}
+      <div className="min-w-0">
         <Select
           ref={targetSelectRef}
           id={`${idBase}-target`}
@@ -605,41 +606,44 @@ function AddLinkForm({
           ))}
         </Select>
       </div>
-      <div className="sm:w-28 sm:shrink-0">
-        <Select
-          id={`${idBase}-relationship`}
-          label="続柄"
-          value={relationship}
-          disabled={disabled}
-          onChange={(e) => setRelationship(e.target.value)}
-        >
-          <option value="">未設定</option>
-          {relationshipOptions.map((opt) => (
-            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-              {opt.label}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div className="flex gap-1">
-        <Button
-          ref={triggerButtonRef}
-          size="sm"
-          className="min-h-[44px] sm:min-h-0"
-          disabled={disabled || !targetId}
-          onClick={() => setConfirming(true)}
-        >
-          追加
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="min-h-[44px] sm:min-h-0"
-          disabled={disabled}
-          onClick={resetForm}
-        >
-          キャンセル
-        </Button>
+      {/* 2行目: 続柄セレクトと追加・キャンセルボタン */}
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1 sm:w-28 sm:flex-none">
+          <Select
+            id={`${idBase}-relationship`}
+            label="続柄"
+            value={relationship}
+            disabled={disabled}
+            onChange={(e) => setRelationship(e.target.value)}
+          >
+            <option value="">未設定</option>
+            {relationshipOptions.map((opt) => (
+              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <Button
+            ref={triggerButtonRef}
+            size="sm"
+            className="min-h-[44px] sm:min-h-0"
+            disabled={disabled || !targetId}
+            onClick={() => setConfirming(true)}
+          >
+            追加
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] sm:min-h-0"
+            disabled={disabled}
+            onClick={resetForm}
+          >
+            キャンセル
+          </Button>
+        </div>
       </div>
     </div>
   );
