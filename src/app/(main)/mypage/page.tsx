@@ -664,7 +664,8 @@ export default function MyPage() {
         <h2 className="text-base font-bold text-gray-900">マイページ</h2>
       </div>
 
-      <div className="space-y-4 p-4">
+      <div className="flex flex-col gap-4 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-6">
+      <div className="contents lg:flex lg:flex-col lg:gap-4">
         {/* プロフィール */}
         <Card>
           <CardHeader>
@@ -1114,7 +1115,9 @@ export default function MyPage() {
             )}
           </CardContent>
         </Card>
+      </div>
 
+      <div className="contents lg:flex lg:flex-col lg:gap-4">
         {/* 所属チーム */}
         <Card>
           <CardHeader>
@@ -1559,6 +1562,7 @@ export default function MyPage() {
           </div>
         )}
 
+      </div>
       </div>
     </div>
   );
