@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-30（`team_members` SELECT RLS の自己参照バグを SECURITY DEFINER 関数で修正、メンバー承認・拒否・退会の service_role API 化、`left_at` 列追加）
+> 最終更新: 2026-08-30（`team_members` SELECT RLS の自己参照バグを SECURITY DEFINER 関数で修正、メンバー承認・拒否・退会の service_role API 化、`left_at` 列追加。メンバー管理画面での保護者-選手紐づけ双方向管理を追加、`/api/teams/players/guardians` に PATCH 追加、`callApi()` 共通ヘルパー追加）
 
 ---
 
@@ -79,6 +79,7 @@ youth-baseball-app/
 │   │   └── features/            # 機能別コンポーネント
 │   │       ├── charts/          # グラフコンポーネント
 │   │       ├── kids/            # キッズ機能（PlayerCard等）
+│   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
 │   │       ├── PlayerAvatar.tsx
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
@@ -90,6 +91,7 @@ youth-baseball-app/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
 │   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
+│   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
@@ -236,14 +238,17 @@ youth-baseball-app/
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）
 ```
 
-#### 管理者による選手登録・管理（F-AUTH-009）
+#### 管理者による選手登録・管理、保護者-選手紐づけの双方向管理（F-AUTH-005 / F-AUTH-009）
 
 ```
 設定→メンバー管理「選手一覧」（src/app/(main)/settings/members/page.tsx、
 director / is_admin のみ表示: usePermission.canManagePlayers）
   → POST / PUT / DELETE /api/teams/players（選手の登録・更新・退団）
-  → POST / DELETE /api/teams/players/guardians（保護者紐づけの追加・解除）
-    Authorization: Bearer {Supabase JWT} で認証
+  → POST / PATCH / DELETE /api/teams/players/guardians（保護者紐づけの
+    追加・続柄変更・解除。src/components/features/members/guardian-links.tsx
+    の PlayerGuardianLinks〔選手側〕/ MemberChildLinks〔保護者側〕から双方向に操作）
+    Authorization: Bearer {Supabase JWT} で認証（src/lib/supabase/api-client.ts
+    の callApi() が Bearer 付与・エラーハンドリングを共通化）
     → requireTeamAdmin（src/lib/supabase/api-auth.ts）:
       対象チームに在籍（is_active = TRUE）する director または is_admin を検証。
       認可根拠は Authorization ヘッダのトークンのみ（body の userId は信用しない）
@@ -252,15 +257,27 @@ director / is_admin のみ表示: usePermission.canManagePlayers）
       ポジションは normalizePosition() で漢字表記に正規化
       （/api/teams/join・/api/users/children の書き込み経路でも同様に正規化）
     → 保護者紐づけはチーム整合性を検証（選手が同チーム・保護者が同チームの
-      在籍メンバー）したうえで service_role で user_children を追加・解除
-    → 退団（DELETE）は players.is_active = false のソフト削除
-      （成績・記録データは保持。個人情報の匿名化は未実装の残課題、ADR-0030）
+      在籍メンバー）したうえで service_role で user_children を追加・更新・解除。
+      POST は insert 専用（在籍中の選手のみ、一意制約違反は409）、PATCH は
+      既存行の続柄のみ更新（新規作成はしない、行が無ければ404）、DELETE は
+      退団済み選手の紐づけも対象。続柄変更に POST（upsert）を流用すると、他の
+      管理者が直前に解除した紐づけを裏で復活させてしまうため動詞で分離した（ADR-0033）
+    → 退団（DELETE /api/teams/players）は players.is_active = false のソフト削除
+      （成績・記録データは保持。個人情報の匿名化は未実装の残課題、ADR-0030）。
+      退団済み選手に残る紐づけは選手一覧の読み取り専用サブセクションで可視化し、
+      解除のみ本UIから行える（自動失効はしない、残課題）
 
 既存選手一覧（GET /api/teams/players）
   → 認可: 在籍メンバーの Bearer トークン、または有効な招待コード
     （findTeamByValidInviteCode でコード一致 + 有効期限を検証）
   → 保護者の実名は在籍メンバーにのみ返却。招待コード提示者（未ログインの
     招待参加フロー）には続柄のみ返却（個人情報の露出最小化）
+  → is_active でフィルタせず在籍・退団を問わず返却し、画面側
+    （getPlayerLinkState、guardian-links.tsx）で active / pending / retired
+    の三値に分類。players.is_active = false は「退団済み」と「承認制チームの
+    承認待ちで新規作成された選手」の二義を持つため、承認待ちメンバー
+    （team_members.is_active = false AND left_at IS NULL）に紐づく選手を
+    pending として区別し、紐づけ操作を不可にする（ADR-0034）
 ```
 
 #### メンバーの承認・拒否・退会（F-AUTH-003 / F-AUTH-006 / F-AUTH-007）
@@ -585,6 +602,8 @@ LINE Webhook（Botグループ参加時）
 
 - 選手（子供）の個人情報は `players` テーブルで管理。管理者（director / is_admin）による登録・編集・退団は service_role API（`/api/teams/players`）経由で、チーム整合性・在籍状態・入力値をサーバー側で検証（F-AUTH-009、ADR-0030）
 - 保護者は `user_children` 経由で自分の子供のデータのみ閲覧可。`user_children` の作成は service_role API（`/api/teams/join`・`/api/users/children`・`/api/teams/players/guardians`、Bearer 認証 + セッション由来 userId）経由のみで、クライアント直接 INSERT は RLS で遮断（`20260810000007`、ADR-0023 / ADR-0024）。RLS 側にも選手・保護者のチーム整合性チェックと在籍（`is_active = true`）条件を適用し、API と二層で防御（`20260812000001`）
+- `user_children` の続柄変更・解除も同じ service_role API 群（`/api/teams/players/guardians` の PATCH/DELETE）経由に統一。PATCH は既存行の update のみで新規作成しない設計にすることで、続柄変更が紐づけ（＝子供データへのアクセス権）を意図せず復活させる経路を排除した（ADR-0033）。退団済み選手の紐づけも PATCH/DELETE の対象とし、メンバー管理画面（`src/components/features/members/guardian-links.tsx`）で可視化・手動失効できるようにした（退団・退会時の自動失効は未実装の残課題）
+- `players.is_active = false` は「退団済み」と「承認制チームの承認待ちで新規作成された選手」の二義を持つ（`players` に `team_members.left_at` 相当の列がないため）。紐づけUI側で承認待ちメンバー（`team_members.is_active = false AND left_at IS NULL`）に紐づく選手を pending として区別し、紐づけの追加・変更・解除を不可にすることで、承認待ちの紐づけ誤解除による承認API（`user_children` 起点で選手を有効化）の孤児データ化を防止した（ADR-0034）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される

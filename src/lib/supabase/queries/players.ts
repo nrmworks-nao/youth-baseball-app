@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { callApi } from "@/lib/supabase/api-client";
 import type {
   Player,
   PlayerGameStats,
@@ -36,6 +37,9 @@ export type PlayerWithGuardians = Player & {
  * 選手一覧を保護者紐づけ付きで取得する（メンバー管理画面の選手一覧用）
  *
  * 保護者が未紐づけの選手も含む（管理者が登録した直後は紐づけなしで存在しうる）。
+ * 在籍・退団を問わず取得する（is_active でフィルタしない）。退団済み選手も
+ * user_children の紐づけ（＝写真等へのアクセス権）が残り続けるため、一覧表示側
+ * （メンバー管理画面）で is_active により在籍/退団を振り分けて表示する。
  */
 export async function getPlayersWithGuardians(teamId: string) {
   const { data, error } = await supabase
@@ -44,7 +48,6 @@ export async function getPlayersWithGuardians(teamId: string) {
       "*, user_children(id, user_id, relationship, users:user_id(display_name))"
     )
     .eq("team_id", teamId)
-    .eq("is_active", true)
     .order("number", { ascending: true, nullsFirst: false })
     .order("name", { ascending: true });
   if (error) throw error;
@@ -183,8 +186,86 @@ export async function updatePlayer(
 }
 
 // 保護者-選手紐づけ（linkParentToPlayer）は削除済み。
-// user_children への INSERT は service_role API（/api/teams/join、/api/users/children）
-// 経由でのみ行う（20260810000007 で RLS のクライアント直接 INSERT 枝を遮断）。
+// user_children への INSERT は service_role API（/api/teams/join、/api/users/children、
+// /api/teams/players/guardians）経由でのみ行う（20260810000007 で RLS の
+// クライアント直接 INSERT 枝を遮断）。
+
+/**
+ * 保護者-選手の紐づけを新規に追加する（既存の紐づけがある場合は 409 エラー）。
+ *
+ * クライアントから user_children へ直接書き込まず、認可・在籍チェックを行う
+ * service_role API（/api/teams/players/guardians の POST）経由で行う。続柄の
+ * 更新は updateGuardianRelationship（PATCH）を使う。在籍中の選手のみ対象。
+ */
+export async function linkPlayerGuardian(params: {
+  teamId: string;
+  playerId: string;
+  guardianUserId: string;
+  relationship: string | null;
+}): Promise<void> {
+  await callApi(
+    "/api/teams/players/guardians",
+    "POST",
+    {
+      teamId: params.teamId,
+      playerId: params.playerId,
+      guardianUserId: params.guardianUserId,
+      relationship: params.relationship,
+    },
+    "保護者の紐づけに失敗しました"
+  );
+}
+
+/**
+ * 保護者-選手の紐づけの続柄のみを更新する（既存の紐づけが無い場合は404エラー）
+ *
+ * 続柄変更に POST を流用すると、他の管理者が直前に解除した紐づけを
+ * 続柄変更の裏で復活させてしまう（＝子供データへのアクセス権の意図しない
+ * 再付与）ため、既存行がある場合のみ更新する PATCH 専用エンドポイントを使う。
+ * 退団済み選手の紐づけも更新対象。
+ */
+export async function updateGuardianRelationship(params: {
+  teamId: string;
+  playerId: string;
+  guardianUserId: string;
+  relationship: string | null;
+}): Promise<void> {
+  await callApi(
+    "/api/teams/players/guardians",
+    "PATCH",
+    {
+      teamId: params.teamId,
+      playerId: params.playerId,
+      guardianUserId: params.guardianUserId,
+      relationship: params.relationship,
+    },
+    "続柄の変更に失敗しました"
+  );
+}
+
+/**
+ * 保護者-選手の紐づけを解除
+ *
+ * クライアントから user_children へ直接 delete せず、認可・在籍チェックを行う
+ * service_role API（/api/teams/players/guardians）経由で行う。退団済み選手の
+ * 紐づけも解除対象。
+ */
+export async function unlinkPlayerGuardian(params: {
+  teamId: string;
+  playerId: string;
+  guardianUserId: string;
+}): Promise<void> {
+  await callApi(
+    "/api/teams/players/guardians",
+    "DELETE",
+    {
+      teamId: params.teamId,
+      playerId: params.playerId,
+      guardianUserId: params.guardianUserId,
+    },
+    "保護者の紐づけ解除に失敗しました"
+  );
+}
 
 /** 選手の保護者情報取得 */
 export async function getPlayerParents(playerId: string) {

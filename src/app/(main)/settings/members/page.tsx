@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
-import { supabase } from "@/lib/supabase/client";
+import { callApi } from "@/lib/supabase/api-client";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import {
@@ -27,6 +27,12 @@ import {
   type PlayerWithGuardians,
 } from "@/lib/supabase/queries/players";
 import {
+  PlayerGuardianLinks,
+  MemberChildLinks,
+  getPlayerLinkState,
+  type MessageHandler,
+} from "@/components/features/members/guardian-links";
+import {
   canManagePlayersRole,
   getRoleLabel,
   ROLE_OPTIONS,
@@ -41,30 +47,6 @@ import {
 } from "@/lib/utils/player-options";
 import type { TeamMember } from "@/types";
 
-/** 選手管理APIの共通呼び出し（アクセストークンを付与する） */
-async function callPlayerApi(
-  path: string,
-  method: "POST" | "PUT" | "DELETE",
-  body: Record<string, unknown>
-) {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const res = await fetch(path, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "処理に失敗しました");
-  return data;
-}
-
 /**
  * 拒否確認時の説明文を組み立てる。
  * API の実挙動（新規作成選手のみ削除、既存選手・他の保護者に紐づく選手は温存）に
@@ -77,11 +59,44 @@ function buildRejectConfirmMessage(children?: { name: string }[]): string {
   return `${base}\n対象になる可能性がある選手: ${children.map((c) => c.name).join("、")}`;
 }
 
+/**
+ * メンバー一覧表示用に、そのメンバー（保護者）に紐づく選手一覧のラベルを組み立てる
+ *
+ * 在籍・退団を問わず全 players を対象にする（退団済み選手への紐づけも
+ * アクセス権として現存するため、一覧上で隠さず「退団済み」と明記する）。
+ * 承認待ちの参加申請で新規作成された選手（is_active = false だが退団済みではない）
+ * は getPlayerLinkState で判別し、「退団済み」ではなく「承認待ち」と明記する。
+ */
+function buildMemberChildrenLabel(
+  member: TeamMember,
+  players: PlayerWithGuardians[],
+  pendingUserIds: ReadonlySet<string>
+): string {
+  const children = players.filter((p) =>
+    p.user_children.some((uc) => uc.user_id === member.user_id)
+  );
+  if (children.length === 0) return "未紐づけ";
+  return children
+    .map((p) => {
+      const link = p.user_children.find((uc) => uc.user_id === member.user_id);
+      const state = getPlayerLinkState(p, pendingUserIds);
+      const stateNote = state === "pending" ? "承認待ち" : state === "retired" ? "退団済み" : null;
+      const notes = [link?.relationship, stateNote].filter(
+        (v): v is string => !!v
+      );
+      return notes.length > 0 ? `${p.name}（${notes.join("・")}）` : p.name;
+    })
+    .join("、");
+}
+
 export default function MembersPage() {
-  const { currentMembership } = useCurrentTeam();
+  const { currentMembership, isLoading: isTeamLoading } = useCurrentTeam();
   const { canManageMembersPage, canManagePlayers } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
-  const [teamId, setTeamId] = useState<string | null>(null);
-  const [currentMemberIsAdmin, setCurrentMemberIsAdmin] = useState(false);
+  // useEffect の依存配列を currentMembership オブジェクト自体にすると参照が毎回変わり
+  // 無限ループしうるため、必要な値をローカル変数に取り出して個別に依存させる
+  const currentTeamId = currentMembership?.team.id ?? null;
+  const currentPermissionGroup = currentMembership?.permission_group ?? null;
+  const currentIsAdmin = currentMembership?.is_admin ?? false;
   const [pendingMembers, setPendingMembers] = useState<TeamMember[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -108,41 +123,21 @@ export default function MembersPage() {
   const [showAddPlayer, setShowAddPlayer] = useState(false);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [confirmDeletePlayerId, setConfirmDeletePlayerId] = useState<string | null>(null);
+  // 退団済み選手に残った紐づけの最後の1件を解除して、その選手のカード（見出しごと）が
+  // 丸ごと消えた場合のフォーカス移動先。PlayerGuardianLinks 内部の見出しは自身の
+  // アンマウントとともに消えるため、ここ（ページ側）で生存する見出しへ退避させる。
+  const retiredSectionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const playerListHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const prevRetiredWithLinksCountRef = useRef(0);
+  // 承認待ちメンバーの user_id 集合。players.is_active = false が「退団済み」なのか
+  // 「承認待ちの申請で新規作成された選手」なのかを判別するために guardian-links 側へ渡す
+  const pendingUserIds = useMemo(
+    () => new Set(pendingMembers.map((m) => m.user_id)),
+    [pendingMembers]
+  );
 
-  const loadDataRef = useRef(async () => {
+  const loadDataRef = useRef(async (tId: string, canSeePlayers: boolean) => {
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        setError("ログインが必要です");
-        setIsLoading(false);
-        return;
-      }
-      const { data: memberData } = await supabase
-        .from("team_members")
-        .select("team_id, is_admin, permission_group")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .limit(1)
-        .single();
-
-      if (!memberData) {
-        setError("チームに所属していません");
-        setIsLoading(false);
-        return;
-      }
-
-      const tId = memberData.team_id;
-      setTeamId(tId);
-      setCurrentMemberIsAdmin(memberData.is_admin ?? false);
-
-      // 選手一覧は表示権限がある場合のみ取得する（条件は roles.ts に集約）
-      const canSeePlayers = canManagePlayersRole(
-        memberData.permission_group,
-        memberData.is_admin === true
-      );
-
       const [pending, active, teamPlayers] = await Promise.all([
         getPendingMembers(tId),
         getTeamMembers(tId),
@@ -153,13 +148,18 @@ export default function MembersPage() {
       setMembers(active);
       setPlayers(teamPlayers);
 
-      // 承認待ちメンバーの子供情報を取得
+      // 承認待ちメンバーの子供情報を取得（メンバーごとに並列取得する）
+      const childrenEntries = await Promise.all(
+        pending.map(async (pm) => {
+          const children = await getMemberChildren(pm.user_id, tId);
+          return [pm.id, children] as const;
+        })
+      );
       const childrenMap: Record<string, { name: string; number?: number }[]> =
         {};
-      for (const pm of pending) {
-        const children = await getMemberChildren(pm.user_id, tId);
+      for (const [memberId, children] of childrenEntries) {
         if (children) {
-          childrenMap[pm.id] = children.map(
+          childrenMap[memberId] = children.map(
             (c: { players: { name: string; number?: number } }) => ({
               name: c.players?.name || "",
               number: c.players?.number,
@@ -169,17 +169,82 @@ export default function MembersPage() {
       }
       setPendingChildren(childrenMap);
 
+      // 初回ロード後に reloadAll/reloadPlayers 経由の再取得が成功した場合、
+      // 以前のロード失敗によるエラー画面のまま復帰不能にならないよう解除する
+      setError(null);
       setIsLoading(false);
     } catch {
       setError("データの取得に失敗しました");
       setIsLoading(false);
     }
   });
-  const loadData = () => loadDataRef.current();
 
   useEffect(() => {
-    loadDataRef.current();
-  }, []);
+    if (isTeamLoading) return;
+    if (!currentTeamId) {
+      setError("チームに所属していません");
+      setIsLoading(false);
+      return;
+    }
+    loadDataRef.current(
+      currentTeamId,
+      canManagePlayersRole(currentPermissionGroup, currentIsAdmin)
+    );
+  }, [isTeamLoading, currentTeamId, currentPermissionGroup, currentIsAdmin]);
+
+  /** メンバー・選手・承認待ちを全て再取得する */
+  const reloadAll = () => {
+    if (!currentTeamId) return;
+    loadDataRef.current(currentTeamId, canManagePlayers());
+  };
+
+  /**
+   * 選手一覧（保護者紐づけ含む）だけを再取得する
+   *
+   * 続柄変更・解除・追加のような紐づけ変更後は、承認待ち一覧やメンバー一覧まで
+   * 再取得する必要はないため、selectors 側の負荷を抑えるために選手データのみ更新する。
+   * reloadAll と同じ不変条件として、選手管理権限がないメンバー（例: 役割保存に失敗した
+   * president/vice_president）が誤って呼び出しても選手データの取得を行わないようにする。
+   * メッセージ表示は呼び出し側（reloadPlayersAndNotify）に委ね、ここでは成否のみ返す
+   * （元のメッセージを上書きしないようにするため）。
+   */
+  const reloadPlayers = async (): Promise<boolean> => {
+    if (!currentTeamId || !canManagePlayers()) return false;
+    try {
+      setPlayers(await getPlayersWithGuardians(currentTeamId));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * 選手一覧を再取得し、結果に応じたメッセージを表示する。
+   *
+   * 再取得に失敗した場合、元のメッセージ（成功文言・エラー文言のいずれでも）を
+   * 上書きせず末尾に追記する。上書きすると、例えば紐づけ解除自体は成功したのに
+   * 再読込失敗の汎用メッセージだけが表示され、操作結果が利用者に伝わらなくなるため。
+   */
+  const reloadPlayersAndNotify = async (message: string, kind: "success" | "error") => {
+    const reloaded = await reloadPlayers();
+    if (reloaded) {
+      showMessage(message, kind);
+    } else {
+      showMessage(`${message}（選手一覧の再読込にも失敗しました）`, "error");
+    }
+  };
+
+  /**
+   * 選手データに依存するフォーム（選手登録・編集、メンバー編集内の紐づけ操作）の
+   * エラー表示。紐づけ変更の失敗（例: 別の管理者が直前に解除した紐づけへの404）で
+   * players state が古いままになっている可能性があるため、エラー表示と同時に
+   * 選手一覧を再取得して自己修復する。
+   */
+  const handlePlayersRelatedFormError = (msg: string) => {
+    // 呼び出し側（guardian-links.tsx）は await onError(...) で完了を待つため、
+    // void で切り離さず Promise をそのまま返す
+    return reloadPlayersAndNotify(msg, "error");
+  };
 
   // 拒否の確認状態に入ったら「拒否を確定」ボタンへフォーカスを移し、
   // 確認状態が解除されたら直前の対象メンバーの「拒否」トリガーボタンへ戻す
@@ -230,11 +295,11 @@ export default function MembersPage() {
   };
 
   const handleApprove = async (memberId: string) => {
-    if (!teamId || busyMemberId) return;
+    if (!currentTeamId || busyMemberId) return;
     setBusyMemberId(memberId);
     try {
       const { activatedPlayers, playersActivationFailed } = await approveMember(
-        teamId,
+        currentTeamId,
         memberId
       );
       if (playersActivationFailed) {
@@ -250,7 +315,7 @@ export default function MembersPage() {
             : "承認しました"
         );
       }
-      loadData();
+      reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "承認に失敗しました", "error");
     } finally {
@@ -259,11 +324,11 @@ export default function MembersPage() {
   };
 
   const handleReject = async (memberId: string) => {
-    if (!teamId || busyMemberId) return;
+    if (!currentTeamId || busyMemberId) return;
     setBusyMemberId(memberId);
     try {
       const { deletedPlayers, keptPlayers, orphanedPlayers, failedPlayers, cleanupFailed } =
-        await rejectMember(teamId, memberId);
+        await rejectMember(currentTeamId, memberId);
       if (cleanupFailed) {
         showMessage(
           "申請は取り消しましたが、保護者と選手の紐づけの整理に失敗しました。監督またはサイト管理者に確認を依頼してください。",
@@ -297,7 +362,7 @@ export default function MembersPage() {
         );
       }
       setConfirmRejectId(null);
-      loadData();
+      reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "拒否に失敗しました", "error");
     } finally {
@@ -306,26 +371,26 @@ export default function MembersPage() {
   };
 
   const handleDeactivate = async (memberId: string) => {
-    if (!teamId) return;
+    if (!currentTeamId) return;
     try {
-      await deactivateMember(teamId, memberId);
+      await deactivateMember(currentTeamId, memberId);
       showMessage("退会処理が完了しました");
       setConfirmDeleteId(null);
-      loadData();
+      reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "退会処理に失敗しました", "error");
     }
   };
 
   const handleToggleAdmin = async (member: TeamMember) => {
-    if (!teamId) return;
+    if (!currentTeamId) return;
     const newAdminState = !member.is_admin;
 
     try {
       // サイト管理者を解除する場合、最後の1人かチェック
       // （countAdmins の失敗も catch で通知する。try の外に置くと未処理 rejection になり無音になる）
       if (!newAdminState) {
-        const adminCount = await countAdmins(teamId);
+        const adminCount = await countAdmins(currentTeamId);
         if (adminCount <= 1) {
           showMessage("サイト管理者は最低1名必要です", "error");
           return;
@@ -333,27 +398,59 @@ export default function MembersPage() {
       }
       await updateMemberAdmin(member.id, newAdminState);
       showMessage(newAdminState ? "サイト管理者に設定しました" : "サイト管理者を解除しました");
-      loadData();
+      reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "更新に失敗しました", "error");
     }
   };
 
   const handleDeletePlayer = async (playerId: string) => {
-    if (!teamId) return;
+    if (!currentTeamId) return;
     try {
-      await callPlayerApi("/api/teams/players", "DELETE", { teamId, playerId });
+      await callApi(
+        "/api/teams/players",
+        "DELETE",
+        { teamId: currentTeamId, playerId },
+        "退団処理に失敗しました"
+      );
       showMessage("退団処理が完了しました");
       setConfirmDeletePlayerId(null);
-      loadData();
+      reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "退団処理に失敗しました", "error");
     }
   };
 
+  // 選手一覧カード（件数・一覧・新規登録/編集フォーム）は在籍中の選手のみ対象にする。
+  // players state 自体は退団済みも含む（メンバー一覧の「紐づけ選手」表示・下記の
+  // retiredWithLinks で必要なため）。
+  const activePlayers = players.filter((p) => p.is_active);
+  // 退団済みだが保護者との紐づけ（＝アクセス権）が残っている選手。
+  // メンバー一覧の入口は在籍メンバーのみのため、退会済み保護者×退団済み選手の
+  // 組み合わせはこのサブセクションでしか解除できない。承認待ちの参加申請で
+  // 新規作成された選手（is_active = false だが退団済みではない）は
+  // getPlayerLinkState で除外する（承認・拒否は上部の「承認待ち」で行う）。
+  const retiredWithLinks = players.filter(
+    (p) => getPlayerLinkState(p, pendingUserIds) === "retired" && p.user_children.length > 0
+  );
+
+  // retiredWithLinks の件数が減った（＝どこかの退団済み選手カードの紐づけが
+  // 全て解除されカードごと消えた）かつフォーカスが body に落ちている場合、
+  // 生存する見出し（退団済みサブセクション見出し。それも消えていれば選手一覧見出し）
+  // へフォーカスを退避させる。カード内で行だけが消えた通常のケースは
+  // PlayerGuardianLinks 自身の useRowConfirmFocus が処理するため、ここでは
+  // フォーカスが本当に見失われた場合のみ介入する。
+  useEffect(() => {
+    const prevCount = prevRetiredWithLinksCountRef.current;
+    prevRetiredWithLinksCountRef.current = retiredWithLinks.length;
+    if (retiredWithLinks.length < prevCount && document.activeElement === document.body) {
+      (retiredSectionHeadingRef.current ?? playerListHeadingRef.current)?.focus();
+    }
+  }, [retiredWithLinks.length]);
+
   if (isLoading) return <Loading className="min-h-screen" />;
-  if (!canManageMembersPage()) return <ErrorDisplay message="権限がありません" />;
   if (error) return <ErrorDisplay message={error} />;
+  if (!canManageMembersPage()) return <ErrorDisplay message="権限がありません" />;
 
   return (
     <div className="flex flex-col min-w-0">
@@ -520,13 +617,19 @@ export default function MembersPage() {
                   {editingId === member.id ? (
                     <MemberEditForm
                       member={member}
+                      teamId={currentTeamId}
+                      players={players}
+                      pendingUserIds={pendingUserIds}
+                      showChildLinks={canManagePlayers()}
                       onClose={() => setEditingId(null)}
                       onSave={() => {
                         setEditingId(null);
                         showMessage("保存しました");
-                        loadData();
+                        reloadAll();
                       }}
                       onError={(msg) => showMessage(msg, "error")}
+                      onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
+                      onLinksError={handlePlayersRelatedFormError}
                     />
                   ) : (
                     <div className="flex flex-col gap-2">
@@ -543,8 +646,13 @@ export default function MembersPage() {
                           </Badge>
                         )}
                       </div>
+                      {canManagePlayers() && (
+                        <p className="text-xs text-gray-500 break-words">
+                          選手: {buildMemberChildrenLabel(member, players, pendingUserIds)}
+                        </p>
+                      )}
                       <div className="flex gap-1 flex-wrap">
-                        {currentMemberIsAdmin && (
+                        {currentIsAdmin && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -570,7 +678,7 @@ export default function MembersPage() {
                               className="min-h-[44px] sm:min-h-0"
                               onClick={() => handleDeactivate(member.id)}
                             >
-                              確認
+                              退会を確定
                             </Button>
                             <Button
                               size="sm"
@@ -601,11 +709,22 @@ export default function MembersPage() {
         </Card>
 
         {/* 選手一覧（director / サイト管理者のみ） */}
-        {canManagePlayers() && teamId && (
+        {canManagePlayers() && currentTeamId && (
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
-                <CardTitle>選手一覧（{players.length}名）</CardTitle>
+                <CardTitle>
+                  {/* retiredWithLinks の最後の1件解除でフォーカスが行き場を失った場合の
+                      フォールバック先。CardTitle 自体は ref を転送しないため、内側に
+                      フォーカス可能な span を置く */}
+                  <span
+                    ref={playerListHeadingRef}
+                    tabIndex={-1}
+                    className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2"
+                  >
+                    選手一覧（{activePlayers.length}名）
+                  </span>
+                </CardTitle>
                 {!showAddPlayer && (
                   <Button
                     size="sm"
@@ -624,41 +743,45 @@ export default function MembersPage() {
               {showAddPlayer && (
                 <div className="mb-3 rounded-lg border border-green-200 bg-green-50/50 p-3">
                   <PlayerForm
-                    teamId={teamId}
+                    teamId={currentTeamId}
                     members={members}
+                    pendingUserIds={pendingUserIds}
                     onClose={() => setShowAddPlayer(false)}
-                    onSaved={(message) => {
+                    onSaved={() => {
                       setShowAddPlayer(false);
-                      showMessage(message ?? "選手を登録しました");
-                      loadData();
+                      showMessage("選手を登録しました");
+                      reloadAll();
                     }}
                     onError={(msg) => showMessage(msg, "error")}
                   />
                 </div>
               )}
 
-              {players.length === 0 && !showAddPlayer ? (
-                <p className="py-4 text-center text-sm text-gray-400">
+              {activePlayers.length === 0 && !showAddPlayer ? (
+                <p className="py-4 text-center text-sm text-gray-500">
                   登録されている選手はいません
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {players.map((player) => (
+                  {activePlayers.map((player) => (
                     <div
                       key={player.id}
                       className="rounded-lg border border-gray-100 p-3"
                     >
                       {editingPlayerId === player.id ? (
                         <PlayerForm
-                          teamId={teamId}
+                          teamId={currentTeamId}
                           player={player}
                           members={members}
+                          pendingUserIds={pendingUserIds}
                           onClose={() => setEditingPlayerId(null)}
-                          onSaved={(message) => {
+                          onSaved={() => {
                             setEditingPlayerId(null);
-                            showMessage(message ?? "保存しました");
-                            loadData();
+                            showMessage("保存しました");
+                            reloadAll();
                           }}
+                          onLinksChanged={(message) => reloadPlayersAndNotify(message, "success")}
+                          onLinksError={handlePlayersRelatedFormError}
                           onError={(msg) => showMessage(msg, "error")}
                         />
                       ) : (
@@ -714,7 +837,7 @@ export default function MembersPage() {
                                   className="min-h-[44px] sm:min-h-0"
                                   onClick={() => handleDeletePlayer(player.id)}
                                 >
-                                  確認
+                                  退団を確定
                                 </Button>
                                 <Button
                                   size="sm"
@@ -747,6 +870,49 @@ export default function MembersPage() {
                   ))}
                 </div>
               )}
+
+              {retiredWithLinks.length > 0 && (
+                <div className="mt-4 border-t border-gray-100 pt-3">
+                  <h4
+                    ref={retiredSectionHeadingRef}
+                    tabIndex={-1}
+                    className="rounded text-sm font-semibold text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2"
+                  >
+                    退団済み選手に残っている保護者の紐づけ（選手{retiredWithLinks.length}名）
+                  </h4>
+                  <p className="mb-2 text-xs text-gray-500">
+                    退団した選手に残っている紐づけです。解除すると、その保護者は選手情報の編集・顔写真の差し替えができなくなります。
+                  </p>
+                  <div className="space-y-3">
+                    {retiredWithLinks.map((player) => (
+                      <div
+                        key={player.id}
+                        className="rounded-lg border border-gray-100 p-3"
+                      >
+                        <div className="mb-2 flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-medium text-gray-900">
+                            {player.name}
+                          </p>
+                          {player.number != null && (
+                            <Badge variant="primary">#{player.number}</Badge>
+                          )}
+                          <Badge variant="default">退団済み</Badge>
+                        </div>
+                        <PlayerGuardianLinks
+                          teamId={currentTeamId}
+                          player={player}
+                          members={members}
+                          pendingUserIds={pendingUserIds}
+                          readOnly
+                          heading={`${player.name} の保護者`}
+                          onChanged={(message) => reloadPlayersAndNotify(message, "success")}
+                          onError={handlePlayersRelatedFormError}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}
@@ -754,6 +920,41 @@ export default function MembersPage() {
     </div>
   );
 }
+
+type PlayerFormBaseProps = {
+  teamId: string;
+  members: TeamMember[];
+  /** 承認待ちメンバーの user_id 集合。保護者紐づけセクションの承認待ち判定に使う */
+  pendingUserIds: ReadonlySet<string>;
+  onClose: () => void;
+  /** 保存に成功した時に呼ばれる */
+  onSaved: () => void;
+  /** フォーム自身のバリデーション・保存失敗時のエラー通知（再読込は行わない） */
+  onError: MessageHandler;
+};
+
+/**
+ * player を渡す場合は onLinksChanged / onLinksError も必須にする判別可能ユニオン。
+ * どちらか片方だけ渡し忘れると型エラーになり、保護者紐づけセクションが
+ * 無音で表示されなくなる事故を防ぐ。
+ */
+type PlayerFormProps =
+  | (PlayerFormBaseProps & {
+      /** 編集対象の選手。指定時は編集モードになり、保護者の追加・解除も行える */
+      player: PlayerWithGuardians;
+      /** 保護者紐づけの変更（続柄変更・解除・追加）が成功した時に呼ばれる */
+      onLinksChanged: MessageHandler;
+      /**
+       * 保護者紐づけの変更が失敗した時に呼ばれる（フォーム自身の onError とは分離。
+       * 紐づけ失敗は players state が古いままの可能性があるため再読込を伴う）
+       */
+      onLinksError: MessageHandler;
+    })
+  | (PlayerFormBaseProps & {
+      player?: undefined;
+      onLinksChanged?: undefined;
+      onLinksError?: undefined;
+    });
 
 /**
  * 選手の登録・編集フォーム
@@ -763,18 +964,13 @@ function PlayerForm({
   teamId,
   player,
   members,
+  pendingUserIds,
   onClose,
   onSaved,
+  onLinksChanged,
+  onLinksError,
   onError,
-}: {
-  teamId: string;
-  player?: PlayerWithGuardians;
-  members: TeamMember[];
-  onClose: () => void;
-  /** 保存後に表示するメッセージ（省略時は「保存しました」） */
-  onSaved: (message?: string) => void;
-  onError: (msg: string) => void;
-}) {
+}: PlayerFormProps) {
   const isEdit = !!player;
   // 追加フォームと編集フォームで id が衝突しないよう選手ごとに一意にする
   const formId = player ? `player-${player.id}` : "player-new";
@@ -782,13 +978,13 @@ function PlayerForm({
   const [number, setNumber] = useState(player?.number?.toString() ?? "");
   const [grade, setGrade] = useState(player?.grade?.toString() ?? "");
   const [position, setPosition] = useState(player?.position ?? "");
+  // 新規登録モードでのみ使用（作成と同時に一括で紐づける）
   const [guardianUserId, setGuardianUserId] = useState("");
-  const [relationship, setRelationship] = useState(RELATIONSHIP_OPTIONS[0].value);
+  // 選び忘れによる誤った続柄の既定登録を防ぐため、初期値は「未設定」にする
+  const [relationship, setRelationship] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-
-  // 既に紐づいている保護者は選択肢から除外する
-  const linkedUserIds = new Set(player?.user_children.map((g) => g.user_id) ?? []);
-  const guardianCandidates = members.filter((m) => !linkedUserIds.has(m.user_id));
+  // 保護者紐づけ操作（続柄変更・解除・追加）が処理中の間は保存・キャンセルを無効化する
+  const [linksBusy, setLinksBusy] = useState(false);
 
   const validate = (): string | null => {
     if (!name.trim()) return "選手名を入力してください";
@@ -811,7 +1007,7 @@ function PlayerForm({
   const handleSave = async () => {
     const validationError = validate();
     if (validationError) {
-      onError(validationError);
+      await onError(validationError);
       return;
     }
     setIsSaving(true);
@@ -823,67 +1019,40 @@ function PlayerForm({
         position: position || null,
       };
 
-      if (isEdit) {
-        await callPlayerApi("/api/teams/players", "PUT", {
-          teamId,
-          playerId: player!.id,
-          data: playerData,
-        });
-        // 編集時は保護者欄が選択されていれば追加で紐づける。
-        // 選手情報は保存済みなので、紐づけだけ失敗した場合は
-        // 「全部失敗した」と誤解されないよう部分成功として伝え、一覧も再読込する
-        if (guardianUserId) {
-          try {
-            await callPlayerApi("/api/teams/players/guardians", "POST", {
-              teamId,
-              playerId: player!.id,
-              guardianUserId,
-              relationship,
-            });
-          } catch (linkErr) {
-            onSaved(
-              `選手情報は保存しましたが、保護者の紐づけに失敗しました: ${
-                linkErr instanceof Error ? linkErr.message : "不明なエラー"
-              }`
-            );
-            return;
-          }
-        }
+      if (isEdit && player) {
+        await callApi(
+          "/api/teams/players",
+          "PUT",
+          { teamId, playerId: player.id, data: playerData },
+          "保存に失敗しました"
+        );
+        // 保護者の紐づけは PlayerGuardianLinks で個別に即時反映するため、
+        // ここでは選手情報のみ保存する
       } else {
-        await callPlayerApi("/api/teams/players", "POST", {
-          teamId,
-          player: playerData,
-          guardianUserId: guardianUserId || null,
-          relationship: guardianUserId ? relationship : null,
-        });
+        await callApi(
+          "/api/teams/players",
+          "POST",
+          {
+            teamId,
+            player: playerData,
+            guardianUserId: guardianUserId || null,
+            relationship: guardianUserId && relationship ? relationship : null,
+          },
+          "保存に失敗しました"
+        );
       }
       onSaved();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "保存に失敗しました");
-      setIsSaving(false);
-    }
-  };
-
-  const handleUnlinkGuardian = async (targetUserId: string) => {
-    setIsSaving(true);
-    try {
-      await callPlayerApi("/api/teams/players/guardians", "DELETE", {
-        teamId,
-        playerId: player!.id,
-        guardianUserId: targetUserId,
-      });
-      onSaved("紐づけを解除しました");
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "紐づけ解除に失敗しました");
+      await onError(err instanceof Error ? err.message : "保存に失敗しました");
       setIsSaving(false);
     }
   };
 
   return (
     <div className="space-y-3">
-      <p className="text-sm font-semibold text-gray-900">
+      <h4 className="text-sm font-semibold text-gray-900">
         {isEdit ? "選手情報を編集" : "選手を追加"}
-      </p>
+      </h4>
 
       <div>
         <label
@@ -951,73 +1120,69 @@ function PlayerForm({
         ))}
       </Select>
 
-      {/* 既存の紐づけ（編集時のみ） */}
-      {isEdit && player!.user_children.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs font-medium text-gray-600">紐づけ済みの保護者</p>
-          <div className="space-y-1">
-            {player!.user_children.map((g) => (
-              <div
-                key={g.id}
-                className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2"
-              >
-                <span className="text-sm text-gray-700">
-                  {g.users?.display_name || "不明"}
-                  {g.relationship && `（${g.relationship}）`}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="min-h-[44px] sm:min-h-0"
-                  disabled={isSaving}
-                  onClick={() => handleUnlinkGuardian(g.user_id)}
-                >
-                  解除
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
+      {/* 保護者の紐づけ（編集時: 個別に即時反映） */}
+      {player && onLinksChanged && onLinksError && (
+        <>
+          <p className="text-xs text-gray-500">
+            紐づけの変更は即時反映されます（保存ボタンは選手情報の変更にのみ使います）。
+          </p>
+          <PlayerGuardianLinks
+            teamId={teamId}
+            player={player}
+            members={members}
+            pendingUserIds={pendingUserIds}
+            disabled={isSaving}
+            onChanged={onLinksChanged}
+            onError={onLinksError}
+            onBusyChange={setLinksBusy}
+          />
+        </>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Select
-          id={`${formId}-guardian`}
-          label={isEdit ? "保護者を追加（任意）" : "保護者（任意）"}
-          value={guardianUserId}
-          onChange={(e) => setGuardianUserId(e.target.value)}
-        >
-          <option value="">未選択</option>
-          {guardianCandidates.map((m) => (
-            <option key={m.id} value={m.user_id}>
-              {m.users?.display_name || "不明"}
-            </option>
-          ))}
-        </Select>
-        <Select
-          id={`${formId}-relationship`}
-          label="続柄"
-          value={relationship}
-          disabled={!guardianUserId}
-          onChange={(e) => setRelationship(e.target.value)}
-        >
-          {RELATIONSHIP_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <p className="text-xs text-gray-500">
-        保護者は後から紐づけることもできます。
-      </p>
+      {/* 保護者の紐づけ（新規登録時: 作成と同時に一括で紐づける） */}
+      {!isEdit && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <Select
+              id={`${formId}-guardian`}
+              label="保護者（任意）"
+              value={guardianUserId}
+              onChange={(e) => setGuardianUserId(e.target.value)}
+            >
+              <option value="">未選択</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.user_id}>
+                  {m.users?.display_name || "不明"}
+                </option>
+              ))}
+            </Select>
+            <Select
+              id={`${formId}-relationship`}
+              label="続柄"
+              value={relationship}
+              disabled={!guardianUserId}
+              onChange={(e) => setRelationship(e.target.value)}
+            >
+              <option value="">未設定</option>
+              {RELATIONSHIP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <p className="text-xs text-gray-500">
+            保護者は後から紐づけることもできます。
+          </p>
+        </>
+      )}
 
       <div className="flex gap-2">
         <Button
           size="sm"
           className="flex-1 min-h-[44px] sm:min-h-0"
           onClick={handleSave}
-          disabled={isSaving || !name.trim()}
+          disabled={isSaving || linksBusy || !name.trim()}
         >
           {isSaving ? "保存中..." : "保存"}
         </Button>
@@ -1025,7 +1190,7 @@ function PlayerForm({
           size="sm"
           variant="outline"
           className="flex-1 min-h-[44px] sm:min-h-0"
-          disabled={isSaving}
+          disabled={isSaving || linksBusy}
           onClick={onClose}
         >
           キャンセル
@@ -1037,19 +1202,41 @@ function PlayerForm({
 
 function MemberEditForm({
   member,
+  teamId,
+  players,
+  pendingUserIds,
+  showChildLinks,
   onClose,
   onSave,
+  onLinksChanged,
+  onLinksError,
   onError,
 }: {
   member: TeamMember;
+  teamId: string | null;
+  players: PlayerWithGuardians[];
+  /** 承認待ちメンバーの user_id 集合。紐づけ選手セクションの承認待ち判定に使う */
+  pendingUserIds: ReadonlySet<string>;
+  /** 紐づけ選手セクションを表示するか（選手管理権限があるメンバーのみ） */
+  showChildLinks: boolean;
   onClose: () => void;
   onSave: () => void;
-  onError: (msg: string) => void;
+  /** 選手紐づけの変更（続柄変更・解除・追加）が成功した時に呼ばれる */
+  onLinksChanged: MessageHandler;
+  /**
+   * 選手紐づけの変更が失敗した時に呼ばれる（役割保存の onError とは分離。
+   * 役割保存の失敗だけで選手一覧を再読込しないようにするため）
+   */
+  onLinksError: MessageHandler;
+  /** フォーム自身（役割保存）のエラー通知（再読込は行わない） */
+  onError: MessageHandler;
 }) {
   const [permissionGroup, setPermissionGroup] = useState(
     member.permission_group
   );
   const [isSaving, setIsSaving] = useState(false);
+  // 保護者紐づけ操作（続柄変更・解除・追加）が処理中の間は保存・キャンセルを無効化する
+  const [linksBusy, setLinksBusy] = useState(false);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -1057,7 +1244,7 @@ function MemberEditForm({
       await updateMemberRole(member.id, permissionGroup);
       onSave();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "保存に失敗しました");
+      await onError(err instanceof Error ? err.message : "保存に失敗しました");
     }
     setIsSaving(false);
   };
@@ -1078,16 +1265,39 @@ function MemberEditForm({
           </option>
         ))}
       </Select>
+      {showChildLinks && teamId && (
+        <>
+          <p className="text-xs text-gray-500">
+            紐づけの変更は即時反映されます（保存ボタンは役割の変更にのみ使います）。
+          </p>
+          <MemberChildLinks
+            teamId={teamId}
+            member={member}
+            players={players}
+            pendingUserIds={pendingUserIds}
+            disabled={isSaving}
+            onChanged={onLinksChanged}
+            onError={onLinksError}
+            onBusyChange={setLinksBusy}
+          />
+        </>
+      )}
       <div className="flex gap-2">
         <Button
           size="sm"
           className="flex-1 min-h-[44px] sm:min-h-0"
           onClick={handleSave}
-          disabled={isSaving}
+          disabled={isSaving || linksBusy}
         >
           {isSaving ? "保存中..." : "保存"}
         </Button>
-        <Button size="sm" variant="outline" className="flex-1 min-h-[44px] sm:min-h-0" onClick={onClose}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1 min-h-[44px] sm:min-h-0"
+          disabled={isSaving || linksBusy}
+          onClick={onClose}
+        >
           キャンセル
         </Button>
       </div>

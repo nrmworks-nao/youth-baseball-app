@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-30（メンバー管理画面での保護者-選手紐づけ双方向管理）
+
+> ブランチ `feature/member-guardian-links`。レビュー反復6回で対象4レビュワー（code-reviewer / ui-reviewer / security-auditor / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達（migration-reviewer はマイグレーション変更なしのため対象外）。反復経過: 1回目 code-reviewer / security-auditor / child-safety-reviewer が APPROVE_WITH_WARNINGS、ui-reviewer REQUEST_CHANGES → 2回目 code / security / child-safety 継続 WARNINGS、ui 継続 REQUEST_CHANGES → 3回目 security APPROVE、code / ui / child-safety WARNINGS → 4回目 security APPROVE 維持、code / ui WARNINGS、child-safety REQUEST_CHANGES（承認待ち選手の誤分類）→ 5回目 code / child-safety APPROVE、ui WARNINGS → 6回目 ui APPROVE で全員純粋 APPROVE に到達。
+
+### Added
+
+- **F-AUTH-005 / F-AUTH-009 保護者-選手紐づけの双方向管理**（`src/components/features/members/guardian-links.tsx`）: 設定→メンバー管理画面から director / is_admin が保護者と選手の紐づけを双方向に管理できるようにした
+  - 選手編集フォーム `PlayerGuardianLinks`: 紐づけ済み保護者の一覧（名前・続柄セレクトの即時変更・楽観更新）、2段階確認付き解除、「+ 保護者を紐づける」（候補選択→確認→確定の3段階）。1選手に複数保護者可
+  - メンバー編集フォーム `MemberChildLinks`: そのメンバーに紐づく選手の一覧（名前・背番号・学年・続柄）、続柄変更、解除、「+ 選手を紐づける」
+  - メンバー一覧（非編集表示、director / is_admin のみ）に紐づく選手名・続柄・退団状態（例: `選手: 太郎（父）、次郎（母・退団済み）` / `選手: 未紐づけ`）を表示
+  - 選手一覧カード下に「退団済み選手に残っている保護者の紐づけ」サブセクションを追加（読み取り専用の `PlayerGuardianLinks readOnly`、解除のみ可）。選手の退団はソフト削除で `user_children` が残り、その行が `/api/users/children` PUT・avatars 書き込み・出欠登録の権限を与え続けるため、残存アクセス権を可視化・失効できるようにした
+- 新設 `PATCH /api/teams/players/guardians`（`src/app/api/teams/players/guardians/route.ts`）: 既存紐づけの続柄のみ更新（ADR-0033）
+- 新設 `src/lib/supabase/api-client.ts` の `callApi()`: Bearer 付き内部API fetch の共通ヘルパー。`/api/` 以外のパスへの呼び出しは拒否（アクセストークンの外部送信防止）
+
+### Changed
+
+- `POST /api/teams/players/guardians` を upsert から **insert 専用**に変更（続柄変更は PATCH に分離、ADR-0033）。一意制約違反（23505）は 409「この保護者は既に紐づけられています」、退団済み選手を指定した場合も 409「退団した選手には保護者を紐づけられません」
+- `DELETE /api/teams/players/guardians` は退団済み選手の紐づけも解除対象に拡張（`findPlayerInTeam` / `assertPlayerInTeam({ requireActive })` を在籍要否で分離。付与は絞り、更新・解除は絞らない非対称設計）
+- `getPlayersWithGuardians`（`src/lib/supabase/queries/players.ts`）の `is_active` フィルタを撤廃し、在籍・退団を問わず選手を返すよう変更。呼び出し側（メンバー管理ページ）で `activePlayers` / `retiredWithLinks` に分けて表示
+- `players.is_active = false` の二義性（退団済み／承認待ち）を `getPlayerLinkState`（active/pending/retired の三値、`src/components/features/members/guardian-links.tsx`）で解消。承認待ちの選手は紐づけ操作を不可にし、「承認待ち」バッジと「上部の承認待ちから承認/拒否してください」という案内を表示（ADR-0034）。保護者側も `GuardianLinkState`（active/pending/left）で同様に区別
+- メンバー管理ページのチーム・権限判定を `useCurrentTeam().currentMembership` に一本化（従来は独自の `team_members` クエリで `limit(1)` していたため、複数チーム所属時に表示ゲートと取得チームが分裂しうる問題を解消）
+- `approveMember` / `rejectMember` / `updateStaffProfile`（`src/lib/supabase/queries/members.ts`）、選手 CRUD（`page.tsx`）、保護者紐づけ操作（`linkPlayerGuardian` / `unlinkPlayerGuardian` / `updateGuardianRelationship`）を `callApi()` に集約し、6箇所に重複していた Bearer 付き fetch を統合
+- 紐づけ解除の確認文言をアクセス権の実態に合わせて具体化（紐づけで変わるのは「マイページでの表示・選手情報の編集・顔写真差し替え・出欠登録」であり、チームメンバーとしての閲覧は紐づけと無関係である旨を明記）。退会済み保護者／退団済み選手／最後の保護者かで文言を分岐。「退会を確定」「退団を確定」に確認ボタン文言を統一
+
+### Fixed
+
+- （child-safety-reviewer 指摘、REQUEST_CHANGES）承認待ちの参加申請で新規作成された選手が「退団済み」に誤分類され、承認待ちのまま紐づけ解除ができてしまう不具合を修正。誤って解除すると承認API（`/api/teams/members/approve` が `user_children` 起点で選手を有効化）が対象を見失い孤児データ化する経路があった（`getPlayerLinkState` 導入、ADR-0034）
+
+### Security
+
+- 保護者紐づけの新規追加（POST）は在籍中（`is_active = true`）の選手のみに限定（退団済み選手への新規アクセス権付与を防止）
+- 続柄更新（PATCH）を新規作成不可の update-only エンドポイントに分離し、他の管理者が直前に解除した紐づけを続柄変更の裏で復活させない設計にした（ADR-0033）
+
+### 既知の課題（本PRのスコープ外）
+
+- 退会・退団時に `user_children` を自動削除しないため、残存紐づけの失効は本UIからの手動操作に依存（自動失効、または avatars ポリシーの `user_children` 枝への在籍相関追加は別タスク）
+- avatars の INSERT/UPDATE ポリシーは在籍メンバーなら紐づけ無しでも書き込めるため、「顔写真の差し替えができなくなる」は UI 上の制限であり RLS 上は在籍中なら可能
+- `user_children` に監査列（誰がいつ紐づけ/解除したか）がない
+- 本UIの保護者名表示・承認待ち判定は下セクション（2026-08-30 の別ブランチ）で追加された `20260830000001`（team_members SELECT RLS）／`20260830000002`（left_at）に依存するため、デプロイ前提条件として本番適用が必要（本番適用状況は当該セクション参照）
+- `mypage` / `invite` / `inter-team` に残る手書き Bearer fetch は `callApi` 未集約
+- `players.is_active = false` の二義性の根治（`players` への `left_at` 相当列の追加）は未着手（ADR-0034 関連セクション参照）
+
+---
+
 ## [Unreleased] - 2026-08-30（メンバー一覧の自己参照RLSバグ修正・承認/拒否/退会の再設計）
 
 > ブランチ `fix/team-members-select-rls`。レビュー反復6回で全5レビュワー（migration-reviewer / security-auditor / child-safety-reviewer / code-reviewer / ui-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 migration-reviewer / security-auditor が APPROVE_WITH_WARNINGS → 2回目 migration APPROVE、security 継続 WARNINGS、code-reviewer WARNINGS、child-safety-reviewer REQUEST_CHANGES → 3回目 security / child-safety が REQUEST_CHANGES、code / ui が WARNINGS → 4〜6回目で migration・security が REQUEST_CHANGES から APPROVE へ、child-safety・code・ui が WARNINGS から APPROVE へ順次収束。

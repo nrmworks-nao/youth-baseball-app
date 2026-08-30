@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { callApi } from "@/lib/supabase/api-client";
 import type { TeamMember } from "@/types";
 
 /** 同一ユーザーが既にチームメンバーかチェック */
@@ -51,22 +52,13 @@ export async function approveMember(
   teamId: string,
   memberId: string
 ): Promise<{ activatedPlayers: number; playersActivationFailed?: boolean }> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const res = await fetch("/api/teams/members/approve", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : {}),
-    },
-    body: JSON.stringify({ teamId, memberId }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "承認処理に失敗しました");
-  return data;
+  const data = await callApi(
+    "/api/teams/members/approve",
+    "POST",
+    { teamId, memberId },
+    "承認処理に失敗しました"
+  );
+  return data as { activatedPlayers: number; playersActivationFailed?: boolean };
 }
 
 /**
@@ -96,22 +88,21 @@ export async function rejectMember(
   removedPhotos: number;
   cleanupFailed?: boolean;
 }> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const res = await fetch("/api/teams/members/reject", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : {}),
-    },
-    body: JSON.stringify({ teamId, memberId }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "拒否処理に失敗しました");
-  return data;
+  const data = await callApi(
+    "/api/teams/members/reject",
+    "POST",
+    { teamId, memberId },
+    "拒否処理に失敗しました"
+  );
+  return data as {
+    unlinked: number;
+    deletedPlayers: number;
+    keptPlayers: number;
+    failedPlayers: number;
+    orphanedPlayers: number;
+    removedPhotos: number;
+    cleanupFailed?: boolean;
+  };
 }
 
 /** アクティブメンバー一覧取得 */
@@ -248,21 +239,12 @@ export async function updateStaffProfile(
   memberId: string,
   updates: { experience?: string; motivation?: string }
 ): Promise<void> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const res = await fetch("/api/teams/members/profile", {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...(session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : {}),
-    },
-    body: JSON.stringify({ memberId, ...updates }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "保存に失敗しました");
+  await callApi(
+    "/api/teams/members/profile",
+    "PUT",
+    { memberId, ...updates },
+    "保存に失敗しました"
+  );
 }
 
 /** メンバーの子供情報取得 */
