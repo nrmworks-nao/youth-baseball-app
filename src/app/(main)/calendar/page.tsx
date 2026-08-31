@@ -498,7 +498,7 @@ function CreateEventModal({
         recurrenceUntil,
       });
 
-      await createEvent({
+      const created = await createEvent({
         team_id: teamId,
         title: title.trim(),
         event_type: eventType,
@@ -519,6 +519,7 @@ function CreateEventModal({
       });
 
       // LINE通知 + アプリ内通知（非同期・失敗許容）
+      // 通知タップでイベント詳細に直接遷移させる（詳細の「戻る」はその予定の月を指す）
       void sendNotification({
         team_id: teamId,
         notification_type: "event",
@@ -526,7 +527,7 @@ function CreateEventModal({
         message_body: dayOff
           ? `${date} ${DAY_OFF_TITLE}${location.trim() ? ` 場所: ${location.trim()}` : ""}`
           : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
-        link: "/calendar",
+        link: `/calendar/${created.id}`,
         meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
       });
 
