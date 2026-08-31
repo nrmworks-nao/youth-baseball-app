@@ -907,9 +907,16 @@ export default function MembersPage() {
                       ) : (
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-medium text-gray-900">
-                              {player.name}
-                            </p>
+                            <div>
+                              <p className="text-sm font-medium text-gray-900">
+                                {player.name}
+                              </p>
+                              {player.name_kana && (
+                                <p className="text-[10px] text-gray-400">
+                                  {player.name_kana}
+                                </p>
+                              )}
+                            </div>
                             {player.number != null && (
                               <Badge variant="primary">#{player.number}</Badge>
                             )}
@@ -1142,6 +1149,7 @@ function PlayerForm({
   // 追加フォームと編集フォームで id が衝突しないよう選手ごとに一意にする
   const formId = player ? `player-${player.id}` : "player-new";
   const [name, setName] = useState(player?.name ?? "");
+  const [nameKana, setNameKana] = useState(player?.name_kana ?? "");
   const [number, setNumber] = useState(player?.number?.toString() ?? "");
   const [grade, setGrade] = useState(player?.grade?.toString() ?? "");
   const [position, setPosition] = useState(player?.position ?? "");
@@ -1157,6 +1165,9 @@ function PlayerForm({
     if (!name.trim()) return "選手名を入力してください";
     if (name.trim().length > PLAYER_NAME_MAX_LENGTH) {
       return `選手名は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
+    }
+    if (nameKana.trim().length > PLAYER_NAME_MAX_LENGTH) {
+      return `フリガナは${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
     }
     if (number !== "") {
       const parsed = Number(number);
@@ -1181,6 +1192,7 @@ function PlayerForm({
     try {
       const playerData = {
         name: name.trim(),
+        name_kana: nameKana.trim() || null,
         number: number === "" ? null : Number(number),
         grade: grade === "" ? null : Number(grade),
         position: position || null,
@@ -1237,6 +1249,23 @@ function PlayerForm({
           maxLength={PLAYER_NAME_MAX_LENGTH}
           value={name}
           onChange={(e) => setName(e.target.value)}
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor={`${formId}-name-kana`}
+          className="mb-1 block text-xs font-medium text-gray-600"
+        >
+          フリガナ
+        </label>
+        <input
+          id={`${formId}-name-kana`}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+          placeholder="センシュノナマエ"
+          maxLength={PLAYER_NAME_MAX_LENGTH}
+          value={nameKana}
+          onChange={(e) => setNameKana(e.target.value)}
         />
       </div>
 

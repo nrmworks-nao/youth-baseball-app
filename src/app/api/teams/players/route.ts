@@ -38,6 +38,7 @@ import {
 
 type PlayerInput = {
   name?: unknown;
+  name_kana?: unknown;
   number?: unknown;
   grade?: unknown;
   position?: unknown;
@@ -47,6 +48,7 @@ type PlayerInput = {
 
 type PlayerColumns = {
   name: string;
+  name_kana: string | null;
   number: number | null;
   grade: number | null;
   position: string | null;
@@ -101,6 +103,20 @@ function normalizePlayerInput(
       return `選手名は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
     }
     result.name = name;
+  }
+
+  if ("name_kana" in input) {
+    if (input.name_kana == null || input.name_kana === "") {
+      result.name_kana = null;
+    } else if (typeof input.name_kana !== "string") {
+      return "フリガナの値が不正です";
+    } else {
+      const nameKana = input.name_kana.trim();
+      if (nameKana.length > PLAYER_NAME_MAX_LENGTH) {
+        return `フリガナは${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください`;
+      }
+      result.name_kana = nameKana || null;
+    }
   }
 
   if ("number" in input) {

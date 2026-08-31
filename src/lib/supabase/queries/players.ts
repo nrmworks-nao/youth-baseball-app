@@ -174,7 +174,7 @@ export async function updatePlayer(
   data: Partial<
     Pick<
       Player,
-      "name" | "number" | "grade" | "position" | "throwing_hand" | "batting_hand" | "card_photo_url"
+      "name" | "name_kana" | "number" | "grade" | "position" | "throwing_hand" | "batting_hand" | "card_photo_url"
     >
   >
 ) {

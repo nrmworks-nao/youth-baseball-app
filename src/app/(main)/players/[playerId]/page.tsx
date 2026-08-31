@@ -181,6 +181,7 @@ export default function PlayerDashboardPage() {
     if (!player) return;
     setEditData({
       name: player.name,
+      name_kana: player.name_kana,
       number: player.number,
       grade: player.grade,
       // 旧カタカナ表記で保存された値も選択肢に一致させる
@@ -290,6 +291,13 @@ export default function PlayerDashboardPage() {
                   setEditData({ ...editData, name: e.target.value })
                 }
               />
+              <Input
+                label="フリガナ"
+                value={editData.name_kana || ""}
+                onChange={(e) =>
+                  setEditData({ ...editData, name_kana: e.target.value || null })
+                }
+              />
               <div className="grid grid-cols-2 gap-3">
                 <Input
                   label="背番号"
@@ -397,6 +405,11 @@ export default function PlayerDashboardPage() {
                   <div className="text-lg font-bold text-gray-900">
                     {player.name}
                   </div>
+                  {player.name_kana && (
+                    <div className="text-xs text-gray-400">
+                      {player.name_kana}
+                    </div>
+                  )}
                   <div className="text-sm text-gray-500">
                     {player.position || "未設定"}
                     {player.grade ? ` / ${player.grade}年生` : ""}

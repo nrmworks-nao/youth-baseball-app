@@ -360,6 +360,11 @@ export default function MembersPage() {
                         <span className="text-sm font-bold text-gray-900 truncate block">
                           {player.name}
                         </span>
+                        {player.name_kana && (
+                          <span className="text-[10px] text-gray-400 truncate block">
+                            {player.name_kana}
+                          </span>
+                        )}
                         <div className="flex items-center gap-2 text-xs text-gray-500">
                           {player.number !== undefined && <span>#{player.number}</span>}
                           {player.position && <span>{player.position}</span>}
