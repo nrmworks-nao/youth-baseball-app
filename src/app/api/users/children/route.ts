@@ -175,7 +175,8 @@ export async function POST(req: Request) {
         .insert({
           team_id: teamId,
           name: player!.name.trim(),
-          number: player!.number || null,
+          // ?? を使う（|| だと有効な背番号 0 が null 化される）
+          number: player!.number ?? null,
           grade: player!.grade || null,
           // 表記ゆれ（旧カタカナ表記）を正規化し、許可値以外は保存しない
           position: player!.position ? normalizePosition(player!.position) : null,
@@ -247,7 +248,7 @@ export async function PUT(req: Request) {
       playerId: string;
       data: {
         name?: string;
-        number?: number;
+        number?: number | null;
         grade?: number;
         position?: string;
         throwing_hand?: string;
@@ -320,7 +321,8 @@ export async function PUT(req: Request) {
 
     const updateData: Record<string, unknown> = {};
     if (data.name !== undefined) updateData.name = data.name.trim();
-    if (data.number !== undefined) updateData.number = data.number || null;
+    // ?? を使う（|| だと有効な背番号 0 が null 化される）。null は「背番号なし」として保存
+    if (data.number !== undefined) updateData.number = data.number ?? null;
     if (data.grade !== undefined) updateData.grade = data.grade || null;
     if (data.position !== undefined) {
       updateData.position = data.position ? normalizePosition(data.position) : null;

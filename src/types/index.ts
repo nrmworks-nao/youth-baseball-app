@@ -109,7 +109,7 @@ export interface Player {
   team_id: string;
   name: string;
   name_kana?: string | null;
-  number?: number;
+  number?: number | null;
   position?: string;
   grade?: number;
   throwing_hand?: string;

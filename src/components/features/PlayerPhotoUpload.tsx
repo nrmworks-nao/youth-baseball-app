@@ -7,7 +7,7 @@ interface PlayerPhotoUploadProps {
   player: {
     name: string;
     card_photo_url?: string | null;
-    number?: number;
+    number?: number | null;
   };
   size?: "md" | "lg" | "xl";
   onUpload: (file: File) => Promise<void>;

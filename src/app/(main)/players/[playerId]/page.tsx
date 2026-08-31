@@ -306,7 +306,8 @@ export default function PlayerDashboardPage() {
                   onChange={(e) =>
                     setEditData({
                       ...editData,
-                      number: e.target.value ? parseInt(e.target.value) : undefined,
+                      // 空欄は null で保存する（undefined だと更新キーごと落ちて背番号を消せない）
+                      number: e.target.value ? parseInt(e.target.value) : null,
                     })
                   }
                 />

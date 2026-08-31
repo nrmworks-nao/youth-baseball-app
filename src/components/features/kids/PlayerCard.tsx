@@ -49,7 +49,7 @@ const RANK_CONFIG: Record<
 
 interface PlayerCardProps {
   name: string;
-  number?: number;
+  number?: number | null;
   position?: string;
   grade?: number;
   battingThrow?: string;
@@ -144,7 +144,7 @@ export function PlayerCard({
               </span>
             </div>
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              {number !== undefined && <span>#{number}</span>}
+              {number != null && <span>#{number}</span>}
               {position && <span>{position}</span>}
               {grade && <span>{grade}年</span>}
             </div>
@@ -218,7 +218,7 @@ export function PlayerCard({
             </div>
           )}
           {/* 背番号オーバーレイ */}
-          {number !== undefined && (
+          {number != null && (
             <div className="absolute bottom-0 left-0 right-0 bg-black/60 py-0.5 text-center text-sm font-bold text-white">
               #{number}
             </div>

@@ -366,7 +366,7 @@ export default function MembersPage() {
                           </span>
                         )}
                         <div className="flex items-center gap-2 text-xs text-gray-500">
-                          {player.number !== undefined && <span>#{player.number}</span>}
+                          {player.number != null && <span>#{player.number}</span>}
                           {player.position && <span>{player.position}</span>}
                           {player.grade && <span>{player.grade}年</span>}
                         </div>

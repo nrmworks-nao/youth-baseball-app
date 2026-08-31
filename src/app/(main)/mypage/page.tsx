@@ -387,7 +387,8 @@ export default function MyPage() {
           playerId: editingChild.player.id,
           data: {
             name: editChildForm.name,
-            number: editChildForm.number ? parseInt(editChildForm.number) : undefined,
+            // 空欄は null で送る（undefined だと JSON からキーごと落ちて背番号を消せない）
+            number: editChildForm.number ? parseInt(editChildForm.number) : null,
             grade: editChildForm.grade ? parseInt(editChildForm.grade) : undefined,
             position: editChildForm.position || undefined,
             throwing_hand: editChildForm.throwing_hand || undefined,

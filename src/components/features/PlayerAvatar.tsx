@@ -7,7 +7,7 @@ interface PlayerAvatarProps {
   player: {
     name: string;
     card_photo_url?: string | null;
-    number?: number;
+    number?: number | null;
   };
   size?: "sm" | "md" | "lg" | "xl";
   showNumber?: boolean;
