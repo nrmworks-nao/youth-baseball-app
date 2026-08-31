@@ -86,11 +86,13 @@ supabase db push
 
 Supabase Dashboard の Storage で以下のバケットを作成:
 
-- `avatars` - ユーザーアバター画像
-- `albums` - チームアルバム写真
-- `scorebooks` - スコアブック画像
+- `avatars` - 選手の顔写真（private）
+- `albums` - チームアルバム写真（private）
+- `scorebooks` - スコアブック画像（private）
+- `post-images` - 連絡投稿の添付画像（public。マイグレーション `20260831000002_post_images_storage_policies.sql` が冪等に作成し、ポリシーもあわせて定義します）
+- `team-assets` - チームロゴ・バナー・商品画像（public）
 
-各バケットに team_id ベースの RLS ポリシーを設定してください。
+各バケットに team_id ベースの RLS ポリシーを設定してください（`supabase/migrations/` の Storage ポリシー関連マイグレーションを適用すれば設定されます。バケットごとのアクセス制御は `docs/ARCHITECTURE.md` の「6. Supabase Storage バケット一覧」を参照）。
 
 ### 4. LINE Developers のセットアップ
 

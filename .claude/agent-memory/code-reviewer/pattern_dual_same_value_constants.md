@@ -1,24 +1,42 @@
 ---
-name: INTER_TEAM_PERMISSION_GROUPS と MANAGEMENT_TIER_GROUPS の同値定数共存
-description: 意味的に別概念だが現時点では同一内容の権限定数を2つ定義する意図的設計
-type: project
+name: pattern-dual-same-value-constants
+description: 権限条件の単一ソースは roles.ts の述語関数。MANAGEMENT_TIER_GROUPS は 2026-08-30 に廃止され canManageMembersRole に統合された
+metadata:
+  type: project
 ---
 
-## 内容
+# 権限条件の単一ソース化（旧: 同値定数の共存）
 
-`src/hooks/usePermission.ts` に以下の2定数が共存している。
+## 現状（2026-08-30 時点）
 
-```ts
-export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
-export const MANAGEMENT_TIER_GROUPS: PermissionGroup[]       = ["director", "president", "vice_president"];
-```
+`src/lib/utils/roles.ts` の述語関数が権限条件の単一ソース。
 
-コメントに「同一グループだが意味的に別概念」と明記されている。
+- `canManagePlayersRole(permissionGroup, isAdmin)` — 選手管理（director / is_admin）
+- `canManageMembersRole(permissionGroup, isAdmin)` — メンバー承認・拒否・退会・役割変更
+  （director / president / vice_president / is_admin）
+- `canManagePostRole(authorId, userId, permissionGroup, isAdmin)` — 投稿の編集・削除
+  （投稿者本人 / director / is_admin。2af9d96）
+- `canPostRole(permissionGroup, isAdmin)` — 投稿の作成
+  （director / vice_president / coach / publicity / is_admin。bc2d7d0。
+  usePermission.canPostAnnouncements はこの述語への委譲）
 
-**Why:** 将来的にチーム間連携権限とメンバー管理権限のグループが分岐する可能性を想定し、意図的に分離して定義している。
+この2つを **UI（usePermission）・API（api-auth.ts の requireTeamAdmin / requireMemberManager）・
+RLS（20260830000002 の team_members_update_admin_vp / delete_admin_vp）** の3層で共有する。
 
-**How to apply:** 同一内容定数の DRY 違反を指摘する前に、このコメントを確認する。意図的設計と確認できれば Warning は不要。ただし将来グループが分岐した際に片方のみ更新し忘れるリスクがあるため、ユニットテストで両者の一致を保証することを Suggestion として提案してよい。
+**Why:** 以前は `usePermission.ts` に `MANAGEMENT_TIER_GROUPS` と `INTER_TEAM_PERMISSION_GROUPS` の
+同値定数が「意味的に別概念」として並んでいたが、RLS 側が president を欠いていたため
+UI と API は許可・RLS は 0 行更新という無音 no-op を生んだ。2026-08-30 に
+MANAGEMENT_TIER_GROUPS は削除され、条件は roles.ts に集約された。
 
-## 確認日
-
-2026-05-02（コミット b8b1833）
+**How to apply:**
+- 権限条件を `["director", "president", ...]` のような配列リテラルで新規に書いている箇所を見たら、
+  roles.ts の述語関数に寄せるよう指摘する。
+- **再発（2026-08-31, 3d67be3 レビューで Warning）→ 2af9d96 で解消済み**: 投稿管理条件
+  「投稿者本人 or director / is_admin」が3ページ+RLS に分散していたが、
+  `canManagePostRole(authorId, userId, permissionGroup, isAdmin)` を roles.ts に新設して
+  3箇所すべて置き換え（2回目レビューで確認）。JSDoc に posts_update / posts_delete との
+  一致維持を明記。roles.ts 述語への集約が本プロジェクトの確定形（3例目）。
+- `INTER_TEAM_PERMISSION_GROUPS` は配列のまま残存（layout.tsx の `requiredPermissions` が
+  配列を要求するため）。これは述語関数化されていないので同値でも指摘対象外。
+- 権限まわりの diff では UI / API / RLS の3層が一致しているかを必ず突き合わせる
+  （[[recurring-permission-mismatch]]）。

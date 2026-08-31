@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-30（ブランチ `feature/member-guardian-links` のレビュー完了。対象4レビュワー〔code-reviewer / ui-reviewer / security-auditor / child-safety-reviewer〕純粋 APPROVE、反復6回。メンバー管理画面から保護者-選手紐づけを双方向管理できる機能を追加。F-AUTH-005 / F-AUTH-009 の実装パス・備考を更新。新規機能IDの追加なし）
+> 最終更新: 2026-08-31（コミット範囲 `d85456d..bc2d7d0` のレビュー完了。対象2レビュワー〔security-auditor / code-reviewer〕純粋 APPROVE。カレンダー・連絡・通知の改善5件〔連絡の画像添付 RLS 修正・表示月の URL 保持・通知リンクの詳細遷移・イベント複製・投稿の編集/削除〕。F-CAL-001 / F-CAL-002 / F-COM-001 / F-NOTIF-003 の実装パス・備考を更新。新規機能IDの追加なし）
 > 仕様書バージョン: v3.0
 
 ---
@@ -65,8 +65,8 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-CAL-001 | イベント登録 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx`、`src/app/(main)/calendar/[eventId]/page.tsx`、`src/lib/supabase/queries/events.ts`、`src/lib/utils/recurrence.ts` | 集合情報（集合時刻/場所/持ち物/出欠締切）・繰り返しイベント（毎週/隔週/毎月・曜日指定・回数/終了日）対応。rruleライブラリ使用。カレンダー表示での展開・↺アイコン表示・詳細画面/ホーム画面への集合情報表示対応 |
-| F-CAL-002 | カレンダー表示 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx` | 月表示・週表示・リスト表示切り替え、イベント種別ごとの色分け、過去イベントのグレーアウト対応 |
+| F-CAL-001 | イベント登録 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx`、`src/app/(main)/calendar/[eventId]/page.tsx`、`src/components/features/calendar/create-event-modal.tsx`、`src/lib/supabase/queries/events.ts`、`src/lib/utils/recurrence.ts` | 集合情報（集合時刻/場所/持ち物/出欠締切）・繰り返しイベント（毎週/隔週/毎月・曜日指定・回数/終了日）対応。rruleライブラリ使用。カレンダー表示での展開・↺アイコン表示・詳細画面/ホーム画面への集合情報表示対応。イベント作成モーダルは `CreateEventModal`（カレンダーページとイベント詳細で共用）。イベント詳細の「複製」ボタン（イベント作成権限者のみ）から内容をプリセットした複製が可能（タイトル・種別・場所・時間・集合情報・持ち物・メモを引き継ぎ、日付は複製元の翌週同曜日を既定に、繰り返し設定と出欠締切は引き継がない。ADR-0037）。複製後は作成した予定の月のカレンダーへ遷移 |
+| F-CAL-002 | カレンダー表示 | ✅ 実装済 | `src/app/(main)/calendar/page.tsx`、`src/app/(main)/calendar/[eventId]/page.tsx` | 月表示・週表示・リスト表示切り替え、イベント種別ごとの色分け、過去イベントのグレーアウト対応。表示中の年月を URL クエリ（`?year=&month=`）に保持し、月切替時に `router.replace` で同期（履歴は積まない）。イベント詳細の「カレンダーに戻る」・削除後の遷移・複製後の遷移はいずれもイベント日付の年月付き URL を指すため、詳細へ移動しても表示月が今月に戻らない（ADR-0036）。不正・範囲外のクエリ値は今月にフォールバック |
 | F-CAL-003 | 出欠管理（選手） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/lib/supabase/queries/events.ts` | 保護者による子供の出欠登録。出欠一覧表示対応 |
 | F-CAL-004 | 出欠管理（保護者） | ✅ 実装済 | `src/app/(main)/calendar/[eventId]/attendance/page.tsx`、`src/app/(main)/calendar/[eventId]/members/page.tsx` | 保護者自身の出欠登録、車出し可否・乗車人数対応 |
 
@@ -74,7 +74,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/create/page.tsx`、`src/lib/supabase/queries/posts.ts` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応 |
+| F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/page.tsx`、`src/app/(main)/posts/create/page.tsx`、`src/app/(main)/posts/[postId]/page.tsx`、`src/app/(main)/posts/[postId]/edit/page.tsx`、`src/lib/supabase/queries/posts.ts`、`src/lib/utils/roles.ts`、`supabase/migrations/20260831000002_post_images_storage_policies.sql` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応。投稿の編集・削除に対応（投稿詳細のボタン／一覧の「…」メニュー、削除は確認ダイアログ付き。コメント・リアクション・既読は `ON DELETE CASCADE`、添付画像は行削除成功後にベストエフォートで Storage から削除、0行削除は fail-loud。ADR-0038）。画像添付は `post-images` バケット（`posts/{teamId}/...`）に Storage ポリシーが1本も存在せず常に RLS エラーで失敗していた不具合を `20260831000002` で解消（ADR-0035）。アップロード前に `stripExif` で EXIF/GPS を除去（`post-images` は public バケットのため）。権限は `canPostRole`（作成）/ `canManagePostRole`（編集・削除）に集約し RLS の `posts_insert` / `posts_update` / `posts_delete` と一致させた。**作成権限は仕様書 2.2 の権限マトリクスより狭い**（RLS は director / vice_president / coach / publicity / is_admin。仕様書は president・captain・treasurer も可としており、RLS と仕様のどちらに合わせるかは未決。CHANGELOG 2026-08-31 の「既知の課題」参照） |
 | F-COM-002 | リアクション・コメント | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | いいね・コメント・未読バッジ表示対応 |
 | F-COM-003 | 既読管理 | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | 既読/未読管理、管理者向け既読者一覧表示対応 |
 
@@ -154,7 +154,7 @@
 |--------|-------|----------|---------|------|
 | F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応 |
 | F-NOTIF-002 | 個別LINE通知 | ✅ 実装済 | `src/app/api/notifications/line/route.ts` | `target_user_ids`での個別送信に加え、`users.notification_settings`（schedule/post/accounting/ranking）による配信時フィルタを実装。対応キーのない通知タイプは全員に通知（安全側）。`photo_report` は管理者宛モデレーション通知のため意図的に個人設定非連動（ADR-0014） |
-| F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts` | 未読バッジ・通知一覧・既読管理・遷移リンク対応 |
+| F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts`、`src/components/features/calendar/create-event-modal.tsx` | 未読バッジ・通知一覧・既読管理・遷移リンク対応。新規予定の通知リンクは `/calendar`（常に今月表示）から `/calendar/{eventId}`（イベント詳細）に変更（予定変更通知は従来から詳細へリンク）。詳細の「カレンダーに戻る」がその予定の月を指すため、来月以降の予定でも通知からその日付の月に到達できる（ADR-0036） |
 
 ### 3.12 買い物（ショップ）・アフィリエイト
 

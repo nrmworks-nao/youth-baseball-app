@@ -77,6 +77,7 @@ youth-baseball-app/
 │   ├── components/
 │   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
 │   │   └── features/            # 機能別コンポーネント
+│   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）
 │   │       ├── charts/          # グラフコンポーネント
 │   │       ├── kids/            # キッズ機能（PlayerCard等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
@@ -236,6 +237,34 @@ youth-baseball-app/
   ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
     game_scorebook_images.image_url 等）は public URL 形式の文字列を
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）
+```
+
+#### 連絡投稿の作成・編集・削除と画像添付（F-COM-001）
+
+```
+連絡作成/編集画面（src/app/(main)/posts/create・[postId]/edit）
+  → 画像添付: stripExif（src/lib/utils/image-resize.ts）で EXIF/GPS 除去 + リサイズ
+    （変換された場合は JPEG として contentType: image/jpeg でアップロード。
+      HEIC/HEIF は変換不可のため元ファイルのまま）
+    → supabase.storage.from("post-images").upload("posts/{teamId}/{timestamp}_{random}.{ext}")
+      → storage.objects の INSERT ポリシー（20260831000002）:
+        在籍中（is_active = TRUE）かつ posts_insert と同一ロール集合
+  → createPost / updatePost（src/lib/supabase/queries/posts.ts、RLS 適用）
+  → sendNotification（LINE + アプリ内通知）
+
+投稿詳細（src/app/(main)/posts/[postId]）/ 投稿一覧の「…」メニュー
+  → 表示判定: canManagePostRole（src/lib/utils/roles.ts）
+    = 投稿者本人 or director or is_admin（RLS の posts_update / posts_delete と同一条件）
+  → deletePost(postId, imageUrls)
+    → posts の DELETE（.select("id") で削除行数を検証し、0行なら例外）
+      ※ コメント・リアクション・既読は ON DELETE CASCADE で削除
+    → 行削除の成功後に post-images から添付画像をベストエフォート削除
+      （公開URL文字列から post-images のパスを逆算。post-images 以外のURL・
+        形式外のURLは削除対象から除外。削除失敗は投稿削除の失敗としない、ADR-0038）
+
+作成ボタンの表示判定
+  → usePermission.canPostAnnouncements → canPostRole（src/lib/utils/roles.ts）
+    = director / vice_president / coach / publicity / is_admin（posts_insert と同一集合）
 ```
 
 #### 管理者による選手登録・管理、保護者-選手紐づけの双方向管理（F-AUTH-005 / F-AUTH-009）
@@ -548,6 +577,8 @@ LINE Webhook（Botグループ参加時）
 | `20260812000002_normalize_player_positions.sql` | `players.position` のカタカナ表記（ピッチャー等）を漢字表記（投手等）に正規化（登録経路ごとの表記分裂の解消。冪等）。**本番適用状況は要確認**（上記と同様の理由） |
 | `20260830000001_fix_team_members_select_rls.sql` | `team_members_select_same_team` の自己参照サブクエリ（42P17 infinite recursion で本番未適用のまま放置されていた）を SECURITY DEFINER 関数 `get_my_team_ids()` 経由の非再帰版に置換（ADR-0031）。`team_members_select_own` は維持 |
 | `20260830000002_team_members_left_at.sql` | `team_members.left_at`（退団日時）列・正規化トリガー追加（承認待ち = `is_active = false AND left_at IS NULL` の判別）。`is_admin` を NOT NULL 化。`team_members` の書き込み系 RLS をサイト管理者用／管理職（director・president・vice_president）用に再編（president 追加・在籍条件追加・自己昇格防止・INSERT のクライアント許可を撤廃）。`player_has_records()`（service_role 専用）追加（ADR-0032） |
+| `20260831000001_players_name_kana.sql` | `players.name_kana`（選手名のフリガナ、任意入力・NULL 可）列を追加（選手追加・編集フォームで入力、選手一覧・メンバー一覧・選手詳細で名前に添えて表示）。**本番適用状況は要確認** |
+| `20260831000002_post_images_storage_policies.sql` | `post-images` バケット（連絡投稿の添付画像）の `storage.objects` ポリシーを新設（SELECT = 在籍チームメンバー、INSERT = 在籍中かつ `posts_insert` と同一ロール集合〔director / vice_president / coach / publicity / is_admin〕、DELETE = owner または在籍中の director / is_admin）。ポリシーが1本も存在せず画像添付が常に RLS エラーで失敗していた不具合の修正。パスは `posts/{teamId}/...` で **teamId が第2セグメント**（他バケットは先頭）、照合は uuid キャストではなく text 比較（ADR-0035）。**本番未適用（手動適用待ち）** |
 
 ---
 
@@ -556,7 +587,7 @@ LINE Webhook（Botグループ参加時）
 | バケット名 | 公開設定 | 用途 | アクセス制御 |
 |-----------|---------|------|------------|
 | `team-assets` | public（継続） | チームロゴ・バナー・商品画像 | 閲覧は公開、書き込みは認証ユーザー。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
-| `post-images` | public（継続） | 連絡投稿の画像 | 閲覧は公開。private 化は別途検討（TODO。マイグレーション外で作成されたバケット） |
+| `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（director / vice_president / coach / publicity / is_admin。`posts` の `posts_insert` と同一集合）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
 | `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
 | `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは director / coach。削除は owner または director / coach / is_admin |
@@ -564,6 +595,7 @@ LINE Webhook（Botグループ参加時）
 ※ private バケットの画像表示は署名URL方式（有効期限3600秒、クライアントサイド署名・RLS準拠。ADR-0021）。DB の URL カラムは public URL 形式の文字列を「バケット+パスの識別子」として保存する。
 ※ バケット private 化（`20260810000006`）は署名URL対応コードのデプロイ・写真移設後に手動適用する（段階適用手順は ADR-0025 を参照）。
 ※ 各バケットの削除権限は対応するテーブル側 RLS と整合させる（対照表は `20260810000003_fix_storage_delete_policies.sql` のコメントおよび ADR-0017 を参照）。
+※ パス内の `teamId` の位置はバケットごとに異なる（`albums`/`avatars`/`scorebooks` は先頭セグメント、`post-images` は `posts/` に続く**第2セグメント**）。ポリシー追加時は既存のアップロードコードのパス構成を必ず確認する。照合は `::uuid` キャストではなく text 比較で行う（想定外のパス形式のオブジェクトが同居してもキャストエラーでクエリ全体が失敗しないようにするため）。
 
 ---
 
@@ -606,6 +638,7 @@ LINE Webhook（Botグループ参加時）
 - `players.is_active = false` は「退団済み」と「承認制チームの承認待ちで新規作成された選手」の二義を持つ（`players` に `team_members.left_at` 相当の列がないため）。紐づけUI側で承認待ちメンバー（`team_members.is_active = false AND left_at IS NULL`）に紐づく選手を pending として区別し、紐づけの追加・変更・解除を不可にすることで、承認待ちの紐づけ誤解除による承認API（`user_children` 起点で選手を有効化）の孤児データ化を防止した（ADR-0034）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
+- 連絡投稿の添付画像（`post-images`）は public バケットのままのため、URL を知る第三者は閲覧できる（private 化は残課題）。子供が写り込む可能性を踏まえ、アップロード前に `stripExif` で EXIF/GPS を除去し、書き込みは在籍中かつ投稿権限のあるロールに限定して「投稿機能を持たないロールが公開URL領域に任意ファイルを設置する」経路を塞いでいる（`20260831000002`、ADR-0035）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
 - 選手の退団は `players.is_active = false` のソフト削除（物理削除すると `ON DELETE CASCADE` で成績・出欠・測定データが消えるため、ADR-0030）
 - 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（**匿名化は未実装の残課題**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま残るため、匿名化バッチまたは運用手順の整備が別途必要、ADR-0030）

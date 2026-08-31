@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-08-31（カレンダー・連絡・通知の改善5件）
+
+> コミット範囲 `d85456d..bc2d7d0`（`main`）。レビュー反復の結果、対象2レビュワーが純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: security-auditor 1回目 REQUEST_CHANGES（投稿画像の EXIF 未除去〔C-1〕・Storage ポリシーの絞り込み）→ 2回目 APPROVE。code-reviewer 1回目 APPROVE_WITH_WARNINGS → 2回目 APPROVE_WITH_WARNINGS → 3回目 APPROVE。
+
+### Added
+
+- **F-CAL-001 イベントの複製**（ADR-0037）: イベント詳細に「複製」ボタンを追加（イベント作成権限者のみ表示）。タイトル・種別・場所・時間・集合情報・持ち物・メモをプリセットし、日付は複製元の**翌週同曜日**を既定にする。**繰り返し設定と出欠締切は引き継がない**（繰り返し系列の二重生成と、開催日より前になる締切の混入を防ぐため）。作成後は新しい予定の月のカレンダーへ遷移
+- **F-COM-001 投稿（連絡）の編集・削除**（ADR-0038）: 投稿詳細のボタンと投稿一覧の「…」メニューから編集・削除が可能（削除は確認ダイアログ付き）。権限は投稿者本人 または director / サイト管理者（`src/lib/utils/roles.ts` の `canManagePostRole` に集約し、RLS の `posts_update` / `posts_delete` と一致）
+- `deletePost`（`src/lib/supabase/queries/posts.ts`）: 削除行数を検証し0行なら例外（RLS 拒否時の無音成功を防止）。コメント・リアクション・既読は `ON DELETE CASCADE` で削除され、添付画像は行削除の成功後にベストエフォートで `post-images` から削除する（画像削除の失敗では投稿削除を失敗扱いにしない）
+- `src/lib/utils/roles.ts` に `canPostRole`（投稿作成）/ `canManagePostRole`（投稿の編集・削除）を追加し、UI・RLS の権限条件を単一ソース化
+
+### Changed
+
+- **F-CAL-002 カレンダーの表示月を URL クエリ（`?year=&month=`）に保持**（ADR-0036）: 月切替時に `router.replace`（履歴を積まない）で同期し、初期表示時にクエリから復元（不正値・範囲外は今月にフォールバック）。イベント詳細の「カレンダーに戻る」リンク・削除後の遷移・複製後の遷移は、いずれも対象イベントの日付（JST）由来の年月を付与する。従来は詳細を開いて戻ると常に今月に戻り、翌月以降の予定を続けて確認できなかった。`useSearchParams` 使用のためカレンダーページを `Suspense` 境界で分割（`CalendarPage` / `CalendarPageInner`）
+- **F-NOTIF-003 新規予定の通知リンクをイベント詳細へ変更**: `/calendar`（常に今月表示）から `/calendar/{eventId}` に変更。詳細の戻り先がその予定の月を指すため、来月以降の予定の通知からでも該当月のカレンダーに到達できる（予定変更通知は従来から詳細へリンク）
+- **投稿作成権限のUIを RLS（`posts_insert`）と一致させた**: 従来の UI 判定は「保護者以外全員」だったが、RLS は director / vice_president / coach / publicity / is_admin のみを許可しており、president（会長）/ captain（部長）/ treasurer（会計）は**投稿ボタンが見えるのに送信すると RLS エラー**になっていた。`canPostRole` に統一し、これらのロールには投稿ボタンを表示しない（仕様書との差異は下記「既知の課題」を参照）
+- 投稿の編集権限の判定を「投稿者本人 or サイト管理者」から「投稿者本人 or director or サイト管理者」に修正（RLS の `posts_update` と一致。従来は director に編集ボタンが出なかった）
+- `CreateEventModal` を `src/app/(main)/calendar/page.tsx` 内のローカルコンポーネントから `src/components/features/calendar/create-event-modal.tsx` に抽出し、カレンダーページとイベント詳細（複製）で共用
+
+### Fixed
+
+- **連絡の画像添付が常に RLS エラー（`new row violates row-level security policy`）で失敗する不具合を修正**（`supabase/migrations/20260831000002_post_images_storage_policies.sql`、ADR-0035）: `post-images` バケットに `storage.objects` のポリシーが**1本も存在しなかった**（`20260330000005b_storage_buckets.sql` は `albums` / `avatars` / `scorebooks` のみを定義し、`post-images` はバケット作成もポリシーも一度も定義されず本番で手動作成されていた）
+
+### Security
+
+- `post-images` に SELECT / INSERT / DELETE ポリシーを新設（ADR-0035）。INSERT は在籍中（`is_active = TRUE`）かつ `posts_insert` と同一ロール集合に限定し、投稿機能を持たないロールが public バケットの公開URL領域に任意ファイルを設置できないようにした。SELECT は在籍中のチームメンバー（公開URL閲覧は public バケットのため RLS 対象外）、DELETE は owner または在籍中の director / is_admin（`posts_delete` と整合）。teamId は `posts/{teamId}/...` の**第2セグメント**を text 比較で照合（`::uuid` キャストは想定外のパス形式が同居した場合にクエリ全体を失敗させるため不採用）
+- （security-auditor 指摘 C-1）投稿画像のアップロード（作成・編集の両経路）に `stripExif` を適用し、EXIF/GPS を除去してから保存するようにした。`post-images` は public バケットのため、生ファイルの位置情報が第三者に露出しうる状態だった
+
+### 本番適用手順（未実施）
+
+- [ ] `20260831000002_post_images_storage_policies.sql` を Supabase SQL Editor / Management API で適用（**未適用の間は連絡の画像添付が RLS エラーで失敗し続ける**）
+- [ ] `20260831000001_players_name_kana.sql`（選手のフリガナ列。本セクションの範囲外の先行コミット `a53ab46` で追加）の適用状況を確認する
+
+### 既知の課題（本PRのスコープ外）
+
+- **仕様書 2.2 の権限マトリクスと RLS の乖離**: 仕様書は「連絡投稿」を president（会長）/ captain（部長）/ treasurer（会計）にも ○ としているが、RLS の `posts_insert` は director / vice_president / coach / publicity / is_admin のみ。本変更で UI を RLS 側に合わせたため、これらのロールは投稿できなくなった。RLS を仕様に合わせて広げるか、仕様書を実装に合わせて改訂するかの判断が必要（ADR-0038）
+- `posts` の `posts_insert` / `posts_update` / `posts_delete` に `is_active = true` 条件がない（退団済みメンバーでも投稿ロールを持っていれば投稿行を作成できる）。一方 `post-images` の INSERT ポリシーは在籍を必須にしているため、退団済みユーザーは「テキスト投稿はできるが画像は添付できない」という不整合が残る
+- `posts_update` に `WITH CHECK` がない（ADR-0020 の RLS 記述規約では UPDATE は `USING` + `WITH CHECK` の両方を明示する）。`team_id` / `author_id` の付け替えを RLS では防げていない
+- `post-images` は public バケットのままで、URL を知る第三者は添付画像を閲覧できる（private 化 + 署名URL方式への移行は未着手。ADR-0021 / ADR-0025 と同じ段階適用が必要）
+- 投稿削除時の画像削除はベストエフォートのため、Storage 側に孤児ファイルが残りうる（掃除バッチは未整備）。削除対象パスは Storage のパス列ではなく `posts.image_urls` に保存された公開URL文字列から逆算している
+- 複製で作成した予定は繰り返し設定を引き継がないため、繰り返しの予定を複製した場合は手動で再設定が必要（ADR-0037）
+
+---
+
 ## [Unreleased] - 2026-08-30（メンバー管理画面での保護者-選手紐づけ双方向管理）
 
 > ブランチ `feature/member-guardian-links`。レビュー反復6回で対象4レビュワー（code-reviewer / ui-reviewer / security-auditor / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達（migration-reviewer はマイグレーション変更なしのため対象外）。反復経過: 1回目 code-reviewer / security-auditor / child-safety-reviewer が APPROVE_WITH_WARNINGS、ui-reviewer REQUEST_CHANGES → 2回目 code / security / child-safety 継続 WARNINGS、ui 継続 REQUEST_CHANGES → 3回目 security APPROVE、code / ui / child-safety WARNINGS → 4回目 security APPROVE 維持、code / ui WARNINGS、child-safety REQUEST_CHANGES（承認待ち選手の誤分類）→ 5回目 code / child-safety APPROVE、ui WARNINGS → 6回目 ui APPROVE で全員純粋 APPROVE に到達。
