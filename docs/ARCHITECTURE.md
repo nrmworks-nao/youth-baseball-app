@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-08-30（`team_members` SELECT RLS の自己参照バグを SECURITY DEFINER 関数で修正、メンバー承認・拒否・退会の service_role API 化、`left_at` 列追加。メンバー管理画面での保護者-選手紐づけ双方向管理を追加、`/api/teams/players/guardians` に PATCH 追加、`callApi()` 共通ヘルパー追加）
+> 最終更新: 2026-09-01（チームカラー〔`teams.team_color`〕のテーマ適用フロー〔3.3〕・`games.inning_scores` の正規化境界〔3.4〕を追記。`scorebooks` INSERT ポリシーへの is_admin 追加、`team-assets` のポリシー整備〔`20260831000003` / `20260901000001`〕をマイグレーション一覧・Storage バケット一覧に反映）
 
 ---
 
@@ -75,7 +75,10 @@ youth-baseball-app/
 │   │   │   └── webhooks/        # LINE Webhook受信
 │   │   └── page.tsx             # ルートリダイレクト
 │   ├── components/
+│   │   ├── team-theme.tsx       # チームカラーを <html> の CSS 変数へ適用（描画なし、ADR-0040）
 │   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
+│   │   │   ├── image-lightbox.tsx # 画像の拡大表示（ピンチ/ホイール/ダブルタップのズーム・パン対応、ADR-0042）
+│   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
 │   │   └── features/            # 機能別コンポーネント
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）
 │   │       ├── charts/          # グラフコンポーネント
@@ -119,7 +122,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -469,6 +472,51 @@ LINE Webhook（Botグループ参加時）
     → join イベント: team_line_config.group_id を自動保存
 ```
 
+### 3.3 チームカラーのテーマ適用（CSS カスタムプロパティ）
+
+チームごとのアクセント色（`teams.team_color`）を、アプリ全体の見た目に反映する仕組み。ADR-0040 を参照。
+
+```
+teams.team_color（#rrggbb の 6桁 HEX、CHECK 制約あり）
+  → useCurrentTeam()（クライアント）
+  → <TeamTheme />（src/components/team-theme.tsx、(main) レイアウト直下・描画なし）
+    → getTeamColorVariables()（src/lib/utils/team-color.ts、純関数）
+       --team-color            = 正規化した team_color
+       --team-color-light      = 白と 25% 混色（グラデーション用）
+       --team-color-dark       = 黒と 15% 混色（hover 用）
+       --team-color-foreground = WCAG 相対輝度から算出した文字色（白 3:1 未満なら暗色）
+       --primary / --primary-foreground / --ring = 既存デザイントークンの上書き
+    → document.documentElement.style.setProperty()（<html> の inline style）
+  ← 未ログイン・チーム未取得時は src/app/globals.css の :root 既定値（緑 #16a34a）
+
+連動する箇所:
+  Button（default / link）、共通フォーム部品（input / textarea / select）の focus ring、
+  ローディングスピナー、サイドバー・モバイルヘッダーのグラデーション（バナー未設定時）、
+  ボトムナビ／サイドバーのアクティブ色、カレンダーの日付セルのホバー・フォーカス
+
+連動しない箇所（意味色として固定）:
+  エラー赤・成功緑・警告黄・削除の赤・イベント種別の色分け・LINE ブランド緑（#06C755）
+```
+
+- 保存は設定画面（`src/app/(main)/settings/page.tsx`）→ `updateTeam()` → `teams` の RLS。保存直後は `applyTeamColor()` でリロードなしに反映する
+- 値は CSS カスタムプロパティとして DOM に流し込むため、DB の CHECK 制約（`teams_team_color_format`）と `isValidTeamColor()` の二層で 6桁 HEX 以外を弾く（CSS インジェクション対策）
+
+### 3.4 レガシーデータの正規化境界（`games.inning_scores`）
+
+`games.inning_scores`（JSONB）には、旧バージョンのライブスコア機能が書いたオブジェクト形式 `{"team":[...],"opponent":[...]}` と、現行の配列形式 `[{inning, score_team, score_opponent}, ...]` が混在していた。ADR-0041 を参照。
+
+```
+DB / 公開API のレスポンス（形式が2種類混在）
+  → normalizeInningScores()（src/lib/utils/inning-scores.ts、純関数）
+     取得境界: src/lib/supabase/queries/games.ts（getGames / getGame / createGame / updateGame）
+               src/app/public/games/[gameId]/page.tsx
+               src/app/public/games/[gameId]/live/live-game-content.tsx
+  → 以降のコンポーネントは常に InningScore[] を受け取る（.map() が落ちない）
+
+DB 側の表記ゆれ解消:
+  supabase/migrations/20260901000003_normalize_inning_scores_data.sql（冪等な UPDATE）
+```
+
 ---
 
 ## 4. DBテーブル一覧
@@ -478,7 +526,7 @@ LINE Webhook（Botグループ参加時）
 | テーブル名 | 概要 | マイグレーションフェーズ |
 |-----------|------|----------------------|
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
-| `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config カラム追加） | Phase 1 |
+| `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config/team_color〔チームカラー、6桁HEX〕カラム追加） | Phase 1 |
 | `team_members` | チームメンバー（permission_group + is_admin + left_at〔退団日時〕） | Phase 1 |
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
@@ -579,6 +627,11 @@ LINE Webhook（Botグループ参加時）
 | `20260830000002_team_members_left_at.sql` | `team_members.left_at`（退団日時）列・正規化トリガー追加（承認待ち = `is_active = false AND left_at IS NULL` の判別）。`is_admin` を NOT NULL 化。`team_members` の書き込み系 RLS をサイト管理者用／管理職（director・president・vice_president）用に再編（president 追加・在籍条件追加・自己昇格防止・INSERT のクライアント許可を撤廃）。`player_has_records()`（service_role 専用）追加（ADR-0032） |
 | `20260831000001_players_name_kana.sql` | `players.name_kana`（選手名のフリガナ、任意入力・NULL 可）列を追加（選手追加・編集フォームで入力、選手一覧・メンバー一覧・選手詳細で名前に添えて表示）。**本番適用状況は要確認** |
 | `20260831000002_post_images_storage_policies.sql` | `post-images` バケット（連絡投稿の添付画像）の `storage.objects` ポリシーを新設（SELECT = 在籍チームメンバー、INSERT = 在籍中かつ `posts_insert` と同一ロール集合〔director / vice_president / coach / publicity / is_admin〕、DELETE = owner または在籍中の director / is_admin）。ポリシーが1本も存在せず画像添付が常に RLS エラーで失敗していた不具合の修正。パスは `posts/{teamId}/...` で **teamId が第2セグメント**（他バケットは先頭）、照合は uuid キャストではなく text 比較（ADR-0035）。**本番未適用（手動適用待ち）** |
+| `20260831000003_team_assets_storage_policies.sql` | `team-assets` バケット（チームロゴ・バナー）の `storage.objects` ポリシーを整備（INSERT / UPDATE / DELETE = 在籍中の director / is_admin、`{teamId}` は第1セグメントを text 比較）。`20260331000008` のローカル向け緩ポリシー3本（認証済みなら誰でも書き込み可・チーム跨ぎ可）を撤去。SELECT は移設待ちの旧選手顔写真（`{teamId}/players/*`）の列挙を防ぐため意図的に作成しなかった（→ `20260901000001` で撤回） |
+| `20260901000001_fix_team_assets_select_and_shop_paths.sql` | `team-assets` に SELECT ポリシーを追加（storage-api の `INSERT ... RETURNING` が SELECT ポリシーを要求するため、SELECT 不在ではロゴ・バナーのアップロードが 42501／400 で失敗していた根本原因）。あわせて商品画像の `shop/{productId}/...` パス枝（在籍中の is_admin）を全コマンドに追加。SELECT はアップロード担当者のみに限定し、第三者による旧選手顔写真の列挙は引き続き防ぐ |
+| `20260901000002_fix_scorebooks_insert_admin.sql` | `scorebooks` の INSERT ポリシーに `is_admin` を追加（UI の `canManageScorebook` は is_admin を常に許可するのに対し、`20260502000001` のポリシーは `permission_group IN ('director','coach')` のみで、`permission_group = 'parent'` のサイト管理者がアップロード時に 400 になっていた）。is_admin 枝は既存 EXISTS 内に置き、パス1階層目の teamId と在籍（`is_active`）によるテナント分離は維持。**本番適用済み（2026-09-01、Management API）** |
+| `20260901000003_normalize_inning_scores_data.sql` | `games.inning_scores` の旧オブジェクト形式 `{"team":[...],"opponent":[...]}` を正規の配列形式へ変換（`jsonb_typeof = 'object'` の行のみが対象で冪等。適用前に変換前データの控えを取ること）。アプリ側は `normalizeInningScores()` を取得境界に入れているため適用前でも表示は可能（ADR-0041）。**本番適用済み（2026-09-01、Management API）** |
+| `20260901000004_teams_team_color.sql` | `teams.team_color`（TEXT NOT NULL DEFAULT `#16a34a`）を追加。6桁 HEX のみを許可する CHECK 制約 `teams_team_color_format`（CSS カスタムプロパティへ流し込むためのインジェクション対策）。列追加のみで権限境界は変えないため新規 RLS ポリシーなし（更新の実効権限は既存の `teams_update_admin` / `teams_update_admin_vp` により director / vice_president / is_admin、UI は director / is_admin に限定。ADR-0040）。**本番適用済み（2026-09-01、Management API）** |
 
 ---
 
@@ -586,11 +639,11 @@ LINE Webhook（Botグループ参加時）
 
 | バケット名 | 公開設定 | 用途 | アクセス制御 |
 |-----------|---------|------|------------|
-| `team-assets` | public（継続） | チームロゴ・バナー・商品画像 | 閲覧は公開、書き込みは認証ユーザー。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
+| `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝が在籍中の is_admin に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
 | `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（director / vice_president / coach / publicity / is_admin。`posts` の `posts_insert` と同一集合）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
 | `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
-| `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは director / coach。削除は owner または director / coach / is_admin |
+| `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは在籍中の director / coach / is_admin（`20260901000002` で is_admin を追加し、UI の `canManageScorebook` と一致させた）。削除は owner または director / coach / is_admin。アップロードは private バケット行きだが、画面側で HEIC を含む形式チェックと `stripExif` を実施 |
 
 ※ private バケットの画像表示は署名URL方式（有効期限3600秒、クライアントサイド署名・RLS準拠。ADR-0021）。DB の URL カラムは public URL 形式の文字列を「バケット+パスの識別子」として保存する。
 ※ バケット private 化（`20260810000006`）は署名URL対応コードのデプロイ・写真移設後に手動適用する（段階適用手順は ADR-0025 を参照）。

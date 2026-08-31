@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-08-31（コミット範囲 `d85456d..bc2d7d0` のレビュー完了。対象2レビュワー〔security-auditor / code-reviewer〕純粋 APPROVE。カレンダー・連絡・通知の改善5件〔連絡の画像添付 RLS 修正・表示月の URL 保持・通知リンクの詳細遷移・イベント複製・投稿の編集/削除〕。F-CAL-001 / F-CAL-002 / F-COM-001 / F-NOTIF-003 の実装パス・備考を更新。新規機能IDの追加なし）
+> 最終更新: 2026-09-01（ブランチ `feature/scorebook-fixes-and-team-color`、コミット範囲 `c0aadd6..357b710` のレビュー完了。5レビュワー〔security-auditor / code-reviewer / ui-reviewer / migration-reviewer / child-safety-reviewer〕純粋 APPROVE。スコアブック画像アップロードの RLS 修正・スコアシートの表示エラー修正・チームカラー設定・画像入力の `accept="image/*"` 統一・ライトボックスのズーム対応。**F-AUTH-010〔チームカラー設定〕を追加**し、F-AUTH-003 / F-SCR-001 / F-SCR-004 / F-SCR-005 / F-COM-001 / F-ALB-001 / F-SHOP-001 の実装パス・備考を更新）
 > 仕様書バージョン: v3.0
 
 ---
@@ -21,7 +21,7 @@
 
 | カテゴリ | 実装済 | 部分実装 | UIのみ | 未実装 | スコープ外※ | 対象合計 | 進捗率 |
 |---------|-------|---------|-------|-------|-----------|---------|-------|
-| 認証・チーム管理 | 11 | 0 | 0 | 0 | 0 | 11 | 100% |
+| 認証・チーム管理 | 12 | 0 | 0 | 0 | 0 | 12 | 100% |
 | カレンダー | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
@@ -33,7 +33,7 @@
 | チーム間連携 | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
 | 通知 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 5 | 0 | 0 | 0 | 1 | 5 | 100% |
-| **合計** | **58** | **0** | **0** | **0** | **2** | **58** | **100%** |
+| **合計** | **59** | **0** | **0** | **0** | **2** | **59** | **100%** |
 
 ※ スコープ外（進捗率の母数から除外）:
 - **F-STAT-003（打撃成績）** — 中核要件「スコアブック解析データからのAI自動集計」が将来対応のため機能単位で除外。試合ごとの手動入力・集計は実装済み（`src/lib/utils/baseball.ts` に計算ロジックを共通化済み）
@@ -51,15 +51,16 @@
 | F-AUTH-001b | 新規登録（メール/パスワード） | ✅ 実装済 | `src/app/(auth)/register/page.tsx` | Supabase Auth連携済み |
 | F-AUTH-001c | LINE連携（後からの紐づけ） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx` | マイページから LIFF ログイン → プロフィール取得 → `users.line_id` 等の更新まで完結 |
 | F-AUTH-002 | チーム新規作成（オンボーディング） | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/create/route.ts` | 1ユーザー1チーム制限あり |
-| F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/members/approve/route.ts`、`src/app/api/teams/members/reject/route.ts` | QRコード生成対応、招待コード再生成対応。承認制チームの承認待ち一覧は `team_members.is_active = false AND left_at IS NULL` で判定（`left_at` 追加により退団済みメンバーとの混同を解消）。承認・拒否は service_role API 経由。承認時は申請で新規作成された選手も有効化、拒否は申請者本人の紐づけと新規作成選手のみを対象に限定削除（既存選手・他の保護者に紐づく選手・記録のある選手は温存、ADR-0032） |
+| F-AUTH-003 | 招待リンクによるメンバー招待 | ✅ 実装済 | `src/app/(auth)/invite/[code]/page.tsx`、`src/app/(main)/settings/page.tsx`、`src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/members/approve/route.ts`、`src/app/api/teams/members/reject/route.ts` | QRコード生成対応、招待コード再生成対応。承認制チームの承認待ち一覧は `team_members.is_active = false AND left_at IS NULL` で判定（`left_at` 追加により退団済みメンバーとの混同を解消）。承認・拒否は service_role API 経由。承認時は申請で新規作成された選手も有効化、拒否は申請者本人の紐づけと新規作成選手のみを対象に限定削除（既存選手・他の保護者に紐づく選手・記録のある選手は温存、ADR-0032）。参加申請時の選手写真の入力は `accept="image/*"`（カメラ起動対応）+ ハンドラ内の MIME allowlist 検証（ADR-0039） |
 | F-AUTH-004 | 保護者の参加フロー | ✅ 実装済 | `src/app/(auth)/onboarding/page.tsx`、`src/app/api/teams/join/route.ts` | 子供情報登録・既存選手との紐づけ対応 |
 | F-AUTH-005 | 保護者と選手の紐づけ（多対多） | ✅ 実装済 | `src/app/api/users/children/route.ts`、`src/app/api/teams/players/guardians/route.ts`、`src/lib/supabase/queries/players.ts`、`src/components/features/members/guardian-links.tsx` | 基本紐づけ（保護者本人がマイページから追加、同じ子供を共有する保護者間での自動共有・upsert で重複防止）に加え、director / is_admin がメンバー管理画面から双方向（選手側 `PlayerGuardianLinks` ／保護者側 `MemberChildLinks`）に追加・続柄変更・解除できる。API は POST=新規追加専用（insert のみ、在籍中の選手限定、一意制約違反は409）／PATCH=続柄更新専用（insert しない、行が無ければ404）／DELETE=解除（退団済み選手も対象）と動詞で分離し、続柄変更による紐づけの意図しない復活を防止（ADR-0033）。退団済み選手に残る紐づけも選手一覧の読み取り専用サブセクションで可視化・解除可能 |
 | F-AUTH-006 | ロール管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx`、`src/lib/utils/roles.ts`、`src/lib/supabase/api-auth.ts` | 8役割 + is_admin対応。役割変更・承認・拒否・退会は director / president / vice_president / is_admin が実行可（仕様書 2.2 権限マトリクス準拠、`canManageMembersRole` で UI・API・RLS を単一ソース化。旧 RLS は president を欠いており実行時に0件更新の無音失敗になっていた）。is_admin の付与・解除はサイト管理者限定（非 is_admin の管理職は自己昇格不可）。サイト管理者0人化はDB（RLS）とクライアント双方でガード。`team_members` の同チーム閲覧 RLS が自己参照で無限再帰（42P17）となり本番未適用のまま放置され、メンバー一覧・承認待ち一覧が「自分自身」しか表示されない不具合があった（`get_my_team_ids()` による非再帰版に修正、ADR-0031） |
 | F-AUTH-007 | チーム所属制限 | ✅ 実装済 | `src/app/api/teams/leave/route.ts`、`src/app/(main)/mypage/page.tsx` | 退会機能、最後のサイト管理者退会不可。退会APIはAuthorizationヘッダから解決した本人のみを対象にする（旧実装は body の userId を無認証で信用しており、なりすまし退会が可能だった）。退会時に `team_members.left_at` を設定し、承認待ち（`left_at IS NULL`）と区別 |
 | F-AUTH-008 | ログイン設定（メール/パスワードの後設定） | ✅ 実装済 | `src/app/(main)/mypage/page.tsx`、`src/app/api/auth/update-credentials/route.ts`、`src/lib/utils/auth.ts` | LINEログインユーザー（ダミーメール + 決定的パスワード）が実メール・パスワードを後から設定し、LINE が使えない環境（PC 等）からもログイン可能に。確認メールなしの即時変更・現在パスワード検証・レート制限（15分5回）・判定フラグの `app_metadata` 保存（ADR-0026〜0029） |
 | F-AUTH-009 | 管理者による選手登録・管理 | ✅ 実装済 | `src/app/(main)/settings/members/page.tsx`、`src/app/api/teams/players/route.ts`、`src/app/api/teams/players/guardians/route.ts`、`src/lib/supabase/api-auth.ts`、`src/lib/utils/player-options.ts`、`src/components/features/members/guardian-links.tsx`、`src/lib/supabase/api-client.ts` | director / is_admin が設定→メンバー管理の「選手一覧」から選手（子供）を直接登録・編集・退団（`is_active = false` のソフト削除、成績・記録データは保持）。保護者未紐づけの選手を許容（ADR-0030）。権限は `usePermission.canManagePlayers`（`src/lib/utils/roles.ts` の `canManagePlayersRole`）とAPI側 `requireTeamAdmin` の二層。保護者-選手紐づけの管理を双方向UI（選手編集フォームの `PlayerGuardianLinks`／メンバー編集フォームの `MemberChildLinks`）に拡張し、続柄変更（PATCH）・退団済み選手に残る紐づけの可視化と失効操作を追加。`players.is_active = false` が「退団済み」と「承認制チームの承認待ち」の二義を持つ問題は `getPlayerLinkState`（active/pending/retired の三値）で解消し、承認待ちの選手は紐づけ操作を不可にした（ADR-0034）。共通APIクライアント `callApi()`（`src/lib/supabase/api-client.ts`）に Bearer 付き fetch を集約。**退団時の個人情報匿名化・退団/退会時の `user_children` 自動失効は未実装の残課題**（ADR-0030） |
+| F-AUTH-010 | チームカラー設定（テーマ連動） | ✅ 実装済 | `src/app/(main)/settings/page.tsx`、`src/components/team-theme.tsx`、`src/lib/utils/team-color.ts`、`src/lib/supabase/queries/teams.ts`、`src/app/globals.css`、`supabase/migrations/20260901000004_teams_team_color.sql` | `teams.team_color`（6桁 HEX、DB の CHECK 制約 + `isValidTeamColor` の二層検証）をチームごとに設定し、アプリ全体のアクセント色に反映（ADR-0040）。設定画面にプリセット10色 + カスタムカラーピッカー・プレビュー・低コントラスト警告。`TeamTheme` が `<html>` の CSS 変数（`--team-color` 系 + `--primary` / `--ring`）を更新し、ボタン・フォーム部品のフォーカスリング・ローディング・サイドバー/モバイルヘッダーのグラデーション・ボトムナビのアクティブ色・カレンダーの日付セルが連動（保存直後はリロードなしで反映）。暗い色では文字色を WCAG 相対輝度から自動で切り替え。エラー赤・成功緑・警告黄・削除赤・イベント種別色・LINE 緑は意味色として非連動。**UI ガードは director / is_admin**（`teams` の UPDATE RLS の実効権限は vice_president も含むが UI では絞る） |
 
-※ F-AUTH-008 / F-AUTH-009 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
+※ F-AUTH-008 / F-AUTH-009 / F-AUTH-010 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
 
 ### 3.2 スケジュール・カレンダー
 
@@ -74,7 +75,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/page.tsx`、`src/app/(main)/posts/create/page.tsx`、`src/app/(main)/posts/[postId]/page.tsx`、`src/app/(main)/posts/[postId]/edit/page.tsx`、`src/lib/supabase/queries/posts.ts`、`src/lib/utils/roles.ts`、`supabase/migrations/20260831000002_post_images_storage_policies.sql` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応。投稿の編集・削除に対応（投稿詳細のボタン／一覧の「…」メニュー、削除は確認ダイアログ付き。コメント・リアクション・既読は `ON DELETE CASCADE`、添付画像は行削除成功後にベストエフォートで Storage から削除、0行削除は fail-loud。ADR-0038）。画像添付は `post-images` バケット（`posts/{teamId}/...`）に Storage ポリシーが1本も存在せず常に RLS エラーで失敗していた不具合を `20260831000002` で解消（ADR-0035）。アップロード前に `stripExif` で EXIF/GPS を除去（`post-images` は public バケットのため）。権限は `canPostRole`（作成）/ `canManagePostRole`（編集・削除）に集約し RLS の `posts_insert` / `posts_update` / `posts_delete` と一致させた。**作成権限は仕様書 2.2 の権限マトリクスより狭い**（RLS は director / vice_president / coach / publicity / is_admin。仕様書は president・captain・treasurer も可としており、RLS と仕様のどちらに合わせるかは未決。CHANGELOG 2026-08-31 の「既知の課題」参照） |
+| F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/page.tsx`、`src/app/(main)/posts/create/page.tsx`、`src/app/(main)/posts/[postId]/page.tsx`、`src/app/(main)/posts/[postId]/edit/page.tsx`、`src/lib/supabase/queries/posts.ts`、`src/lib/utils/roles.ts`、`supabase/migrations/20260831000002_post_images_storage_policies.sql` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応。投稿の編集・削除に対応（投稿詳細のボタン／一覧の「…」メニュー、削除は確認ダイアログ付き。コメント・リアクション・既読は `ON DELETE CASCADE`、添付画像は行削除成功後にベストエフォートで Storage から削除、0行削除は fail-loud。ADR-0038）。画像添付は `post-images` バケット（`posts/{teamId}/...`）に Storage ポリシーが1本も存在せず常に RLS エラーで失敗していた不具合を `20260831000002` で解消（ADR-0035）。アップロード前に `stripExif` で EXIF/GPS を除去（`post-images` は public バケットのため）。権限は `canPostRole`（作成）/ `canManagePostRole`（編集・削除）に集約し RLS の `posts_insert` / `posts_update` / `posts_delete` と一致させた。**作成権限は仕様書 2.2 の権限マトリクスより狭い**（RLS は director / vice_president / coach / publicity / is_admin。仕様書は president・captain・treasurer も可としており、RLS と仕様のどちらに合わせるかは未決。CHANGELOG 2026-08-31 の「既知の課題」参照）。添付画像は共通の `ImageLightbox`（`src/components/ui/image-lightbox.tsx`）で拡大表示し、ピンチ/ホイール/ダブルタップのズーム・パンに対応（ADR-0042） |
 | F-COM-002 | リアクション・コメント | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | いいね・コメント・未読バッジ表示対応 |
 | F-COM-003 | 既読管理 | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | 既読/未読管理、管理者向け既読者一覧表示対応 |
 
@@ -82,11 +83,11 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用 |
+| F-SCR-001 | スコアブック画像登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/lib/supabase/queries/games.ts`、`src/components/ui/image-lightbox.tsx`、`supabase/migrations/20260901000002_fix_scorebooks_insert_admin.sql` | 1試合20枚上限、JPEG/PNG/HEIC対応、Supabase Storage `scorebooks`バケット使用。入力は `accept="image/*"`（カメラ起動対応）+ 既存の MIME allowlist 検証と `stripExif`（ADR-0039）。サムネイルのタップでライトボックス表示（ピンチ/ホイール/ダブルタップのズーム・パン対応。署名URLの解決状況で別画像を指さないよう画像IDベースで位置を管理、ADR-0042）。`scorebooks` の INSERT ポリシーが `director` / `coach` のみで `is_admin` を含まず、`permission_group = 'parent'` のサイト管理者がアップロード時に 400 になる不具合を `20260901000002` で修正（UI の `canManageScorebook` と権限を一致） |
 | F-SCR-002 | スコアブックAI解析 | ✅ 実装済 | `src/app/(main)/games/[gameId]/scorebook/page.tsx`、`src/app/api/scorebook/analyze/route.ts`、`src/lib/gemini/client.ts`、`src/lib/gemini/scorebook-prompt.ts`、`src/lib/utils/player-matching.ts`、`src/types/scorebook-analysis.ts` | Google Gemini API（gemini-2.5-flash、REST直接呼び出し）によるAI解析。解析ボタン・プログレス表示・結果プレビュー・手動修正・確定フロー実装。選手名自動マッチング（完全一致→姓一致→部分一致）・打席集計対応。SSRF対策（ホスト名+バケット名+teamId検証）・レート制限（10回/時間）・director/coach限定権限 |
 | F-SCR-003 | 試合結果登録 | ✅ 実装済 | `src/app/(main)/games/[gameId]/edit/page.tsx`、`src/app/(main)/games/create/page.tsx`、`src/app/(main)/games/[gameId]/page.tsx`、`src/hooks/useLineupEditor.ts`、`src/lib/constants/baseball.ts` | スタメン（守備位置セレクト・選手重複防止・守備位置重複警告）・控え選手の追加/削除・打順管理・イニングスコア入力（スコアボード風UI）対応。試合保存時にラインナップ一括登録（deleteGameLineups→upsertGameLineup）。試合新規作成時のスタメン登録対応。試合詳細画面のスタメン・控え表示改善 |
-| F-SCR-004 | リアルタイムスコアブック入力 | ✅ 実装済 | `src/app/(main)/games/[gameId]/live/page.tsx`、`src/app/(main)/games/[gameId]/scoresheet/page.tsx`、`src/lib/scorebook/game-engine.ts`、`src/lib/scorebook/stats-calculator.ts`、`src/lib/supabase/queries/scorebook-live.ts`、`src/types/scorebook.ts`、`src/components/scorebook/DiamondCell.tsx`、`src/components/scorebook/ScoresheetGrid.tsx`、`src/components/scorebook/PitcherStatsPanel.tsx`、`src/components/scorebook/InningScoreBoard.tsx`、`src/lib/utils/baseball.ts`、`supabase/migrations/20260502000005_scorebook_live_tables.sql`、`supabase/migrations/20260502000006_fix_public_rls_status_check.sql` | 投球カウント（B/S/F）・打席結果（安打/アウト/四死球/その他）・走者進塁モーダル・守備経過入力モーダル・盗塁・選手交代・Undo対応。ゲームエンジン（React非依存の純粋関数）で状態管理。試合中断・再開対応（プレーバイプレーDBから状態復元）。試合終了時の成績自動集計（打撃・投手・守備）。スコアシート表示画面（早稲田式ダイヤモンド表示）— `game_play_by_play` データがある試合は早稲田式グリッド（塁線色分け: 安打=赤/四死球=青/エラー=緑、打点・カウント表示）、データなしの場合は従来の打撃成績テーブルにフォールバック。印刷対応（横向きA4・`@media print`）。スマホ縦画面最適化 |
-| F-SCR-005 | 試合速報・結果共有 | ✅ 実装済 | `src/app/public/games/[gameId]/live/page.tsx`、`src/app/public/games/[gameId]/live/live-game-content.tsx`、`src/app/public/games/[gameId]/page.tsx`、`src/app/public/games/[gameId]/share-buttons.tsx`、`src/app/public/teams/[teamId]/page.tsx`、`src/app/api/public/games/[gameId]/route.ts`、`src/app/api/public/teams/[teamId]/route.ts` | 試合速報ページ（/public/games/[gameId]/live）— 30秒自動更新・OGP対応。試合結果公開ページ（/public/games/[gameId]）— LINE共有・OGP対応、早稲田式スコアシートを表示（`show_player_names` 設定に従い選手名/背番号を表示制御）。チーム公開ページ（/public/teams/[teamId]）— 戦績・試合一覧。show_player_names 設定による選手名表示/非表示制御。公開API（anon key + is_public=true）による認証不要アクセス。teams テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加 |
+| F-SCR-004 | リアルタイムスコアブック入力 | ✅ 実装済 | `src/app/(main)/games/[gameId]/live/page.tsx`、`src/app/(main)/games/[gameId]/scoresheet/page.tsx`、`src/lib/scorebook/game-engine.ts`、`src/lib/scorebook/stats-calculator.ts`、`src/lib/supabase/queries/scorebook-live.ts`、`src/types/scorebook.ts`、`src/components/scorebook/DiamondCell.tsx`、`src/components/scorebook/ScoresheetGrid.tsx`、`src/components/scorebook/PitcherStatsPanel.tsx`、`src/components/scorebook/InningScoreBoard.tsx`、`src/lib/utils/baseball.ts`、`supabase/migrations/20260502000005_scorebook_live_tables.sql`、`supabase/migrations/20260502000006_fix_public_rls_status_check.sql` | 投球カウント（B/S/F）・打席結果（安打/アウト/四死球/その他）・走者進塁モーダル・守備経過入力モーダル・盗塁・選手交代・Undo対応。ゲームエンジン（React非依存の純粋関数）で状態管理。試合中断・再開対応（プレーバイプレーDBから状態復元）。試合終了時の成績自動集計（打撃・投手・守備）。スコアシート表示画面（早稲田式ダイヤモンド表示）— `game_play_by_play` データがある試合は早稲田式グリッド（塁線色分け: 安打=赤/四死球=青/エラー=緑、打点・カウント表示）、データなしの場合は従来の打撃成績テーブルにフォールバック。印刷対応（横向きA4・`@media print`）。スマホ縦画面最適化。旧ライブスコア機能が書いたオブジェクト形式の `games.inning_scores` で「d.map is not a function」となりスコアシート画面全体が表示できなくなる不具合を、取得境界での正規化（`src/lib/utils/inning-scores.ts` の `normalizeInningScores`）と冪等なデータ移行（`supabase/migrations/20260901000003_normalize_inning_scores_data.sql`）で解消（ADR-0041）。プレー記録・打撃成績・投手成績のいずれも無い試合には空状態の案内を表示 |
+| F-SCR-005 | 試合速報・結果共有 | ✅ 実装済 | `src/app/public/games/[gameId]/live/page.tsx`、`src/app/public/games/[gameId]/live/live-game-content.tsx`、`src/app/public/games/[gameId]/page.tsx`、`src/app/public/games/[gameId]/share-buttons.tsx`、`src/app/public/teams/[teamId]/page.tsx`、`src/app/api/public/games/[gameId]/route.ts`、`src/app/api/public/teams/[teamId]/route.ts` | 試合速報ページ（/public/games/[gameId]/live）— 30秒自動更新・OGP対応。試合結果公開ページ（/public/games/[gameId]）— LINE共有・OGP対応、早稲田式スコアシートを表示（`show_player_names` 設定に従い選手名/背番号を表示制御）。チーム公開ページ（/public/teams/[teamId]）— 戦績・試合一覧。show_player_names 設定による選手名表示/非表示制御。公開API（anon key + is_public=true）による認証不要アクセス。teams テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加。公開ページ2本も API レスポンスの `inning_scores` を `normalizeInningScores` で正規化してから描画する（旧形式のオブジェクトが混在するため、ADR-0041） |
 
 ※ F-SCR-004 / F-SCR-005 は仕様書 v3.0 に定義のない追加実装機能（プロジェクト内で採番した機能ID）。
 
@@ -125,7 +126,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装。EXIF メタデータ自動除去（Canvas 再描画方式）。アップロード権限チェック（`canManageAlbums`）。ObjectURL のメモリリーク対策（cleanup）実装 |
+| F-ALB-001 | 写真アップロード | ✅ 実装済 | `src/app/(main)/albums/upload/page.tsx`、`src/lib/supabase/queries/albums.ts` | 一括アップロード、Supabase Storage `albums`バケット使用。自動リサイズ実装。EXIF メタデータ自動除去（Canvas 再描画方式）。アップロード権限チェック（`canManageAlbums`）。ObjectURL のメモリリーク対策（cleanup）実装。入力は `accept="image/*"`（カメラ起動対応）で、対応外の形式を除外した場合は選択欄の直下に理由を表示（`albums` は private バケットのため HEIC/HEIF の許可は維持、ADR-0039） |
 | F-ALB-002 | アルバム表示 | ✅ 実装済 | `src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/[albumId]/page.tsx` | グリッド表示・拡大表示（ライトボックス）・いいね機能対応。ARIA 属性（`role="button"`, `aria-label`）完備。`ALBUM_ENABLED` フィーチャーフラグ削除により正式有効化 |
 | F-ALB-003 | 写真管理 | ✅ 実装済 | `src/app/(main)/albums/[albumId]/page.tsx`、`src/app/(main)/albums/page.tsx`、`src/app/(main)/albums/reports/page.tsx`、`src/lib/supabase/queries/albums.ts` | 管理者による写真削除、ストレージ使用量表示（80%/90%警告付き）、不適切写真の報告フロー（報告モーダル→管理者通知→削除/却下、`photo_reports` テーブル）まで実装 |
 
@@ -160,7 +161,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-SHOP-001 | 商品管理（システム管理者専用） | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | 商品登録・編集・削除・画像管理・購入リンク管理対応 |
+| F-SHOP-001 | 商品管理（システム管理者専用） | ✅ 実装済 | `src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | 商品登録・編集・削除・画像管理・購入リンク管理対応。商品画像の入力は `accept="image/*"`（カメラ起動対応）+ JPEG / PNG / WebP の allowlist 検証（`next/image` で表示するため HEIC は不可、ADR-0039）。保存先は `team-assets` の `shop/{productId}/...`（ポリシーは `20260901000001` で整備） |
 | F-SHOP-002 | 商品一覧・詳細表示 | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx`、`src/lib/supabase/queries/shop.ts` | カテゴリ別フィルタ・商品詳細・EC購入リンク対応 |
 | F-SHOP-003 | チームおすすめ（ピン留め+コメント） | ✅ 実装済 | `src/app/(main)/shop/page.tsx`、`src/lib/supabase/queries/shop.ts` | ピン留め・おすすめコメント・解除対応 |
 | F-SHOP-004 | おすすめ商品のお知らせ表示 | ✅ 実装済 | `src/app/(main)/home/page.tsx`、`src/app/(main)/shop/[productId]/page.tsx` | ダッシュボードにピン留め商品セクション表示（最新3件）。ピン留め時のLINE通知（shop type）対応 |
@@ -176,3 +177,5 @@
 | お気に入りチーム | `src/lib/supabase/queries/inter-team.ts`（`getFavoriteTeams`等） | チーム検索画面でのお気に入り登録・閲覧機能。仕様書 F-INTER-002 の拡張実装 |
 | チームメンバースタッフ詳細 | `src/app/(main)/members/staff/[memberId]/page.tsx` | スタッフ個別詳細画面 |
 | 月次ふりかえり自動生成 CRON | `src/app/api/cron/monthly-review/route.ts` | Vercel Cron で月初実行想定 |
+| チームブランディング（ロゴ・バナー） | `src/app/(main)/settings/page.tsx`、`src/components/ui/image-cropper.tsx`、`supabase/migrations/20260831000003_team_assets_storage_policies.sql`、`supabase/migrations/20260901000001_fix_team_assets_select_and_shop_paths.sql` | 仕様書 v3.0 で `logo_url` / `banner_url` として追加されたが機能IDの割り当てはなし。設定画面からロゴ・バナーをクロッピングしてアップロード（canvas 再エンコードで EXIF 除去）。保存先の `team-assets` は public バケットのため **HEIC/HEIF は受け付けない**（ADR-0039）。Storage ポリシーは在籍中の director / is_admin に限定 |
+| 画像ライトボックス（共通コンポーネント） | `src/components/ui/image-lightbox.tsx` | 連絡の添付画像（F-COM-001）とスコアブック画像（F-SCR-001）で共用。ピンチ / ホイール / ダブルタップによる 1x〜5x のズーム、拡大時のドラッグパン、キーボード操作（`+` / `-` / `0` / `Esc` / 左右矢印）に対応。外部ライブラリを使わない自前実装（ADR-0042）。アルバム（F-ALB-002）は独自のライトボックス実装のままで未統合 |
