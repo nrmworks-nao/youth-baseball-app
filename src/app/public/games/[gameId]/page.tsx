@@ -3,23 +3,18 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ShareButtons from "./share-buttons";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
-import type { GameLineup } from "@/types";
+import type { GameLineup, InningScore } from "@/types";
 import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
 import {
   formatInningsPitched,
   calcBattingAverage,
   formatRate3,
 } from "@/lib/utils/baseball";
+import { normalizeInningScores } from "@/lib/utils/inning-scores";
 
 // ============================================================
 // 型定義
 // ============================================================
-
-interface InningScoreRow {
-  inning: number;
-  score_team: number;
-  score_opponent: number;
-}
 
 interface PlayerRow {
   id: string;
@@ -60,7 +55,8 @@ interface PublicGameData {
     score_team: number | null;
     score_opponent: number | null;
     game_type: string;
-    inning_scores: InningScoreRow[] | null;
+    /** normalizeInningScores で正規化済み */
+    inning_scores: InningScore[];
     total_innings: number | null;
     team_id: string;
   };
@@ -87,6 +83,16 @@ interface PublicGameData {
   }>;
   showPlayerNames?: boolean;
 }
+
+/**
+ * /api/public/games/[gameId] の生レスポンス
+ * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける
+ */
+type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
+  game: Omit<PublicGameData["game"], "inning_scores"> & {
+    inning_scores: unknown;
+  };
+};
 
 // ============================================================
 // ヘルパー
@@ -115,7 +121,15 @@ async function fetchGameData(gameId: string): Promise<PublicGameData | null> {
       cache: "no-store",
     });
     if (!res.ok) return null;
-    return (await res.json()) as PublicGameData;
+    const json = (await res.json()) as PublicGameApiResponse;
+    // 取得境界で inning_scores を正規化する（旧形式のオブジェクトが混在するため）
+    return {
+      ...json,
+      game: {
+        ...json.game,
+        inning_scores: normalizeInningScores(json.game.inning_scores),
+      },
+    };
   } catch {
     return null;
   }
@@ -168,7 +182,7 @@ export default async function PublicGameResultPage({
 
   const { game, team, lineups, stats, plays, showPlayerNames } = data;
   const teamName = team?.name ?? "自チーム";
-  const inningScores = game.inning_scores ?? [];
+  const inningScores = game.inning_scores;
 
   // show_player_names 設定に応じて選手名を表示制御
   const displayName = (player: { name: string; number: number } | null): string => {

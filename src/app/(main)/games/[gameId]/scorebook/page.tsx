@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import Image from "next/image";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
@@ -161,7 +162,8 @@ export default function ScorebookPage() {
   const [uploading, setUploading] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  // ライトボックスで表示中の画像ID（位置は lightboxIndexById から都度算出する）
+  const [lightboxImageId, setLightboxImageId] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
 
   // AI解析用state
@@ -516,6 +518,31 @@ export default function ScorebookPage() {
     existingImages.map((img) => img.image_url)
   );
 
+  // ライトボックスへ渡す画像一覧。表示順（existingImages の順）を保ったまま
+  // 署名URLが解決済みのものだけを並べ、画像IDからその配列内の位置を引けるようにする
+  // （未解決分をスキップしてもタップした画像とインデックスがズレないようにするため）
+  const { lightboxImages, lightboxIndexById } = useMemo(() => {
+    const urls: string[] = [];
+    const indexById = new Map<string, number>();
+    for (const img of existingImages) {
+      const url = imageUrlMap[img.image_url];
+      if (!url) continue;
+      indexById.set(img.id, urls.length);
+      urls.push(url);
+    }
+    return { lightboxImages: urls, lightboxIndexById: indexById };
+  }, [existingImages, imageUrlMap]);
+
+  // 開く時点の位置ではなく ID を保持し、署名URLの解決状況が変わっても
+  // 別の画像を指してしまわないようにする（該当画像が消えた場合は自動的に閉じる）
+  const lightboxIndex =
+    lightboxImageId === null ? undefined : lightboxIndexById.get(lightboxImageId);
+
+  const openLightbox = (imageId: string) => {
+    if (!lightboxIndexById.has(imageId)) return;
+    setLightboxImageId(imageId);
+  };
+
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (!canManage) return <ErrorDisplay message="権限がありません" />;
 
@@ -589,7 +616,7 @@ export default function ScorebookPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/heic,.heic"
+              accept="image/*"
               multiple
               className="hidden"
               onChange={handleFileSelect}
@@ -690,11 +717,11 @@ export default function ScorebookPage() {
                         className="h-32 w-full cursor-pointer rounded-lg object-cover"
                         role="button"
                         tabIndex={0}
-                        onClick={() => setSelectedImage(img.image_url)}
+                        onClick={() => openLightbox(img.id)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            setSelectedImage(img.image_url);
+                            openLightbox(img.id);
                           }
                         }}
                       />
@@ -752,47 +779,16 @@ export default function ScorebookPage() {
           </div>
         )}
 
-        {/* 画像拡大モーダル */}
-        {selectedImage && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="スコアブック画像の拡大表示"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
-            onClick={() => setSelectedImage(null)}
-          >
-            {imageUrlMap[selectedImage] ? (
-              <Image
-                src={imageUrlMap[selectedImage]}
-                alt="拡大画像"
-                width={1200}
-                height={900}
-                className="max-h-[90vh] max-w-[90vw] object-contain"
-              />
-            ) : (
-              // 署名URL解決中のプレースホルダー
-              <div className="h-[60vh] w-[80vw] animate-pulse rounded-lg bg-gray-800" />
-            )}
-            <button
-              aria-label="閉じる"
-              onClick={() => setSelectedImage(null)}
-              className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/20 text-white"
-            >
-              <svg
-                className="h-6 w-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={2}
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-          </div>
+        {/* 画像の拡大表示（ピンチ・ホイール・ダブルタップでズーム可能） */}
+        {lightboxIndex !== undefined && (
+          <ImageLightbox
+            // 署名URLの遅延解決で lightboxImages の構成が変わっても
+            // 内部の index がズレないよう、対象画像ごとにマウントし直す
+            key={lightboxImageId}
+            images={lightboxImages}
+            initialIndex={lightboxIndex}
+            onClose={() => setLightboxImageId(null)}
+          />
         )}
 
         {/* AI解析 */}

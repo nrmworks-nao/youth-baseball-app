@@ -5,6 +5,10 @@
 -- ----------------------------------------------------------
 -- upload ポリシー（director/coach に制限 + パス1階層目の teamId によるテナント分離）
 -- 旧ポリシー（全メンバーアップロード可）を削除し、再作成
+--
+-- ※ このポリシーの最新定義は 20260901000002_fix_scorebooks_insert_admin.sql
+--    （is_admin を追加）。本ファイルを単独で再適用しないこと
+--    （適用すると is_admin が落ちた古い定義に巻き戻る）。
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "scorebooks: team members can upload" ON storage.objects;
 DROP POLICY IF EXISTS "scorebooks: director or coach can upload" ON storage.objects;

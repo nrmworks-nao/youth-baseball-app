@@ -49,6 +49,9 @@ type ProductLinkForm = { store_name: string; url: string; mode: LinkMode };
 
 const EC_SITE_OPTIONS = ["Amazon", "楽天市場", "Yahoo!ショッピング", "その他"] as const;
 
+/** 商品画像として受け付ける形式（next/image で表示するため HEIC は不可） */
+const PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 export default function AdminShopPage() {
   const router = useRouter();
   const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
@@ -78,6 +81,8 @@ export default function AdminShopPage() {
   const [isTeamSupply, setIsTeamSupply] = useState(false);
   const [existingImages, setExistingImages] = useState<ShopProductImage[]>([]);
   const [newImageFiles, setNewImageFiles] = useState<File[]>([]);
+  // 画像選択時の形式エラー（error はページ全体の表示を差し替えるため別管理）
+  const [imageSelectError, setImageSelectError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // 編集中の商品IDを追跡（非同期fetch結果が古い場合に上書きを防ぐ）
@@ -127,6 +132,7 @@ export default function AdminShopPage() {
     setIsTeamSupply(false);
     setExistingImages([]);
     setNewImageFiles([]);
+    setImageSelectError(null);
     setEditingProductId(null);
     editSessionRef.current = null;
   };
@@ -246,8 +252,18 @@ export default function AdminShopPage() {
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
+    const selectedFiles = Array.from(files);
+    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
+    const validFiles = selectedFiles.filter((f) =>
+      PRODUCT_IMAGE_TYPES.includes(f.type)
+    );
+    setImageSelectError(
+      validFiles.length < selectedFiles.length
+        ? "JPEG / PNG / WebP形式の画像を選択してください"
+        : null
+    );
     const totalAllowed = 5 - existingImages.length;
-    const selected = Array.from(files).slice(0, totalAllowed);
+    const selected = validFiles.slice(0, totalAllowed);
     setNewImageFiles(selected);
   };
 
@@ -408,11 +424,16 @@ export default function AdminShopPage() {
                     {existingImages.length < 5 && (
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/*"
                         multiple
                         onChange={handleImageFileChange}
                         className="text-sm text-gray-500"
                       />
+                    )}
+                    {imageSelectError && (
+                      <p className="mt-1 text-xs text-red-600" role="alert">
+                        {imageSelectError}
+                      </p>
                     )}
                     {newImageFiles.length > 0 && (
                       <p className="mt-1 text-xs text-gray-500">

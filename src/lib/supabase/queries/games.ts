@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { normalizeInningScores } from "@/lib/utils/inning-scores";
 import type {
   Game,
   GameLineup,
@@ -6,6 +7,14 @@ import type {
   PlayerGameStats,
   ScorebookImage,
 } from "@/types";
+
+/**
+ * 取得した試合行の inning_scores を正規化する
+ * （旧形式のオブジェクトが混在しているため、取得境界で InningScore[] に揃える）
+ */
+function withNormalizedInningScores(game: Game): Game {
+  return { ...game, inning_scores: normalizeInningScores(game.inning_scores) };
+}
 
 /** 試合一覧取得 */
 export async function getGames(teamId: string) {
@@ -15,7 +24,7 @@ export async function getGames(teamId: string) {
     .eq("team_id", teamId)
     .order("game_date", { ascending: false });
   if (error) throw error;
-  return data as Game[];
+  return (data as Game[]).map(withNormalizedInningScores);
 }
 
 /** 試合詳細取得 */
@@ -26,7 +35,7 @@ export async function getGame(gameId: string) {
     .eq("id", gameId)
     .single();
   if (error) throw error;
-  return data as Game;
+  return withNormalizedInningScores(data as Game);
 }
 
 /** 試合作成 */
@@ -52,7 +61,7 @@ export async function createGame(data: {
     .select()
     .single();
   if (error) throw error;
-  return game as Game;
+  return withNormalizedInningScores(game as Game);
 }
 
 /** 試合更新 */
@@ -77,7 +86,7 @@ export async function updateGame(
     .select()
     .single();
   if (error) throw error;
-  return game as Game;
+  return withNormalizedInningScores(game as Game);
 }
 
 /** スタメン・打順取得 */

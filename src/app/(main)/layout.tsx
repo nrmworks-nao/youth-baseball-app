@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { INTER_TEAM_PERMISSION_GROUPS } from "@/hooks/usePermission";
 import { getRoleLabel } from "@/lib/utils/roles";
@@ -184,6 +185,13 @@ function SidebarTeamBanner() {
   const { currentTeam } = useCurrentTeam();
   const teamName = currentTeam?.name || "";
   const initial = teamName.charAt(0);
+  const hasBanner = Boolean(currentTeam?.banner_url);
+  // バナー画像の上は写真 + black/20 オーバーレイなので従来どおり白文字。
+  // チームカラーのグラデーションが背景のときだけ、淡い色でも読めるよう
+  // コントラストを担保した --team-color-foreground を使う
+  const brandingTextClass = hasBanner
+    ? "text-white"
+    : "text-[var(--team-color-foreground)]";
 
   return (
     <div>
@@ -197,7 +205,8 @@ function SidebarTeamBanner() {
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-r from-green-600 to-green-400" />
+          /* バナー未設定時はチームカラーのグラデーションで代替 */
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--team-color)] to-[var(--team-color-light)]" />
         )}
 
         {/* オーバーレイ */}
@@ -216,12 +225,22 @@ function SidebarTeamBanner() {
                 className="w-8 h-8 rounded-full object-cover border-2 border-white"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-white/30 flex items-center justify-center text-white font-bold text-sm">
+              <div
+                className={cn(
+                  "w-8 h-8 rounded-full bg-white/30 flex items-center justify-center font-bold text-sm",
+                  brandingTextClass
+                )}
+              >
                 {initial}
               </div>
             )}
             {/* チーム名 */}
-            <h1 className="text-white font-bold text-lg drop-shadow-sm truncate max-w-[160px]">
+            <h1
+              className={cn(
+                "font-bold text-lg drop-shadow-sm truncate max-w-[160px]",
+                brandingTextClass
+              )}
+            >
               {teamName}
             </h1>
           </div>
@@ -276,6 +295,13 @@ function TeamBrandingHeader({
   const teamName = currentTeam?.name || "";
   const initial = teamName.charAt(0);
   const userLabel = useCurrentUserDisplay(currentMembership);
+  const hasBanner = Boolean(currentTeam?.banner_url);
+  // バナー画像の上は写真 + black/20 オーバーレイなので従来どおり白文字。
+  // チームカラーのグラデーションが背景のときだけ、淡い色でも読めるよう
+  // コントラストを担保した --team-color-foreground を使う
+  const brandingTextClass = hasBanner
+    ? "text-white"
+    : "text-[var(--team-color-foreground)]";
 
   return (
     <header className="sticky top-0 z-30 overflow-hidden lg:hidden">
@@ -289,7 +315,8 @@ function TeamBrandingHeader({
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-r from-green-600 to-green-400" />
+          /* バナー未設定時はチームカラーのグラデーションで代替 */
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--team-color)] to-[var(--team-color-light)]" />
         )}
 
         {/* オーバーレイ */}
@@ -308,12 +335,17 @@ function TeamBrandingHeader({
                 className="w-8 h-8 rounded-full object-cover border-2 border-white"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-white/30 flex items-center justify-center text-white font-bold text-sm">
+              <div
+                className={cn(
+                  "w-8 h-8 rounded-full bg-white/30 flex items-center justify-center font-bold text-sm",
+                  brandingTextClass
+                )}
+              >
                 {initial}
               </div>
             )}
             {/* チーム名 */}
-            <h1 className="text-white font-bold text-lg drop-shadow-sm">
+            <h1 className={cn("font-bold text-lg drop-shadow-sm", brandingTextClass)}>
               {teamName}
             </h1>
           </div>
@@ -456,6 +488,8 @@ export default function MainLayout({
 
   return (
     <ThemeProvider>
+      {/* チームカラーを CSS 変数へ適用（描画なし） */}
+      <TeamTheme />
       <div className="flex min-h-screen bg-background">
         {/* PC用サイドバー */}
         <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:border-border lg:bg-card">

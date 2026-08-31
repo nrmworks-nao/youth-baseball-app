@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { ImageCropper } from "@/components/ui/image-cropper";
+import { ACCEPTED_TYPES } from "@/lib/supabase/storage";
 
 interface PlayerPhotoUploadProps {
   player: {
@@ -47,6 +48,12 @@ export function PlayerPhotoUpload({
     }
     if (!file) return;
     setError(null);
+
+    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setError("JPEG / PNG / HEIC形式の画像を選択してください");
+      return;
+    }
 
     // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのままアップロード
     if (file.type === "image/heic" || file.type === "image/heif") {
@@ -96,7 +103,7 @@ export function PlayerPhotoUpload({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/heic,image/heif"
+        accept="image/*"
         className="hidden"
         onChange={handleFileChange}
       />

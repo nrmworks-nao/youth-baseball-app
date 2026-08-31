@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-01（スコアブックの不具合修正・チームカラー設定・画像入力とズームの改善）
+
+> ブランチ `feature/scorebook-fixes-and-team-color`、コミット範囲 `c0aadd6..357b710`。レビュー反復2回で5レビュワー（security-auditor / code-reviewer / ui-reviewer / migration-reviewer / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 security-auditor / code-reviewer / ui-reviewer / migration-reviewer が APPROVE_WITH_WARNINGS（計8件）、child-safety-reviewer は APPROVE → `357b710` で Warning 8件を全件修正 → 2回目 5レビュワー全員 APPROVE。
+
+### Added
+
+- **F-AUTH-010 チームカラー設定とテーマ連動**（ADR-0040、`supabase/migrations/20260901000004_teams_team_color.sql`）: `teams.team_color`（TEXT NOT NULL DEFAULT `#16a34a`、6桁 HEX の CHECK 制約付き）を追加し、設定画面からプリセット10色 + カスタムカラーピッカーで変更できるようにした
+  - `TeamTheme`（`src/components/team-theme.tsx`）が `<html>` の CSS カスタムプロパティ（`--team-color` / `--team-color-light` / `--team-color-dark` / `--team-color-foreground` と `--primary` / `--primary-foreground` / `--ring`）を設定。保存直後はリロードなしで反映
+  - 連動する箇所: Button（default / link）、共通フォーム部品（input / textarea / select）のフォーカスリング、ローディングスピナー、サイドバー・モバイルヘッダーのグラデーション（バナー未設定時）、ボトムナビ／サイドバーのアクティブ色、カレンダーの日付セルのホバー・フォーカス
+  - **連動しない箇所（意味色として固定）**: エラー赤・成功緑・警告黄・削除の赤・イベント種別の色分け・LINE ブランド緑（`#06C755`）
+  - 暗い色・淡い色を選んでも読めるよう、チームカラー上の文字色は WCAG 2.1 の相対輝度から算出（白文字が 3:1 未満なら暗色へ切替、`src/lib/utils/team-color.ts`）。白背景で読みづらい色を選んだ場合は設定画面で警告を表示（保存はブロックしない）
+  - UI ガードは director / is_admin（`teams` の UPDATE RLS の実効権限は vice_president も含むが、チーム全体の見た目を変える設定のため UI を狭める）
+- **画像ライトボックスのズーム対応**（ADR-0042、`src/components/ui/image-lightbox.tsx`）: ピンチ（2本指・中点基準）／ホイール（カーソル基準）／ダブルタップ・ダブルクリック（1x ↔ 2.5x トグル）でのズーム、拡大時のドラッグパン、1x〜5x のクランプ、画像切替時のリセット、キーボード操作（`+` / `-` / `0`）に対応。外部ライブラリは追加せず CSS `transform` ベースで自前実装。表示領域に `touch-action: none` を指定し、ページスクロールとの競合を回避
+- **F-SCR-001 スコアブック画像のライトボックス表示**: サムネイルのタップ／Enter で `ImageLightbox` を開く（従来は独自の拡大モーダルでズーム不可）。署名URLの解決が遅れても別の画像を指さないよう、位置ではなく画像IDを保持して都度インデックスを引く方式にした
+- **F-SCR-004 スコアシートの空状態表示**: プレー記録・打撃成績・投手成績のいずれも無い試合で、イニングスコアボードだけが表示される状態に案内文（「この試合のプレー記録・成績はまだ登録されていません」）を追加
+
+### Changed
+
+- **画像入力を `accept="image/*"` に統一**（ADR-0039）: MIME を列挙していた `<input type="file">`（選手写真・参加申請の選手写真・アルバム・スコアブック・チームロゴ/バナー・商品画像）を `accept="image/*"` に変更し、OS のファイル選択シートで「カメラで撮影」を選べるようにした（`capture` は付けずカメラ／ライブラリの選択は OS に委ねる）。`accept` は防御にならないため、各 `onChange` ハンドラに MIME allowlist 検証と、除外時のエラーメッセージ表示（無言で消えない）を追加
+- Button の `default` / `link` バリアントと共通フォーム部品のフォーカスリングを `green-*` 固定からデザイントークン（`bg-primary` / `text-primary` / `ring-primary`）参照に変更（チームカラー連動のため）
+
+### Fixed
+
+- **スコアブック画像のアップロードが 400 で失敗する不具合を修正**（`supabase/migrations/20260901000002_fix_scorebooks_insert_admin.sql`）: `scorebooks` の INSERT ポリシーが `permission_group IN ('director','coach')` のみで `is_admin` を含んでいなかったため、UI の `canManageScorebook`（`is_admin` を常に許可）と権限がずれ、`permission_group = 'parent'` のサイト管理者は**アップロードボタンは操作できるのに Storage への POST が 42501／400 で失敗**していた。既存 EXISTS 内に `OR is_admin = TRUE` を追加する形とし、パス1階層目の teamId 一致・在籍（`is_active`）によるテナント分離は維持
+- **スコアシート画面が「d.map is not a function」で表示できない不具合を修正**（ADR-0041）: 旧バージョンのライブスコア機能が書き込んだオブジェクト形式の `games.inning_scores`（`{"team":[...],"opponent":[...]}`）に対して `.map()` を呼び、該当試合の画面全体が落ちていた。`normalizeInningScores()`（`src/lib/utils/inning-scores.ts`）を取得境界（`src/lib/supabase/queries/games.ts` の `getGames` / `getGame` / `createGame` / `updateGame`、公開ページ `/public/games/[gameId]` と同 `/live`）に適用し、以降のコンポーネントが常に `InningScore[]` を受け取るようにした（`InningScoreBoard` にも防御的な正規化を残している）。DB 上の表記ゆれも `supabase/migrations/20260901000003_normalize_inning_scores_data.sql`（`jsonb_typeof = 'object'` の行のみを対象とする冪等な UPDATE）で解消する
+- バナー未設定時のサイドバー・モバイルヘッダーで、淡いチームカラーを選んだ場合にチーム名が読めなくなる問題に対応（グラデーション背景のときのみ `--team-color-foreground` を使い、バナー画像上は従来どおり白文字）
+
+### Security
+
+- （security-auditor / code-reviewer 指摘）**チームロゴ・バナーは HEIC/HEIF を受け付けないようにした**（ADR-0039）: 従来は「HEIC はブラウザの `<img>` で描画できずクロップ不可」という理由でクロッパーを迂回し、生ファイルをそのまま **public な `team-assets` バケット**へアップロードしていた。クロップは canvas 再描画による再エンコード = EXIF（位置情報）除去も兼ねているため、迂回するとチームロゴ・バナーから撮影場所が漏れうる状態だった。許可形式を JPEG / PNG / WebP に限定し、全経路をクロッパー経由に統一。private バケット行き（`avatars` / `albums` / `scorebooks`）は既存の保護があるため HEIC 許可を維持する非対称な設計とした
+- `teams.team_color` は CSS カスタムプロパティとして DOM に流し込むため、DB の CHECK 制約（`teams_team_color_format`）とアプリ側 `isValidTeamColor()` の二層で 6桁 HEX 以外を弾く（CSS インジェクション対策）。保存前・適用前の双方で正規化し、不正値は既定色にフォールバックする
+- ライトボックスの画像は `unoptimized` で表示し、private バケットの署名URLを Next.js の画像最適化エンドポイントに渡さない。ズームは CSS 変形のみで高解像度の再取得を行わないため、露出範囲は従来と変わらない
+
+### 本番適用（2026-09-01 実施済み）
+
+- [x] `20260901000002_fix_scorebooks_insert_admin.sql` — Management API で適用済み。ロールバック付きトライアルで「`parent` + `is_admin` の INSERT...RETURNING 許可」「一般 `parent` の 42501 拒否」を本番 RLS シミュレーションで確認してから本適用
+- [x] `20260901000003_normalize_inning_scores_data.sql` — 適用前に変換前データを控えたうえで適用済み（対象は game `cb764125` の1行、旧値 `{"team":[0,0,0,0,0],"opponent":[1,0,0,0,8]}`）。適用後 `jsonb_typeof = 'object'` の行は 0 件
+- [x] `20260901000004_teams_team_color.sql` — 適用済み。全4チームに既定色 `#16a34a` が入り、CHECK 制約が不正値を拒否することをトライアルで確認
+
+### 既知の課題（本PRのスコープ外）
+
+- チームカラーの UI ガード（director / is_admin）と `teams` の UPDATE RLS の実効権限（director / vice_president / is_admin）が一致していない。vice_president は画面に設定欄が出ないが、API・DB 経由では更新できる（ADR-0040）
+- アルバム詳細（F-ALB-002）は独自のライトボックス実装のままで、共通の `ImageLightbox`（ズーム対応）に統合されていない
+- HEIC/HEIF のサーバーサイド変換は未実装のため、public バケット行きの画像では iPhone 標準形式をそのまま使えない（ユーザーは JPEG などに変換して選び直す必要がある）
+- `games.inning_scores` に「配列形式のみ」を強制する CHECK 制約は未設定（既存行の移行完了後の検討事項。ADR-0041）
+- 旧オブジェクト形式には先攻・後攻の情報がないため、変換後は `team` / `opponent` をそのまま自チーム / 相手チームのスコアとして扱う（旧データの並びが実際の攻撃順と食い違っていた場合、それは検出できない）
+
+---
+
 ## [Unreleased] - 2026-08-31（カレンダー・連絡・通知の改善5件）
 
 > コミット範囲 `d85456d..bc2d7d0`（`main`）。レビュー反復の結果、対象2レビュワーが純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: security-auditor 1回目 REQUEST_CHANGES（投稿画像の EXIF 未除去〔C-1〕・Storage ポリシーの絞り込み）→ 2回目 APPROVE。code-reviewer 1回目 APPROVE_WITH_WARNINGS → 2回目 APPROVE_WITH_WARNINGS → 3回目 APPROVE。
