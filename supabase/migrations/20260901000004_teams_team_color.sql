@@ -13,7 +13,11 @@
 --
 -- RLS:
 --   参照: 既存の teams SELECT ポリシー（チームメンバー）
---   更新: 既存の teams_update_admin（director / is_admin）
+--   更新: 既存の teams_update_admin / teams_update_admin_vp の2本が permissive な
+--         OR 条件として併存しており、実効的な書き込み権限は
+--         director / vice_president / is_admin。
+--         UI（設定画面のチームカラー欄）は director / is_admin に絞っているが、
+--         DB 層では vice_president も更新できる点に注意。
 --   → 列の追加のみで権限境界は変わらないため、新規ポリシーは不要
 -- ============================================================
 

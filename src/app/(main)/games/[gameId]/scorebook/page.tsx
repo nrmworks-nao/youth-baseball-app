@@ -782,6 +782,9 @@ export default function ScorebookPage() {
         {/* 画像の拡大表示（ピンチ・ホイール・ダブルタップでズーム可能） */}
         {lightboxIndex !== undefined && (
           <ImageLightbox
+            // 署名URLの遅延解決で lightboxImages の構成が変わっても
+            // 内部の index がズレないよう、対象画像ごとにマウントし直す
+            key={lightboxImageId}
             images={lightboxImages}
             initialIndex={lightboxIndex}
             onClose={() => setLightboxImageId(null)}

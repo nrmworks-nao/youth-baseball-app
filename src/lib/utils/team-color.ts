@@ -51,7 +51,9 @@ export const TEAM_COLOR_PRESETS: readonly TeamColorPreset[] = [
   { value: "#ea580c", label: "オレンジ" },
   { value: "#7c3aed", label: "紫" },
   { value: "#db2777", label: "ピンク" },
-  { value: "#ca8a04", label: "黄色" },
+  // 黄色は yellow-600(#ca8a04) だと白文字が 2.6:1 で 3:1 を満たさないため
+  // yellow-700(#a16207/ 白文字 4.92:1) を採用する
+  { value: "#a16207", label: "黄色" },
   { value: "#1f2937", label: "黒" },
   { value: "#0891b2", label: "水色" },
 ] as const;

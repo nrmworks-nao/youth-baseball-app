@@ -13,7 +13,7 @@ export function Loading({ className, text = "読み込み中..." }: LoadingProps
         className
       )}
     >
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-green-600" />
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-primary" />
       <p className="text-sm text-gray-500">{text}</p>
     </div>
   );

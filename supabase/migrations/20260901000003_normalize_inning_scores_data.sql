@@ -28,6 +28,10 @@
 -- 冪等性: 対象は jsonb_typeof(inning_scores) = 'object' の行のみ。
 --   変換後は 'array' になるため、再実行しても対象行が存在せず変化しない。
 --   既に配列の行と NULL の行は一切変更しない。
+--
+-- 適用手順:
+--   適用前に `SELECT id, inning_scores FROM games WHERE jsonb_typeof(inning_scores) = 'object';`
+--   で変換前データを控えること（破壊的な UPDATE のため、切り戻しにはこの控えが必要）。
 
 UPDATE games AS g
 SET inning_scores = (

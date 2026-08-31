@@ -37,6 +37,18 @@ const INITIAL_TRANSFORM: Transform = { scale: 1, x: 0, y: 0 };
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
+/**
+ * 文字入力中の要素かどうか。
+ * keydown は window で拾っているため、背面のフォームに入力中の
+ * 「+ / - / 0」や矢印キーまでズーム・画像送りとして扱わないよう除外する。
+ */
+const isTypingTarget = (target: EventTarget | null): boolean => {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tagName = target.tagName;
+  return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
+};
+
 /** 拡大した画像がビューポートから外れてしまわないよう移動量を制限する */
 const clampTransform = (transform: Transform, metrics: Metrics): Transform => {
   const maxX = Math.max(0, (metrics.dispW * transform.scale - metrics.viewW) / 2);
@@ -98,6 +110,8 @@ export function ImageLightbox({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  /** 開いた直後にフォーカスを移す先（背面のフォーカスをモーダル内へ引き込む） */
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   /** 読み込んだ画像の実寸（パン範囲の計算にのみ使うため state ではなく ref） */
   const naturalSizeRef = useRef<{ width: number; height: number } | null>(null);
   /** 現在触れているポインタの位置（ピンチ判定用） */
@@ -159,8 +173,17 @@ export function ImageLightbox({
     [readMetrics]
   );
 
+  // 開いた直後は閉じるボタンへフォーカスを移す
+  // （キーボード操作の起点をモーダル内に置き、ESC / 矢印 / ズームキーを届かせる）
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 背面のフォーム等に入力中のキーは奪わない
+      // （+ / - / 0 や矢印がズーム・画像送りとして発火してしまうのを防ぐ）
+      if (isTypingTarget(e.target)) return;
       if (e.key === "Escape") onClose();
       if (images.length > 1 && e.key === "ArrowLeft") showPrev();
       if (images.length > 1 && e.key === "ArrowRight") showNext();
@@ -406,6 +429,7 @@ export function ImageLightbox({
 
       {/* 閉じるボタン */}
       <button
+        ref={closeButtonRef}
         type="button"
         aria-label="閉じる"
         onClick={(e) => {

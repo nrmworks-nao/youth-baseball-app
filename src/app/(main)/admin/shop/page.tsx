@@ -259,7 +259,7 @@ export default function AdminShopPage() {
     );
     setImageSelectError(
       validFiles.length < selectedFiles.length
-        ? "JPEG / PNG / WebP形式の画像のみアップロードできます"
+        ? "JPEG / PNG / WebP形式の画像を選択してください"
         : null
     );
     const totalAllowed = 5 - existingImages.length;

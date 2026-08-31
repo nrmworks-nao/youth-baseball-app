@@ -742,7 +742,7 @@ export default function InvitePage() {
               if (!file) return;
               // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
               if (!ACCEPTED_TYPES.includes(file.type)) {
-                setError("写真はJPEG, PNG, HEIC形式の画像を選択してください");
+                setError("JPEG / PNG / HEIC形式の画像を選択してください");
                 return;
               }
               setError(null);

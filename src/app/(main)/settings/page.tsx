@@ -289,7 +289,7 @@ export default function SettingsPage() {
     }
   };
 
-  /** クロップ確定後（または HEIC 等でクロップ不可時）に実際のアップロードを行う */
+  /** クロップ確定後に実際のアップロードを行う */
   const doUploadTeamImage = async (file: File, type: "logo" | "banner") => {
     if (!team) return;
     const setUploading = type === "logo" ? setIsUploadingLogo : setIsUploadingBanner;
@@ -325,28 +325,21 @@ export default function SettingsPage() {
     if (inputRef.current) inputRef.current.value = "";
     if (!file || !team) return;
 
-    // accept="image/*" で選択肢を広げている分、対応形式はコード側で担保する
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "image/heic",
-      "image/heif",
-    ];
+    // accept="image/*" で選択肢を広げている分、対応形式はコード側で担保する。
+    // HEIC/HEIF はブラウザの <img> で描画できずクロップ（= 再エンコードによる
+    // EXIF 除去）を通せないため不許可とする。許可すると位置情報を含む生ファイルが
+    // そのまま public な team-assets バケットに載ってしまう。
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
     if (!allowedTypes.includes(file.type)) {
       setSaveMessage(
-        "画像のアップロードに失敗しました: JPEG / PNG / WebP / HEIC形式を選択してください"
+        "画像のアップロードに失敗しました: JPEG / PNG / WebP形式の画像を選択してください"
       );
       setTimeout(() => setSaveMessage(null), 3000);
       return;
     }
 
-    // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのままアップロード
-    if (file.type === "image/heic" || file.type === "image/heif") {
-      void doUploadTeamImage(file, type);
-    } else {
-      setCropTarget({ file, type });
-    }
+    // 許可形式はすべてクロッパー経由（= 再エンコード）でアップロードする
+    setCropTarget({ file, type });
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -507,7 +500,10 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* チームカラー（F-SET: director / is_admin のみ） */}
+        {/* チームカラー
+            UI ガードは director / is_admin。
+            RLS（teams_update_admin / teams_update_admin_vp）上は vice_president も
+            更新可能だが、チーム全体の見た目を変える設定のため UI はより厳しく絞る */}
         {hasPermission(["director"]) && (
           <Card>
             <CardHeader className="pb-2">

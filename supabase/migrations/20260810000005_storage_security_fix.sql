@@ -173,6 +173,10 @@ CREATE POLICY "avatars: team members can update"
 -- scorebooks: 20260502000001_fix_scorebooks_storage_policy.sql の最新版を適用
 --   read: 在籍中（is_active = TRUE）のチームメンバーのみ
 --   upload: 在籍中の director / coach のみ
+--
+-- ※ upload ポリシーの最新定義は 20260901000002_fix_scorebooks_insert_admin.sql
+--    （is_admin を追加）。本ファイルを単独で再適用しないこと
+--    （適用すると is_admin が落ちた古い定義に巻き戻る）。
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "scorebooks: team members can read" ON storage.objects;
 

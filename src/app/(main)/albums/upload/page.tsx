@@ -149,7 +149,7 @@ export default function AlbumUploadPage() {
     // 除外したファイルがある場合は理由を明示する（無言で消えるのを防ぐ）
     setFileSelectError(
       validFiles.length < selectedFiles.length
-        ? "JPEG / PNG / HEIC形式の画像のみアップロードできます"
+        ? "JPEG / PNG / HEIC形式の画像を選択してください"
         : null
     );
 

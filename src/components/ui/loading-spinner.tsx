@@ -18,7 +18,7 @@ export function LoadingSpinner({
   return (
     <div
       className={cn(
-        "animate-spin rounded-full border-gray-200 border-t-green-600",
+        "animate-spin rounded-full border-gray-200 border-t-primary",
         sizeClasses[size],
         className
       )}
