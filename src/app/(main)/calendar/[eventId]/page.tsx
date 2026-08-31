@@ -34,6 +34,7 @@ import {
   EVENT_TYPE_OPTIONS,
   isDayOff,
 } from "@/lib/utils/event-types";
+import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
 import type { Event, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
@@ -500,6 +501,9 @@ export default function EventDetailPage() {
   // 編集モーダル
   const [showEditModal, setShowEditModal] = useState(false);
 
+  // 複製モーダル（作成モーダルを複製元プリセット付きで開く）
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+
   // 削除確認
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -548,6 +552,13 @@ export default function EventDetailPage() {
     fetchData();
   };
 
+  // 複製完了: 作成した予定の月のカレンダーへ移動する
+  const handleEventDuplicated = (createdDate: string) => {
+    setShowDuplicateModal(false);
+    const [y, m] = createdDate.split("-").map(Number);
+    router.push(y && m ? `/calendar?year=${y}&month=${m}` : "/calendar");
+  };
+
   if (isLoading || teamLoading) {
     return <Loading text="イベント情報を読み込み中..." />;
   }
@@ -588,6 +599,12 @@ export default function EventDetailPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
               </svg>
               編集
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setShowDuplicateModal(true)}>
+              <svg className="mr-1 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
+              </svg>
+              複製
             </Button>
             <Button size="sm" variant="outline" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setShowDeleteConfirm(true)}>
               <svg className="mr-1 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
@@ -753,6 +770,16 @@ export default function EventDetailPage() {
           event={event}
           onClose={() => setShowEditModal(false)}
           onUpdated={handleEventUpdated}
+        />
+      )}
+
+      {/* 複製モーダル（内容プリセット済みの作成モーダル） */}
+      {showDuplicateModal && event && (
+        <CreateEventModal
+          teamId={event.team_id}
+          duplicateFrom={event}
+          onClose={() => setShowDuplicateModal(false)}
+          onCreated={handleEventDuplicated}
         />
       )}
 
