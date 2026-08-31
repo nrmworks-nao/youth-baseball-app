@@ -104,7 +104,8 @@ export function ImageCropper({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl bg-white p-4">
+      {/* PC（lg以上）ではモーダルを広げて画像を大きく表示する（スマホは従来どおり） */}
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl bg-white p-4 lg:max-w-2xl lg:p-6">
         <h2 className="mb-3 text-base font-bold text-gray-900">画像を切り抜き</h2>
 
         <div className="min-h-0 flex-1 overflow-auto">
@@ -124,7 +125,7 @@ export function ImageCropper({
                 onError={() =>
                   setError("画像を表示できません（対応していない形式の可能性があります）")
                 }
-                className="max-h-[60vh] w-auto"
+                className="max-h-[60vh] w-auto max-w-full"
               />
             </ReactCrop>
           </div>
