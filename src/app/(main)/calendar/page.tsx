@@ -285,7 +285,7 @@ function CalendarPageInner() {
                       type="button"
                       onClick={() => handleDayClick(day)}
                       aria-label={`${month + 1}月${day}日の予定を作成`}
-                      className="absolute inset-0 z-0 cursor-pointer rounded transition-colors hover:bg-green-50 active:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-500"
+                      className="absolute inset-0 z-0 cursor-pointer rounded transition-colors hover:bg-primary/10 active:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     />
                   )}
                   <div

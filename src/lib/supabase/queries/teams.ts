@@ -97,10 +97,15 @@ export async function getTeam(teamId: string) {
   return data as Team;
 }
 
-/** チーム情報更新 */
+/** チーム情報更新（team_color は #rrggbb の 6 桁 HEX のみ。DB 側にも CHECK 制約あり） */
 export async function updateTeam(
   teamId: string,
-  data: { name?: string; region?: string; league?: string }
+  data: {
+    name?: string;
+    region?: string;
+    league?: string;
+    team_color?: string;
+  }
 ) {
   const { error } = await supabase.from("teams").update(data).eq("id", teamId);
   if (error) throw error;

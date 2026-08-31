@@ -58,6 +58,8 @@ export interface Team {
   league?: string;
   logo_url?: string;
   banner_url?: string;
+  /** チームカラー（#rrggbb の 6 桁 HEX）。UI のアクセント色に反映される */
+  team_color?: string;
   invite_code?: string;
   invite_expires_at?: string | null;
   require_approval: boolean;

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { INTER_TEAM_PERMISSION_GROUPS } from "@/hooks/usePermission";
 import { getRoleLabel } from "@/lib/utils/roles";
@@ -197,7 +198,8 @@ function SidebarTeamBanner() {
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-r from-green-600 to-green-400" />
+          /* バナー未設定時はチームカラーのグラデーションで代替 */
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--team-color)] to-[var(--team-color-light)]" />
         )}
 
         {/* オーバーレイ */}
@@ -289,7 +291,8 @@ function TeamBrandingHeader({
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-r from-green-600 to-green-400" />
+          /* バナー未設定時はチームカラーのグラデーションで代替 */
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--team-color)] to-[var(--team-color-light)]" />
         )}
 
         {/* オーバーレイ */}
@@ -456,6 +459,8 @@ export default function MainLayout({
 
   return (
     <ThemeProvider>
+      {/* チームカラーを CSS 変数へ適用（描画なし） */}
+      <TeamTheme />
       <div className="flex min-h-screen bg-background">
         {/* PC用サイドバー */}
         <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:border-border lg:bg-card">

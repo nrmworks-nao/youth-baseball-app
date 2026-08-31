@@ -19,6 +19,15 @@ import {
 import { METRIC_CONFIG, RANKING_METRIC_KEYS } from "@/lib/utils/ranking-metrics";
 import { usePermission } from "@/hooks/usePermission";
 import { ImageCropper } from "@/components/ui/image-cropper";
+import { applyTeamColor } from "@/components/team-theme";
+import {
+  TEAM_COLOR_PRESETS,
+  getContrastTextColor,
+  isLowContrastOnWhite,
+  isValidTeamColor,
+  normalizeTeamColor,
+} from "@/lib/utils/team-color";
+import { cn } from "@/lib/utils/cn";
 import type { Team, TeamMember, RankingMetric } from "@/types";
 
 function getAppUrl() {
@@ -69,6 +78,9 @@ export default function SettingsPage() {
   const [region, setRegion] = useState("");
   const [league, setLeague] = useState("");
   const [requireApproval, setRequireApproval] = useState(false);
+  // チームカラー（常に #rrggbb に正規化された値を保持する）
+  const [teamColor, setTeamColor] = useState(normalizeTeamColor(null));
+  const [isSavingColor, setIsSavingColor] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -128,6 +140,7 @@ export default function SettingsPage() {
         setRegion(teamData.region || "");
         setLeague(teamData.league || "");
         setRequireApproval(teamData.require_approval);
+        setTeamColor(normalizeTeamColor(teamData.team_color));
         setPublicSettings({
           public_page_enabled: teamData.public_page_enabled ?? false,
           show_player_names: teamData.show_player_names ?? true,
@@ -156,6 +169,31 @@ export default function SettingsPage() {
       setTimeout(() => setSaveMessage(null), 2000);
     }
     setIsSaving(false);
+  };
+
+  /** チームカラーを保存する（DB の CHECK 制約と同じ形式を保存前に検証） */
+  const handleSaveTeamColor = async () => {
+    if (!team) return;
+    if (!isValidTeamColor(teamColor)) {
+      setSaveMessage(
+        "保存に失敗しました（カラーコードは #16a34a のような6桁で指定してください）"
+      );
+      setTimeout(() => setSaveMessage(null), 3000);
+      return;
+    }
+    setIsSavingColor(true);
+    setSaveMessage(null);
+    try {
+      await updateTeam(team.id, { team_color: teamColor });
+      setTeam((prev) => (prev ? { ...prev, team_color: teamColor } : prev));
+      // リロードなしで画面全体のアクセント色へ即時反映する
+      applyTeamColor(teamColor);
+      setSaveMessage("保存しました");
+    } catch {
+      setSaveMessage("保存に失敗しました");
+    }
+    setTimeout(() => setSaveMessage(null), 2000);
+    setIsSavingColor(false);
   };
 
   const handleToggleApproval = async () => {
@@ -314,6 +352,10 @@ export default function SettingsPage() {
   const teamInitial = team?.name?.charAt(0) || "T";
 
   const canManage = canManageSettings();
+  // 選択中カラーの上に載せる文字色（プレビュー・チェックマーク用）
+  const teamColorForeground = getContrastTextColor(teamColor);
+  // 白背景に置いたときの可読性が低い色（リンク文字などが読みづらくなる）
+  const hasLowContrastOnWhite = isLowContrastOnWhite(teamColor);
 
   if (isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} />;
@@ -448,6 +490,122 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* チームカラー（F-SET: director / is_admin のみ） */}
+        {hasPermission(["director"]) && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">チームカラー</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-xs text-gray-500">
+                ボタンやヘッダーなど、アプリ全体のアクセント色に反映されます
+              </p>
+
+              {/* プリセットカラー */}
+              <div className="flex flex-wrap gap-2">
+                {TEAM_COLOR_PRESETS.map((preset) => {
+                  const isSelected = teamColor === preset.value.toLowerCase();
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => setTeamColor(normalizeTeamColor(preset.value))}
+                      aria-pressed={isSelected}
+                      aria-label={preset.label}
+                      title={`${preset.label}（${preset.value}）`}
+                      style={{ backgroundColor: preset.value }}
+                      className={cn(
+                        "flex h-11 w-11 items-center justify-center rounded-full border-2 transition-shadow",
+                        isSelected
+                          ? "border-gray-900 shadow-md"
+                          : "border-gray-200 hover:shadow"
+                      )}
+                    >
+                      {isSelected && (
+                        <svg
+                          aria-hidden="true"
+                          className="h-5 w-5"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={3}
+                          stroke="currentColor"
+                          style={{ color: getContrastTextColor(preset.value) }}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="m4.5 12.75 6 6 9-13.5"
+                          />
+                        </svg>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* カスタムカラー */}
+              <div className="flex flex-wrap items-center gap-3">
+                <label
+                  htmlFor="team-color-picker"
+                  className="text-sm font-medium text-gray-700"
+                >
+                  カスタムカラー
+                </label>
+                <input
+                  id="team-color-picker"
+                  type="color"
+                  value={teamColor}
+                  onChange={(e) => setTeamColor(normalizeTeamColor(e.target.value))}
+                  className="h-11 w-14 cursor-pointer rounded-lg border border-gray-300 bg-white p-1"
+                />
+                <span className="font-mono text-sm uppercase text-gray-700">
+                  {teamColor}
+                </span>
+              </div>
+
+              {/* プレビュー */}
+              <div className="rounded-lg border border-gray-200 p-3">
+                <p className="mb-2 text-xs font-medium text-gray-700">プレビュー</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span
+                    className="inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-medium"
+                    style={{
+                      backgroundColor: teamColor,
+                      color: teamColorForeground,
+                    }}
+                  >
+                    ボタン
+                  </span>
+                  <span
+                    className="text-sm font-medium underline"
+                    style={{ color: teamColor }}
+                  >
+                    リンク
+                  </span>
+                </div>
+              </div>
+
+              {hasLowContrastOnWhite && (
+                <p
+                  role="alert"
+                  className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"
+                >
+                  <span aria-hidden="true">⚠ </span>
+                  この色は白い背景に置くと文字が読みにくくなります。もう少し濃い色をおすすめします
+                </p>
+              )}
+
+              <Button
+                className="w-full min-h-[44px]"
+                onClick={handleSaveTeamColor}
+                disabled={isSavingColor}
+              >
+                {isSavingColor ? "保存中..." : "チームカラーを保存"}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* 参加承認 */}
         {canManage && (

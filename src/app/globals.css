@@ -27,6 +27,15 @@ html {
   --primary-foreground: #ffffff;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
+
+  /* チームカラー（既定は緑 #16a34a）。
+     ログイン後は components/team-theme.tsx が teams.team_color から算出した値で
+     <html> の inline style として上書きする。
+     light/dark の既定値は lightenColor(0.25) / darkenColor(0.15) の算出結果と一致させている。 */
+  --team-color: #16a34a;
+  --team-color-light: #50ba77;
+  --team-color-dark: #138b3f;
+  --team-color-foreground: #ffffff;
 }
 
 /* ダークモードは無効化済み（ライトモード固定） */
@@ -43,6 +52,8 @@ html {
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  /* hover:bg-primary-dark 用（チームカラーの暗い版） */
+  --color-primary-dark: var(--team-color-dark);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --font-sans: var(--font-geist-sans);
