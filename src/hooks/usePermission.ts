@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
-import { canManagePlayersRole, canManageMembersRole } from "@/lib/utils/roles";
+import { canManagePlayersRole, canManageMembersRole, canPostRole } from "@/lib/utils/roles";
 
 // チーム間連携管理権限のロールセット（canManageInterTeam と同期）
 export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
@@ -41,11 +41,9 @@ export function usePermission(
     return hasPermission(["director", "captain", "vice_president", "coach"]);
   }, [hasPermission]);
 
-  // 投稿権限（保護者以外全員）
+  // 投稿権限（条件は roles.ts に集約。RLS の posts_insert と一致させる）
   const canPostAnnouncements = useCallback((): boolean => {
-    if (!currentPermission) return false;
-    if (isAdminFlag) return true;
-    return currentPermission !== "parent";
+    return canPostRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
 
   // スコアブック管理権限
