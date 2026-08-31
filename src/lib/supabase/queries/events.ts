@@ -39,7 +39,7 @@ export async function getUpcomingEvents(teamId: string, limit = 3) {
 export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
   const { data, error } = await supabase
     .from("events")
-    .select("id, title, event_type, start_at, location, meeting_time, meeting_place")
+    .select("id, title, event_type, start_at, is_all_day, location, meeting_time, meeting_place")
     .eq("team_id", teamId)
     .gte("start_at", new Date().toISOString())
     .order("start_at", { ascending: true })
@@ -50,6 +50,7 @@ export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
     title: string;
     event_type: string;
     start_at: string;
+    is_all_day: boolean;
     location: string | null;
     meeting_time: string | null;
     meeting_place: string | null;

@@ -99,6 +99,24 @@ export function CreateEventModal({
 
   // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
   const dayOff = isDayOff(eventType);
+  // 終日トグルの手動設定分。「練習なし」は種別側で常に終日になるため、
+  // ここには手動で ON にした値のみ持ち、種別を戻した時に手動設定へ復帰させる
+  const [allDayManual, setAllDayManual] = useState(
+    duplicateFrom
+      ? duplicateFrom.is_all_day && !isDayOff(duplicateFrom.event_type)
+      : false
+  );
+  const allDay = dayOff || allDayManual;
+
+  const handleAllDayToggle = () => {
+    const next = !allDayManual;
+    setAllDayManual(next);
+    // 終日を解除した時、終日由来の 00:00 のままだと時間帯として不自然なため既定値に戻す
+    if (!next && startTime === "00:00" && endTime === "00:00") {
+      setStartTime("09:00");
+      setEndTime("12:00");
+    }
+  };
   // 「練習なし」に切り替える前のタイトルを保持し、他種別に戻したら復元する
   const [titleBeforeDayOff, setTitleBeforeDayOff] = useState(
     duplicateFrom && isDayOff(duplicateFrom.event_type) ? "" : duplicateFrom?.title ?? ""
@@ -134,9 +152,9 @@ export function CreateEventModal({
       if (!user) throw new Error("ログインが必要です");
 
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
-      // 練習なしは終日イベントとして 00:00 JST で登録する
-      const startAt = buildJstTimestamp(date, dayOff ? "00:00" : startTime);
-      const endAt = buildJstTimestamp(date, dayOff ? "00:00" : endTime);
+      // 終日（練習なし含む）は 00:00 JST で登録する
+      const startAt = buildJstTimestamp(date, allDay ? "00:00" : startTime);
+      const endAt = buildJstTimestamp(date, allDay ? "00:00" : endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -153,7 +171,7 @@ export function CreateEventModal({
         location: location.trim() || undefined,
         start_at: startAt,
         end_at: endAt,
-        is_all_day: dayOff,
+        is_all_day: allDay,
         created_by: user.id,
         meeting_time: !dayOff && meetingTime ? buildJstTimestamp(date, meetingTime) : undefined,
         meeting_place: dayOff ? undefined : meetingPlace.trim() || undefined,
@@ -173,7 +191,9 @@ export function CreateEventModal({
         title: `新しい予定: ${title.trim()}`,
         message_body: dayOff
           ? `${date} ${DAY_OFF_TITLE}${location.trim() ? ` 場所: ${location.trim()}` : ""}`
-          : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
+          : allDay
+            ? `${date} 終日${location.trim() ? ` 場所: ${location.trim()}` : ""}`
+            : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
         link: `/calendar/${created.id}`,
         meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
       });
@@ -260,8 +280,42 @@ export function CreateEventModal({
             />
           </div>
 
-          {/* 練習なしは終日扱いのため時間帯を入力させない */}
-          {!dayOff && (
+          {/* 終日トグル（「練習なし」は常に終日のため切り替え不可） */}
+          <div>
+            <div className="flex min-h-[44px] items-center justify-between">
+              <label htmlFor="event-all-day" className="text-sm font-medium text-gray-700">
+                終日
+              </label>
+              <button
+                id="event-all-day"
+                type="button"
+                role="switch"
+                aria-checked={allDay}
+                disabled={dayOff}
+                onClick={handleAllDayToggle}
+                className={cn(
+                  "relative h-6 w-11 rounded-full transition-colors",
+                  allDay ? "bg-green-600" : "bg-gray-300",
+                  dayOff && "cursor-not-allowed opacity-50"
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
+                    allDay && "translate-x-5"
+                  )}
+                />
+              </button>
+            </div>
+            {dayOff && (
+              <p className="text-xs text-gray-500">
+                「{DAY_OFF_TITLE}」は常に終日として登録されます
+              </p>
+            )}
+          </div>
+
+          {/* 終日（練習なし含む）は時間帯を入力させない */}
+          {!allDay && (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700">開始時間</label>

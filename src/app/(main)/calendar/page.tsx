@@ -358,6 +358,8 @@ function CalendarPageInner() {
               const counts = attendanceCounts[baseId];
               const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
               const dayOff = isDayOff(event.event_type);
+              // 終日イベント（練習なし含む）は 00:00 を表示しない
+              const allDay = dayOff || event.is_all_day;
               return (
                 <Link key={event.id} href={`/calendar/${baseId}`}>
                   <Card className={cn("p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}>
@@ -373,9 +375,10 @@ function CalendarPageInner() {
                         </div>
                         <p className="mt-1 text-xs text-gray-500">
                           {formatDateFull(event.start_at)}
-                          {/* 練習なしは終日扱いのため 00:00 を表示しない */}
-                          {!dayOff && ` ${formatTime(event.start_at)}`}
-                          {!dayOff && event.end_at && ` - ${formatTime(event.end_at)}`}
+                          {/* 練習なしは従来どおり日付のみ、それ以外の終日イベントは「終日」を表示 */}
+                          {!dayOff && allDay && " 終日"}
+                          {!allDay && ` ${formatTime(event.start_at)}`}
+                          {!allDay && event.end_at && ` - ${formatTime(event.end_at)}`}
                         </p>
                         {event.location && (
                           <p className="text-xs text-gray-400">{event.location}</p>

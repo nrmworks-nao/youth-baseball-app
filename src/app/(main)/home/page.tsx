@@ -77,6 +77,7 @@ export default function HomePage() {
     title: string;
     event_type: string;
     start_at: string;
+    is_all_day: boolean;
     location: string | null;
     meeting_time: string | null;
     meeting_place: string | null;
@@ -167,10 +168,12 @@ export default function HomePage() {
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-gray-500">
-                      {/* 練習なしは終日扱いのため 00:00 を表示せず日付のみにする */}
+                      {/* 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする */}
                       {isDayOff(event.event_type)
                         ? formatJstDateShort(event.start_at)
-                        : formatDate(event.start_at)}
+                        : event.is_all_day
+                          ? `${formatJstDateShort(event.start_at)}終日`
+                          : formatDate(event.start_at)}
                     </p>
                     {event.location && (
                       <p className="text-xs text-gray-400">{event.location}</p>
