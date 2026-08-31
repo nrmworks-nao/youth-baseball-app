@@ -25,6 +25,7 @@ import {
   formatJstDateInput,
   formatJstDateLong,
   formatJstTime,
+  getJstParts,
   WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
 import {
@@ -529,7 +530,11 @@ export default function EventDetailPage() {
     setIsDeleting(true);
     try {
       await deleteEvent(eventId);
-      router.push("/calendar");
+      // 削除したイベントの月のカレンダーに戻る
+      const parts = event ? getJstParts(event.start_at) : null;
+      router.push(
+        parts ? `/calendar?year=${parts.year}&month=${parts.month}` : "/calendar"
+      );
     } catch (err) {
       alert(getErrorMessage(err));
       setIsDeleting(false);
@@ -558,12 +563,17 @@ export default function EventDetailPage() {
   const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
   const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
 
+  // 戻り先はイベント日付の月を表示する（通知などから直接来た場合でも、
+  // このイベントの月のカレンダーに戻れるようにする）
+  const { year: eventYear, month: eventMonth } = getJstParts(event.start_at);
+  const calendarBackHref = `/calendar?year=${eventYear}&month=${eventMonth}`;
+
   return (
     <div className="space-y-4 p-4">
       {/* 戻るリンク */}
       <div className="flex items-center justify-between">
         <Link
-          href="/calendar"
+          href={calendarBackHref}
           className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 p-2 text-sm text-gray-500 hover:text-gray-700"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">

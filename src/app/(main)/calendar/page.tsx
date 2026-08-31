@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -66,13 +67,46 @@ function EventTypeBadge({ type }: { type: string }) {
   );
 }
 
+/**
+ * URL クエリ（?year=2026&month=9）から表示月を復元する。
+ * 不正値・範囲外は null を返し、呼び出し側で今月にフォールバックする。
+ */
+function parseMonthFromQuery(
+  yearStr: string | null,
+  monthStr: string | null
+): Date | null {
+  if (!yearStr || !monthStr) return null;
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  if (!Number.isInteger(year) || !Number.isInteger(month)) return null;
+  if (year < 2000 || year > 2100 || month < 1 || month > 12) return null;
+  return new Date(year, month - 1, 1);
+}
+
 export default function CalendarPage() {
+  // useSearchParams を使うため Suspense 境界で包む（Next.js のビルド要件）
+  return (
+    <Suspense fallback={<Loading text="カレンダーを読み込み中..." />}>
+      <CalendarPageInner />
+    </Suspense>
+  );
+}
+
+function CalendarPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canCreateEvent } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [viewMode, setViewMode] = useState<ViewMode>("month");
-  // 表示中の年月（JST 基準。日付部分は使わないため常に 1 日）
+  // 表示中の年月（JST 基準。日付部分は使わないため常に 1 日）。
+  // イベント詳細から戻った時に月を維持できるよう、URL クエリ（?year=&month=）を優先して復元する
   const [currentDate, setCurrentDate] = useState(() => {
+    const fromQuery = parseMonthFromQuery(
+      searchParams.get("year"),
+      searchParams.get("month")
+    );
+    if (fromQuery) return fromQuery;
     const { year, month } = getJstParts(new Date());
     return new Date(year, month - 1, 1);
   });
@@ -112,8 +146,20 @@ export default function CalendarPage() {
     }
   }, [teamLoading, currentTeam, fetchEvents]);
 
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  /**
+   * 月を切り替え、URL クエリにも反映する（履歴は積まず replace）。
+   * イベント詳細へ遷移してブラウザバックで戻った時や、詳細の
+   * 「カレンダーに戻る」リンク経由でも表示月が維持される。
+   */
+  const changeMonth = (nextMonthDate: Date) => {
+    setCurrentDate(nextMonthDate);
+    router.replace(
+      `/calendar?year=${nextMonthDate.getFullYear()}&month=${nextMonthDate.getMonth() + 1}`,
+      { scroll: false }
+    );
+  };
+  const prevMonth = () => changeMonth(new Date(year, month - 1, 1));
+  const nextMonth = () => changeMonth(new Date(year, month + 1, 1));
 
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfMonth(year, month);
