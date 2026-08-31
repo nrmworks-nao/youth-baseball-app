@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,6 +23,7 @@ import {
   getReactionCount,
   hasUserReacted,
   getReadStatuses,
+  deletePost,
 } from "@/lib/supabase/queries/posts";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -61,6 +62,7 @@ function formatDateTime(dateStr: string) {
 
 export default function PostDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const postId = params.postId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
@@ -78,6 +80,8 @@ export default function PostDetailPage() {
   const [readStatuses, setReadStatuses] = useState<ReadStatusData[]>([]);
   const [showReadStatus, setShowReadStatus] = useState(false);
   const [teamMemberCount, setTeamMemberCount] = useState(0);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -188,6 +192,21 @@ export default function PostDetailPage() {
   }
 
   const authorName = post.users?.display_name || "不明";
+  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。RLS の posts_update / posts_delete と一致させる
+  const canManagePost =
+    !!userId && (post.author_id === userId || hasPermission(["director"]));
+
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    try {
+      await deletePost(postId, post.image_urls);
+      router.push("/posts");
+    } catch (err) {
+      alert(getErrorMessage(err));
+      setIsDeleting(false);
+      setShowDeleteConfirm(false);
+    }
+  };
 
   return (
     <div className="flex flex-col">
@@ -202,15 +221,25 @@ export default function PostDetailPage() {
           </svg>
           連絡一覧
         </Link>
-        {/* 編集ボタン（投稿者本人 or サイト管理者） */}
-        {userId && (post.author_id === userId || currentMembership?.is_admin) && (
-          <Link
-            href={`/posts/${postId}/edit`}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-          >
-            <Pencil className="h-4 w-4" />
-            編集
-          </Link>
+        {/* 編集・削除ボタン（投稿者本人 or 管理者: director / is_admin） */}
+        {canManagePost && (
+          <div className="flex items-center gap-1">
+            <Link
+              href={`/posts/${postId}/edit`}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+            >
+              <Pencil className="h-4 w-4" />
+              編集
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm text-red-500 hover:bg-red-50 hover:text-red-700"
+            >
+              <Trash2 className="h-4 w-4" />
+              削除
+            </button>
+          </div>
         )}
       </div>
 
@@ -387,6 +416,35 @@ export default function PostDetailPage() {
           </Button>
         </div>
       </div>
+
+      {/* 削除確認ダイアログ */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="mx-4 w-full max-w-sm rounded-2xl bg-white p-6">
+            <h3 className="text-lg font-bold text-gray-900">投稿を削除</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              「{post.title}」を削除しますか？コメント・添付画像もあわせて削除されます。この操作は取り消せません。
+            </p>
+            <div className="mt-4 flex gap-3">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={isDeleting}
+              >
+                キャンセル
+              </Button>
+              <Button
+                className="flex-1 bg-red-600 hover:bg-red-700"
+                onClick={handleDelete}
+                disabled={isDeleting}
+              >
+                {isDeleting ? "削除中..." : "削除する"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

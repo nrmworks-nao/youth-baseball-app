@@ -169,6 +169,58 @@ export async function updatePost(
   return post as Post;
 }
 
+/**
+ * 投稿画像の公開URLから post-images バケット内のパスを取り出す
+ * （URL形式: .../storage/v1/object/public/post-images/{path}）。
+ * post-images 以外のURLや形式外のURLは null を返して削除対象から外す。
+ */
+function postImagePathFromUrl(url: string): string | null {
+  const marker = "/storage/v1/object/public/post-images/";
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const path = url.slice(idx + marker.length).split("?")[0];
+  if (!path) return null;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 投稿削除
+ *
+ * コメント・リアクション・既読は ON DELETE CASCADE で削除される。
+ * 権限は RLS（posts_delete: 投稿者本人 or director / is_admin）に委ねる。
+ * 添付画像は行削除の成功後にベストエフォートで削除する
+ * （storage.remove は RLS 拒否をエラーなしでスキップする仕様のため、
+ * 画像削除の失敗では投稿削除自体を失敗扱いにしない）。
+ */
+export async function deletePost(postId: string, imageUrls?: string[] | null) {
+  const { data: deleted, error } = await supabase
+    .from("posts")
+    .delete()
+    .eq("id", postId)
+    .select("id");
+  if (error) throw error;
+  // RLS で0行削除（権限なし・削除済み）の場合は無音成功にしない
+  if (!deleted || deleted.length === 0) {
+    throw new Error("投稿を削除できませんでした（権限がないか、既に削除されています）");
+  }
+
+  const paths = (imageUrls ?? [])
+    .map(postImagePathFromUrl)
+    .filter((p): p is string => p !== null);
+  if (paths.length > 0) {
+    const { error: storageError } = await supabase.storage
+      .from("post-images")
+      .remove(paths);
+    if (storageError) {
+      console.error("投稿画像の削除に失敗しました:", storageError);
+    }
+  }
+}
+
 type CommentRow = { user_id: string; [key: string]: unknown };
 
 /** コメント一覧取得（分割クエリ：リレーション構文回避） */

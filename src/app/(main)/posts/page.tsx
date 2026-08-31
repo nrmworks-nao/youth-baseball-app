@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -10,7 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getPosts } from "@/lib/supabase/queries/posts";
+import { getPosts, deletePost } from "@/lib/supabase/queries/posts";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority } from "@/types";
@@ -58,22 +60,30 @@ interface PostRow {
   category: string;
   is_pinned: boolean;
   created_at: string;
+  author_id: string;
+  image_urls: string[] | null;
   users: { display_name: string; avatar_url: string | null } | null;
   post_comments: [{ count: number }];
   post_reactions: [{ count: number }];
 }
 
 export default function PostsPage() {
+  const router = useRouter();
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canPost } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canPost, hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [readPostIds, setReadPostIds] = useState<Set<string>>(new Set());
+  const [userId, setUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"priority" | "date">("priority");
   const [filterMode, setFilterMode] = useState<"all" | "unread">("all");
   const [displayCount, setDisplayCount] = useState(5);
+  // 「…」メニューを開いている投稿ID / 削除確認中の投稿ID
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchPosts = useCallback(async () => {
     if (!currentTeam) return;
@@ -82,6 +92,7 @@ export default function PostsPage() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("ログインが必要です");
+      setUserId(user.id);
 
       const data = await getPosts(currentTeam.id);
       setPosts(data as unknown as PostRow[]);
@@ -142,6 +153,28 @@ export default function PostsPage() {
   // ページネーション
   const visiblePosts = sortedPosts.slice(0, displayCount);
   const hasMore = sortedPosts.length > displayCount;
+
+  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。RLS と一致させる
+  const canManagePost = (post: PostRow) =>
+    !!userId && (post.author_id === userId || hasPermission(["director"]));
+
+  const confirmDeletePost = confirmDeleteId
+    ? posts.find((p) => p.id === confirmDeleteId) ?? null
+    : null;
+
+  const handleDeletePost = async () => {
+    if (!confirmDeletePost) return;
+    setIsDeleting(true);
+    try {
+      await deletePost(confirmDeletePost.id, confirmDeletePost.image_urls);
+      setPosts((prev) => prev.filter((p) => p.id !== confirmDeletePost.id));
+      setConfirmDeleteId(null);
+    } catch (err) {
+      alert(getErrorMessage(err));
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   return (
     <div className="flex flex-col">
@@ -245,9 +278,71 @@ export default function PostsPage() {
                           {post.title}
                         </h3>
                       </div>
-                      {!isRead && (
-                        <span className="mt-1 h-2 w-2 flex-shrink-0 rounded-full bg-green-500" />
-                      )}
+                      <div className="flex flex-shrink-0 items-center gap-1">
+                        {!isRead && (
+                          <span className="h-2 w-2 rounded-full bg-green-500" />
+                        )}
+                        {/* 「…」メニュー（投稿者本人 or 管理者のみ）。カード全体が
+                            詳細へのリンクのため、preventDefault で遷移を抑止する */}
+                        {canManagePost(post) && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              aria-label="投稿メニュー"
+                              aria-expanded={openMenuId === post.id}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setOpenMenuId(openMenuId === post.id ? null : post.id);
+                              }}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                            {openMenuId === post.id && (
+                              <>
+                                {/* メニュー外クリックで閉じるための透明オーバーレイ */}
+                                <div
+                                  className="fixed inset-0 z-10"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setOpenMenuId(null);
+                                  }}
+                                />
+                                <div className="absolute right-0 top-9 z-20 w-28 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
+                                  <button
+                                    type="button"
+                                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setOpenMenuId(null);
+                                      router.push(`/posts/${post.id}/edit`);
+                                    }}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                    編集
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-red-600 hover:bg-red-50"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setOpenMenuId(null);
+                                      setConfirmDeleteId(post.id);
+                                    }}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                    削除
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <p className="text-xs text-gray-500 line-clamp-2">
@@ -293,6 +388,35 @@ export default function PostsPage() {
           </button>
         )}
       </div>
+
+      {/* 削除確認ダイアログ */}
+      {confirmDeletePost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="mx-4 w-full max-w-sm rounded-2xl bg-white p-6">
+            <h3 className="text-lg font-bold text-gray-900">投稿を削除</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              「{confirmDeletePost.title}」を削除しますか？コメント・添付画像もあわせて削除されます。この操作は取り消せません。
+            </p>
+            <div className="mt-4 flex gap-3">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setConfirmDeleteId(null)}
+                disabled={isDeleting}
+              >
+                キャンセル
+              </Button>
+              <Button
+                className="flex-1 bg-red-600 hover:bg-red-700"
+                onClick={handleDeletePost}
+                disabled={isDeleting}
+              >
+                {isDeleting ? "削除中..." : "削除する"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -61,8 +61,12 @@ export default function EditPostPage() {
         const postData = await getPost(postId);
         if (!postData) throw new Error("投稿が見つかりません");
 
-        // 権限チェック: 投稿者本人 or サイト管理者のみ編集可能
-        if (postData.author_id !== user.id && !currentMembership?.is_admin) {
+        // 権限チェック: 投稿者本人 or 管理者（director / is_admin）のみ編集可能
+        // （RLS の posts_update と同じ条件）
+        const isManager =
+          currentMembership?.is_admin === true ||
+          currentMembership?.permission_group === "director";
+        if (postData.author_id !== user.id && !isManager) {
           router.push(`/posts/${postId}`);
           return;
         }
