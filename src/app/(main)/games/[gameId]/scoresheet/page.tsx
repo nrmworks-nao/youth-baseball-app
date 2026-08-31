@@ -197,6 +197,14 @@ export default function ScoresheetPage() {
     : countHits(plays);
   const totalErrors = countErrors(plays);
 
+  // プレー記録・打撃成績・投手成績のいずれも無い場合の判定
+  // （イニングスコアボードのみの表示になるため、空であることを明示する）
+  const hasPitcherStats = stats.some(
+    (s) => s.innings_pitched > 0 || s.pitches_thrown > 0
+  );
+  const isEmpty =
+    plays.length === 0 && battingRows.length === 0 && !hasPitcherStats;
+
   return (
     <div className="flex flex-col print:block">
       {/* ヘッダー（印刷時非表示） */}
@@ -313,6 +321,17 @@ export default function ScoresheetPage() {
               </CardContent>
             </Card>
           )
+        )}
+
+        {/* 記録が何もない場合の案内（イニングスコアボードのみ表示される状態） */}
+        {isEmpty && (
+          <Card>
+            <CardContent className="px-4 py-6">
+              <p className="text-center text-xs text-gray-500">
+                この試合のプレー記録・成績はまだ登録されていません
+              </p>
+            </CardContent>
+          </Card>
         )}
 
         {/* 投手成績パネル */}

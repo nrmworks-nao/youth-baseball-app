@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
+import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import type { InningScore } from "@/types";
 
 // ============================================================
 // 型定義
@@ -43,11 +45,8 @@ interface PublicGameData {
     score_team: number | null;
     score_opponent: number | null;
     status: string | null;
-    inning_scores: Array<{
-      inning: number;
-      score_team: number;
-      score_opponent: number;
-    }> | null;
+    /** normalizeInningScores で正規化済み */
+    inning_scores: InningScore[];
     total_innings: number | null;
     is_home: boolean | null;
     team_id: string;
@@ -61,6 +60,16 @@ interface PublicGameData {
   lineups: LineupRow[];
   plays: PlayRow[];
 }
+
+/**
+ * /api/public/games/[gameId] の生レスポンス
+ * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける
+ */
+type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
+  game: Omit<PublicGameData["game"], "inning_scores"> & {
+    inning_scores: unknown;
+  };
+};
 
 // ============================================================
 // ヘルパー
@@ -92,10 +101,8 @@ const PLAY_RESULT_LABELS: Record<string, string> = {
   caught_stealing: "盗塁死",
 };
 
-function getCurrentInningLabel(
-  inningScores: PublicGameData["game"]["inning_scores"]
-): string {
-  if (!inningScores || inningScores.length === 0) return "";
+function getCurrentInningLabel(inningScores: InningScore[]): string {
+  if (inningScores.length === 0) return "";
   const lastInning = inningScores[inningScores.length - 1];
   return `${lastInning.inning}回`;
 }
@@ -142,8 +149,15 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
         setFetchError("試合データが見つかりません");
         return;
       }
-      const json = (await res.json()) as PublicGameData;
-      setData(json);
+      const json = (await res.json()) as PublicGameApiResponse;
+      // 取得境界で inning_scores を正規化する（旧形式のオブジェクトが混在するため）
+      setData({
+        ...json,
+        game: {
+          ...json.game,
+          inning_scores: normalizeInningScores(json.game.inning_scores),
+        },
+      });
       setLastUpdated(new Date());
 
       // 試合終了なら結果ページへ遷移
@@ -178,7 +192,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   }
 
   const { game, team, lineups, plays } = data;
-  const inningScores = game.inning_scores ?? [];
+  const inningScores = game.inning_scores;
   const recentPlays = plays.slice(-5).reverse();
   const currentBatter = getCurrentBatter(plays, lineups);
   const lastPlay = plays[plays.length - 1];

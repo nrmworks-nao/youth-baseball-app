@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { normalizeInningScores } from "@/lib/utils/inning-scores";
 import type { Game } from "@/types";
 
 interface InningScoreBoardProps {
@@ -14,7 +15,9 @@ export default function InningScoreBoard({
   totalHits,
   totalErrors,
 }: InningScoreBoardProps) {
-  const inningScores = game.inning_scores ?? [];
+  // 取得境界（queries/games.ts）で正規化済みだが、
+  // 未正規化の経路から渡されても画面が落ちないよう防御的に正規化する
+  const inningScores = normalizeInningScores(game.inning_scores);
 
   return (
     <Card>
