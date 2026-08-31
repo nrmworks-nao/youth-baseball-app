@@ -13,8 +13,11 @@
 --   他バケット（{teamId}/... 先頭）と異なり teamId は第2セグメント。
 --
 -- 方針:
---   INSERT: 在籍中（is_active = TRUE）のチームメンバー。投稿自体の可否は
---           posts テーブルの posts_insert ポリシー側で制御する
+--   INSERT: 在籍中（is_active = TRUE）かつ投稿権限のあるロール
+--           （director / vice_president / coach / publicity / is_admin。
+--           posts テーブルの posts_insert ポリシーと同一集合）。
+--           public バケットのため、投稿機能を持たないロール（parent 等）が
+--           Storage API 直叩きで任意ファイルを公開URLに設置できないようにする
 --   SELECT: 在籍中のチームメンバー（storage API 経由の list / download 用。
 --           公開URL閲覧は public バケットのため RLS 対象外）
 --   DELETE: アップロード者本人（owner）、または在籍中の director / is_admin
@@ -49,11 +52,12 @@ CREATE POLICY "post-images: team members can read"
   );
 
 -- ----------------------------------------------------------
--- INSERT: 在籍中のチームメンバー
+-- INSERT: 在籍中かつ投稿権限のあるロール（posts_insert と同一集合）
 -- ----------------------------------------------------------
 DROP POLICY IF EXISTS "post-images: team members can upload" ON storage.objects;
+DROP POLICY IF EXISTS "post-images: posters can upload" ON storage.objects;
 
-CREATE POLICY "post-images: team members can upload"
+CREATE POLICY "post-images: posters can upload"
   ON storage.objects FOR INSERT
   WITH CHECK (
     bucket_id = 'post-images'
@@ -63,6 +67,10 @@ CREATE POLICY "post-images: team members can upload"
       WHERE team_members.team_id::text = split_part(name, '/', 2)
         AND team_members.user_id = auth.uid()
         AND team_members.is_active = TRUE
+        AND (
+          team_members.permission_group IN ('director', 'vice_president', 'coach', 'publicity')
+          OR team_members.is_admin = TRUE
+        )
     )
   );
 

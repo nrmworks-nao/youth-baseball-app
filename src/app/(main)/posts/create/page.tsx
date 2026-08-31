@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { createPost } from "@/lib/supabase/queries/posts";
+import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
 import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -64,11 +65,18 @@ export default function CreatePostPage() {
 
       const newUrls: string[] = [];
       for (const file of Array.from(files)) {
-        const ext = file.name.split(".").pop();
+        // EXIF メタデータ（位置情報等）を Canvas 再描画で除去してからアップロードする
+        // （public バケットのため生ファイルの GPS 情報が公開される事故を防ぐ。
+        // stripExif は JPEG に変換して返す。HEIC/HEIF のみ変換不可でそのまま）
+        const processed = await stripExif(file);
+        const converted = processed !== file;
+        const ext = converted ? "jpg" : file.name.split(".").pop() || "jpg";
         const path = `posts/${currentTeam.id}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
         const { error: uploadError } = await supabase.storage
           .from("post-images")
-          .upload(path, file);
+          .upload(path, processed, {
+            contentType: converted ? "image/jpeg" : file.type,
+          });
         if (uploadError) throw uploadError;
 
         const { data: urlData } = supabase.storage

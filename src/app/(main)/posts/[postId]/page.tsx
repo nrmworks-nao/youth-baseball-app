@@ -27,6 +27,7 @@ import {
 } from "@/lib/supabase/queries/posts";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { canManagePostRole } from "@/lib/utils/roles";
 
 interface PostData {
   id: string;
@@ -192,9 +193,13 @@ export default function PostDetailPage() {
   }
 
   const authorName = post.users?.display_name || "不明";
-  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。RLS の posts_update / posts_delete と一致させる
-  const canManagePost =
-    !!userId && (post.author_id === userId || hasPermission(["director"]));
+  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。条件は roles.ts に集約
+  const canManagePost = canManagePostRole(
+    post.author_id,
+    userId,
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
 
   const handleDelete = async () => {
     setIsDeleting(true);

@@ -12,6 +12,8 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getPost, updatePost } from "@/lib/supabase/queries/posts";
+import { canManagePostRole } from "@/lib/utils/roles";
+import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
@@ -61,12 +63,16 @@ export default function EditPostPage() {
         const postData = await getPost(postId);
         if (!postData) throw new Error("投稿が見つかりません");
 
-        // 権限チェック: 投稿者本人 or 管理者（director / is_admin）のみ編集可能
-        // （RLS の posts_update と同じ条件）
-        const isManager =
-          currentMembership?.is_admin === true ||
-          currentMembership?.permission_group === "director";
-        if (postData.author_id !== user.id && !isManager) {
+        // 権限チェック: 投稿者本人 or 管理者（director / is_admin）のみ編集可能。
+        // 条件は roles.ts に集約（RLS の posts_update と同じ条件）
+        if (
+          !canManagePostRole(
+            postData.author_id,
+            user.id,
+            currentMembership?.permission_group ?? null,
+            currentMembership?.is_admin ?? false
+          )
+        ) {
           router.push(`/posts/${postId}`);
           return;
         }
@@ -97,11 +103,18 @@ export default function EditPostPage() {
 
       const newUrls: string[] = [];
       for (const file of Array.from(files)) {
-        const ext = file.name.split(".").pop();
+        // EXIF メタデータ（位置情報等）を Canvas 再描画で除去してからアップロードする
+        // （public バケットのため生ファイルの GPS 情報が公開される事故を防ぐ。
+        // stripExif は JPEG に変換して返す。HEIC/HEIF のみ変換不可でそのまま）
+        const processed = await stripExif(file);
+        const converted = processed !== file;
+        const ext = converted ? "jpg" : file.name.split(".").pop() || "jpg";
         const path = `posts/${currentTeam.id}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
         const { error: uploadError } = await supabase.storage
           .from("post-images")
-          .upload(path, file);
+          .upload(path, processed, {
+            contentType: converted ? "image/jpeg" : file.type,
+          });
         if (uploadError) throw uploadError;
 
         const { data: urlData } = supabase.storage

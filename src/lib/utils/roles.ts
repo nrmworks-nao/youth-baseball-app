@@ -43,3 +43,18 @@ export const canManageMembersRole = (
   permissionGroup === "director" ||
   permissionGroup === "president" ||
   permissionGroup === "vice_president";
+
+/**
+ * 投稿（連絡）の編集・削除権限
+ *
+ * 投稿者本人、または管理者（director / サイト管理者）。
+ * 投稿一覧・詳細・編集ページの表示/ガード判定と、
+ * RLS の posts_update / posts_delete と条件を一致させること。
+ */
+export const canManagePostRole = (
+  authorId: string,
+  userId: string | null,
+  permissionGroup: string | null,
+  isAdmin: boolean
+): boolean =>
+  !!userId && (authorId === userId || isAdmin || permissionGroup === "director");

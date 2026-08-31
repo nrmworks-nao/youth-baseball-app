@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getPosts, deletePost } from "@/lib/supabase/queries/posts";
+import { canManagePostRole } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority } from "@/types";
@@ -70,7 +71,7 @@ interface PostRow {
 export default function PostsPage() {
   const router = useRouter();
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canPost, hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canPost } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [readPostIds, setReadPostIds] = useState<Set<string>>(new Set());
@@ -154,9 +155,14 @@ export default function PostsPage() {
   const visiblePosts = sortedPosts.slice(0, displayCount);
   const hasMore = sortedPosts.length > displayCount;
 
-  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。RLS と一致させる
+  // 編集・削除は投稿者本人 or 管理者（director / is_admin）。条件は roles.ts に集約
   const canManagePost = (post: PostRow) =>
-    !!userId && (post.author_id === userId || hasPermission(["director"]));
+    canManagePostRole(
+      post.author_id,
+      userId,
+      currentMembership?.permission_group ?? null,
+      currentMembership?.is_admin ?? false
+    );
 
   const confirmDeletePost = confirmDeleteId
     ? posts.find((p) => p.id === confirmDeleteId) ?? null
