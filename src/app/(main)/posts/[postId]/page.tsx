@@ -28,6 +28,7 @@ import {
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { canManagePostRole } from "@/lib/utils/roles";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 
 interface PostData {
   id: string;
@@ -83,6 +84,8 @@ export default function PostDetailPage() {
   const [teamMemberCount, setTeamMemberCount] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  // 拡大表示中の添付画像インデックス（null = 非表示）
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -274,18 +277,25 @@ export default function PostDetailPage() {
               {post.body}
             </div>
 
-            {/* 画像表示 */}
+            {/* 画像表示（クリックで拡大） */}
             {post.image_urls && post.image_urls.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {post.image_urls.map((url, i) => (
-                  <Image
+                  <button
                     key={i}
-                    src={url}
-                    alt=""
-                    width={400}
-                    height={192}
-                    className="max-h-48 max-w-full rounded-lg object-cover"
-                  />
+                    type="button"
+                    aria-label={`添付画像${i + 1}を拡大表示`}
+                    onClick={() => setLightboxIndex(i)}
+                    className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+                  >
+                    <Image
+                      src={url}
+                      alt=""
+                      width={400}
+                      height={192}
+                      className="max-h-48 max-w-full cursor-zoom-in rounded-lg object-cover"
+                    />
+                  </button>
                 ))}
               </div>
             )}
@@ -421,6 +431,15 @@ export default function PostDetailPage() {
           </Button>
         </div>
       </div>
+
+      {/* 添付画像の拡大表示 */}
+      {lightboxIndex !== null && post.image_urls && (
+        <ImageLightbox
+          images={post.image_urls}
+          initialIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
 
       {/* 削除確認ダイアログ */}
       {showDeleteConfirm && (
