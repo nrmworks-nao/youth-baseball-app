@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
+import { ImageCropper } from "@/components/ui/image-cropper";
 import type { Team } from "@/types";
 import {
   GRADES,
@@ -107,6 +108,11 @@ export default function InvitePage() {
   );
   const [showNewPlayerForm, setShowNewPlayerForm] = useState(false);
   const [newPlayers, setNewPlayers] = useState<PlayerEntry[]>([emptyPlayer()]);
+  // クロップ待ちの選手写真（null = クロッパー非表示）
+  const [photoCropTarget, setPhotoCropTarget] = useState<{
+    index: number;
+    file: File;
+  } | null>(null);
   const [newPlayerRelationships, setNewPlayerRelationships] = useState<
     string[]
   >(["父"]);
@@ -651,6 +657,19 @@ export default function InvitePage() {
   }
 
   // 新規選手登録フォーム（共通コンポーネント）
+  /** 選手写真を設定する（クロップ確定後・HEIC 等でクロップ不可時の両方から使う） */
+  const setPlayerPhoto = (index: number, file: File) => {
+    setNewPlayers((prev) => {
+      const updated = [...prev];
+      updated[index] = {
+        ...updated[index],
+        photoFile: file,
+        photoPreview: URL.createObjectURL(file),
+      };
+      return updated;
+    });
+  };
+
   const renderNewPlayerForm = (player: PlayerEntry, index: number) => (
     <div
       key={`new-${index}`}
@@ -718,14 +737,14 @@ export default function InvitePage() {
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) {
-                const updated = [...newPlayers];
-                updated[index] = {
-                  ...updated[index],
-                  photoFile: file,
-                  photoPreview: URL.createObjectURL(file),
-                };
-                setNewPlayers(updated);
+              // 同じファイルを選び直せるよう先にリセット
+              e.target.value = "";
+              if (!file) return;
+              // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのまま設定
+              if (file.type === "image/heic" || file.type === "image/heif") {
+                setPlayerPhoto(index, file);
+              } else {
+                setPhotoCropTarget({ index, file });
               }
             }}
           />
@@ -1056,6 +1075,20 @@ export default function InvitePage() {
           </Button>
         )}
       </div>
+
+      {/* 選手写真のアップロード前クロッピング（正方形） */}
+      {photoCropTarget && (
+        <ImageCropper
+          imageFile={photoCropTarget.file}
+          aspectRatio={1}
+          onCrop={(file) => {
+            const targetIndex = photoCropTarget.index;
+            setPhotoCropTarget(null);
+            setPlayerPhoto(targetIndex, file);
+          }}
+          onCancel={() => setPhotoCropTarget(null)}
+        />
+      )}
     </div>
   );
 }

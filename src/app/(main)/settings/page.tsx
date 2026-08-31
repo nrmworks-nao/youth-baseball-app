@@ -18,6 +18,7 @@ import {
 } from "@/lib/supabase/queries/teams";
 import { METRIC_CONFIG, RANKING_METRIC_KEYS } from "@/lib/utils/ranking-metrics";
 import { usePermission } from "@/hooks/usePermission";
+import { ImageCropper } from "@/components/ui/image-cropper";
 import type { Team, TeamMember, RankingMetric } from "@/types";
 
 function getAppUrl() {
@@ -74,6 +75,11 @@ export default function SettingsPage() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  // クロップ待ちの選択ファイル（null = クロッパー非表示）
+  const [cropTarget, setCropTarget] = useState<{
+    file: File;
+    type: "logo" | "banner";
+  } | null>(null);
   const [publicSettings, setPublicSettings] = useState({
     public_page_enabled: false,
     show_player_names: true,
@@ -245,35 +251,55 @@ export default function SettingsPage() {
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !team) return;
-    setIsUploadingLogo(true);
+  /** クロップ確定後（または HEIC 等でクロップ不可時）に実際のアップロードを行う */
+  const doUploadTeamImage = async (file: File, type: "logo" | "banner") => {
+    if (!team) return;
+    const setUploading = type === "logo" ? setIsUploadingLogo : setIsUploadingBanner;
+    setUploading(true);
     try {
-      const publicUrl = await uploadTeamImage(team.id, file, "logo");
-      setTeam({ ...team, logo_url: publicUrl });
+      const publicUrl = await uploadTeamImage(team.id, file, type);
+      setTeam((prev) =>
+        prev
+          ? type === "logo"
+            ? { ...prev, logo_url: publicUrl }
+            : { ...prev, banner_url: publicUrl }
+          : prev
+      );
     } catch {
-      setSaveMessage("ロゴのアップロードに失敗しました");
+      setSaveMessage(
+        type === "logo"
+          ? "ロゴのアップロードに失敗しました"
+          : "バナーのアップロードに失敗しました"
+      );
       setTimeout(() => setSaveMessage(null), 2000);
     }
-    setIsUploadingLogo(false);
-    if (logoInputRef.current) logoInputRef.current.value = "";
+    setUploading(false);
   };
 
-  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  /** ファイル選択 → クロッピング画面を挟んでからアップロードする */
+  const handleImageSelect = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    type: "logo" | "banner"
+  ) => {
     const file = e.target.files?.[0];
+    const inputRef = type === "logo" ? logoInputRef : bannerInputRef;
+    // 同じファイルを選び直せるよう先にリセット
+    if (inputRef.current) inputRef.current.value = "";
     if (!file || !team) return;
-    setIsUploadingBanner(true);
-    try {
-      const publicUrl = await uploadTeamImage(team.id, file, "banner");
-      setTeam({ ...team, banner_url: publicUrl });
-    } catch {
-      setSaveMessage("バナーのアップロードに失敗しました");
-      setTimeout(() => setSaveMessage(null), 2000);
+
+    // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのままアップロード
+    if (file.type === "image/heic" || file.type === "image/heif") {
+      void doUploadTeamImage(file, type);
+    } else {
+      setCropTarget({ file, type });
     }
-    setIsUploadingBanner(false);
-    if (bannerInputRef.current) bannerInputRef.current.value = "";
   };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) =>
+    handleImageSelect(e, "logo");
+
+  const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) =>
+    handleImageSelect(e, "banner");
 
   const isExpired =
     team?.invite_expires_at != null && new Date(team.invite_expires_at) < new Date();
@@ -712,6 +738,20 @@ export default function SettingsPage() {
           </Link>
         </div>
       </div>
+
+      {/* アップロード前のクロッピング（ロゴ: 1:1 / バナー: 3:1） */}
+      {cropTarget && (
+        <ImageCropper
+          imageFile={cropTarget.file}
+          aspectRatio={cropTarget.type === "logo" ? 1 : 3}
+          onCrop={(file) => {
+            const type = cropTarget.type;
+            setCropTarget(null);
+            void doUploadTeamImage(file, type);
+          }}
+          onCancel={() => setCropTarget(null)}
+        />
+      )}
     </div>
   );
 }

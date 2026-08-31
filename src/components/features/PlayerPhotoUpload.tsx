@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { ImageCropper } from "@/components/ui/image-cropper";
 
 interface PlayerPhotoUploadProps {
   player: {
@@ -23,11 +24,10 @@ export function PlayerPhotoUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // クロップ待ちの選択ファイル（null = クロッパー非表示）
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const doUpload = async (file: File) => {
     setIsUploading(true);
     setError(null);
     try {
@@ -36,10 +36,24 @@ export function PlayerPhotoUpload({
       setError(err instanceof Error ? err.message : "アップロードに失敗しました");
     } finally {
       setIsUploading(false);
-      // inputをリセット
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 同じファイルを選び直せるよう先にリセット
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+    if (!file) return;
+    setError(null);
+
+    // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのままアップロード
+    if (file.type === "image/heic" || file.type === "image/heif") {
+      await doUpload(file);
+    } else {
+      // アップロード前に正方形のクロッピング画面を挟む
+      setPendingFile(file);
     }
   };
 
@@ -96,6 +110,19 @@ export function PlayerPhotoUpload({
         </button>
       )}
       {error && <p className="text-xs text-red-500">{error}</p>}
+
+      {/* アップロード前のクロッピング（顔写真は正方形） */}
+      {pendingFile && (
+        <ImageCropper
+          imageFile={pendingFile}
+          aspectRatio={1}
+          onCrop={(file) => {
+            setPendingFile(null);
+            void doUpload(file);
+          }}
+          onCancel={() => setPendingFile(null)}
+        />
+      )}
     </div>
   );
 }
