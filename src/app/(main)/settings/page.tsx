@@ -325,6 +325,22 @@ export default function SettingsPage() {
     if (inputRef.current) inputRef.current.value = "";
     if (!file || !team) return;
 
+    // accept="image/*" で選択肢を広げている分、対応形式はコード側で担保する
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/heic",
+      "image/heif",
+    ];
+    if (!allowedTypes.includes(file.type)) {
+      setSaveMessage(
+        "画像のアップロードに失敗しました: JPEG / PNG / WebP / HEIC形式を選択してください"
+      );
+      setTimeout(() => setSaveMessage(null), 3000);
+      return;
+    }
+
     // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのままアップロード
     if (file.type === "image/heic" || file.type === "image/heif") {
       void doUploadTeamImage(file, type);
@@ -404,7 +420,7 @@ export default function SettingsPage() {
                 <input
                   ref={bannerInputRef}
                   type="file"
-                  accept="image/jpeg,image/png"
+                  accept="image/*"
                   className="hidden"
                   onChange={handleBannerUpload}
                 />
@@ -451,7 +467,7 @@ export default function SettingsPage() {
                       <input
                         ref={logoInputRef}
                         type="file"
-                        accept="image/jpeg,image/png"
+                        accept="image/*"
                         className="hidden"
                         onChange={handleLogoUpload}
                       />

@@ -100,6 +100,8 @@ export default function AlbumUploadPage() {
   const [createNew, setCreateNew] = useState(!preselectedAlbumId);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // ファイル選択時の形式エラー（ページ全体のエラーとは分けて選択欄の直下に出す）
+  const [fileSelectError, setFileSelectError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [createdAlbumId, setCreatedAlbumId] = useState<string | null>(null);
 
@@ -141,6 +143,14 @@ export default function AlbumUploadPage() {
 
     const validFiles = selectedFiles.filter((f) =>
       ACCEPTED_TYPES.includes(f.type)
+    );
+
+    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る。
+    // 除外したファイルがある場合は理由を明示する（無言で消えるのを防ぐ）
+    setFileSelectError(
+      validFiles.length < selectedFiles.length
+        ? "JPEG / PNG / HEIC形式の画像のみアップロードできます"
+        : null
     );
 
     const remaining = MAX_FILES - files.length;
@@ -448,13 +458,19 @@ export default function AlbumUploadPage() {
               </span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/heic,image/heif"
+                accept="image/*"
                 multiple
                 onChange={handleFileSelect}
                 className="hidden"
                 disabled={files.length >= MAX_FILES || isUploading}
               />
             </label>
+
+            {fileSelectError && (
+              <p className="mt-2 text-xs text-red-600" role="alert">
+                {fileSelectError}
+              </p>
+            )}
 
             {files.length > 0 && (
               <p className="mt-2 text-xs text-gray-400">

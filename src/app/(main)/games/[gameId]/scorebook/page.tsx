@@ -589,7 +589,7 @@ export default function ScorebookPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/heic,.heic"
+              accept="image/*"
               multiple
               className="hidden"
               onChange={handleFileSelect}

@@ -11,7 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
-import { uploadPlayerPhoto } from "@/lib/supabase/storage";
+import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
 import { ImageCropper } from "@/components/ui/image-cropper";
 import type { Team } from "@/types";
 import {
@@ -733,13 +733,19 @@ export default function InvitePage() {
           <input
             id={`new-player-photo-${index}`}
             type="file"
-            accept="image/jpeg,image/png,image/heic,image/heif"
+            accept="image/*"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
               // 同じファイルを選び直せるよう先にリセット
               e.target.value = "";
               if (!file) return;
+              // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
+              if (!ACCEPTED_TYPES.includes(file.type)) {
+                setError("写真はJPEG, PNG, HEIC形式の画像を選択してください");
+                return;
+              }
+              setError(null);
               // HEIC/HEIF はブラウザの <img> で描画できずクロップ不可のためそのまま設定
               if (file.type === "image/heic" || file.type === "image/heif") {
                 setPlayerPhoto(index, file);
