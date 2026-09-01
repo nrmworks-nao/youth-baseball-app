@@ -143,6 +143,20 @@ export async function createPlayerFitnessRecord(data: {
   return record as PlayerFitnessRecord;
 }
 
+/** 指定日のチーム体力測定記録を取得（一括入力のプリフィル用） */
+export async function getTeamFitnessRecordsByDate(
+  teamId: string,
+  measuredAt: string
+) {
+  const { data, error } = await supabase
+    .from("player_fitness_records")
+    .select("*")
+    .eq("team_id", teamId)
+    .eq("measured_at", measuredAt);
+  if (error) throw error;
+  return data as PlayerFitnessRecord[];
+}
+
 /** チーム全選手の全試合成績取得（ランキング用） */
 export async function getTeamAllPlayerStats(teamId: string) {
   const { data, error } = await supabase

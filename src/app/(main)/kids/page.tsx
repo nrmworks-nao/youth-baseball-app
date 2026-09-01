@@ -59,6 +59,14 @@ const MENU_ITEMS = [
     needsPlayer: true,
   },
   {
+    href: "/kids/fitness",
+    icon: "🏃",
+    title: "体力測定",
+    description: "チームのきろくをはかろう",
+    color: "bg-sky-50 border-sky-200",
+    needsPlayer: false,
+  },
+  {
     href: "/kids/timeline",
     icon: "📈",
     title: "成長タイムライン",
