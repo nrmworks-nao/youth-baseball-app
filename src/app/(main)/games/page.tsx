@@ -137,8 +137,10 @@ export default function GamesPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex-1 space-y-1">
                     <div className="flex items-center gap-2">
-                      <Badge variant={GAME_TYPE_VARIANT[game.game_type]}>
-                        {GAME_TYPE_LABEL[game.game_type]}
+                      {/* 型定義外の値がDBに混入していた場合でもバッジが空にならないようフォールバック
+                          （正規値は 20260901000006 の CHECK 制約で担保） */}
+                      <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
+                        {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
                       </Badge>
                       <span className="text-xs text-gray-500">
                         {game.game_date}
