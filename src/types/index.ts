@@ -190,6 +190,7 @@ export interface EventAttendance {
   note?: string;
   can_drive?: boolean;
   car_capacity?: number;
+  can_help_setup?: boolean;
   responded_by?: string;
   responded_at?: string;
   created_at: string;

@@ -16,6 +16,8 @@ import {
   getEvent,
   updateEvent,
   deleteEvent,
+  getEventAttendanceSummary,
+  type EventAttendanceSummary,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
@@ -550,6 +552,7 @@ export default function EventDetailPage() {
   const { canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [event, setEvent] = useState<Event | null>(null);
+  const [attendanceSummary, setAttendanceSummary] = useState<EventAttendanceSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -571,6 +574,19 @@ export default function EventDetailPage() {
     try {
       const eventData = await getEvent(eventId);
       setEvent(eventData);
+
+      // 出欠集計（練習なしは出欠自体がないため取得しない。失敗しても詳細表示は継続）
+      if (!isDayOff(eventData.event_type)) {
+        try {
+          setAttendanceSummary(
+            await getEventAttendanceSummary(eventId, eventData.team_id)
+          );
+        } catch {
+          setAttendanceSummary(null);
+        }
+      } else {
+        setAttendanceSummary(null);
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -627,6 +643,8 @@ export default function EventDetailPage() {
   }
 
   const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
+  // 準備手伝いは試合系イベント（練習試合・公式戦）のみ集計表示
+  const isSetupEvent = event.event_type === "practice_game" || event.event_type === "game";
   const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
   // 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする
   const isAllDayEvent = event.is_all_day || isDayOff(event.event_type);
@@ -791,6 +809,47 @@ export default function EventDetailPage() {
                   <span className="text-gray-500">繰り返し</span>
                   <span className="font-medium text-gray-900">{formatRRuleLabel(event.recurrence_rule)}</span>
                 </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 出欠集計（練習なしは出欠自体がないため出さない） */}
+      {!isDayOff(event.event_type) && attendanceSummary && (
+        <Card>
+          <CardContent className="pt-4">
+            <h2 className="mb-3 text-sm font-semibold text-gray-700">出欠状況</h2>
+            <div className="grid grid-cols-4 gap-2 text-center">
+              <div>
+                <p className="text-lg font-bold text-green-600">{attendanceSummary.attending}</p>
+                <p className="text-xs text-gray-500">参加</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold text-red-600">{attendanceSummary.absent}</p>
+                <p className="text-xs text-gray-500">不参加</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold text-yellow-600">{attendanceSummary.undecided}</p>
+                <p className="text-xs text-gray-500">未定</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold text-gray-400">{attendanceSummary.noResponse}</p>
+                <p className="text-xs text-gray-500">未回答</p>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs">
+              {attendanceSummary.responseRate !== null ? (
+                <span className="text-gray-500">
+                  回答率 {attendanceSummary.responseRate}%（{attendanceSummary.responded}/{attendanceSummary.totalMembers}人）
+                </span>
+              ) : (
+                <span className="text-gray-500">回答 {attendanceSummary.responded}人</span>
+              )}
+              {isSetupEvent && (
+                <span className="font-medium text-orange-600">
+                  🙋準備OK {attendanceSummary.canHelpSetup}人
+                </span>
               )}
             </div>
           </CardContent>

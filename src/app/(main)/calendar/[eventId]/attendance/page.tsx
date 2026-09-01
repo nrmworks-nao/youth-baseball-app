@@ -50,6 +50,7 @@ interface AttendanceRow {
   note: string | null;
   can_drive: boolean | null;
   car_capacity: number | null;
+  can_help_setup: boolean | null;
   players: { name: string; number: number | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
@@ -70,6 +71,7 @@ export default function AttendancePage() {
   const [myNote, setMyNote] = useState("");
   const [myCanDrive, setMyCanDrive] = useState(false);
   const [myCarCapacity, setMyCarCapacity] = useState(0);
+  const [myCanHelpSetup, setMyCanHelpSetup] = useState(false);
 
   // 子供の出欠（ローカルstate）
   const [childLocalStatuses, setChildLocalStatuses] = useState<Record<string, UIAttendanceStatus | null>>({});
@@ -108,6 +110,7 @@ export default function AttendancePage() {
         setMyNote(myAttendance.note || "");
         setMyCanDrive(myAttendance.can_drive || false);
         setMyCarCapacity(myAttendance.car_capacity || 0);
+        setMyCanHelpSetup(myAttendance.can_help_setup || false);
       } else {
         setMyLocalStatus(null);
       }
@@ -147,6 +150,12 @@ export default function AttendancePage() {
   // 回答が1つでも選択されているかチェック
   const hasAnySelection = myLocalStatus !== null || Object.values(childLocalStatuses).some((s) => s !== null);
 
+  // 準備手伝いトグルは試合系イベント（練習試合・公式戦）のみ表示
+  const isSetupEvent =
+    event != null && (event.event_type === "practice_game" || event.event_type === "game");
+  // 出欠を「参加」にしたときのみ操作可能（不参加・未回答時はグレーアウト）
+  const canToggleSetup = myLocalStatus === "attending" && !isRsvpClosed;
+
   // まとめて回答を登録
   const handleSubmitAll = async () => {
     if (!userId || !currentTeam || isRsvpClosed) return;
@@ -166,6 +175,8 @@ export default function AttendancePage() {
             note: myNote.trim() || undefined,
             can_drive: myCanDrive,
             car_capacity: myCanDrive ? myCarCapacity : 0,
+            // 参加以外に変えた場合は手伝いフラグを落とす（集計の不整合防止）
+            can_help_setup: myLocalStatus === "attending" && myCanHelpSetup,
           })
         );
       }
@@ -281,6 +292,32 @@ export default function AttendancePage() {
                 </div>
               )}
             </div>
+
+            {/* 準備手伝い（練習試合・公式戦のみ） */}
+            {isSetupEvent && (
+              <div className="space-y-1 rounded-lg bg-gray-50 p-3">
+                <label
+                  className={cn(
+                    "flex items-center gap-2 text-sm",
+                    canToggleSetup ? "text-gray-700" : "text-gray-400"
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="rounded border-gray-300"
+                    checked={myCanHelpSetup}
+                    onChange={(e) => setMyCanHelpSetup(e.target.checked)}
+                    disabled={!canToggleSetup}
+                  />
+                  🙋 準備・積込みを手伝えます
+                </label>
+                {!isRsvpClosed && !canToggleSetup && (
+                  <p className="pl-6 text-xs text-gray-400">
+                    出欠を「参加」にすると選択できます
+                  </p>
+                )}
+              </div>
+            )}
 
             <textarea
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder:text-gray-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
