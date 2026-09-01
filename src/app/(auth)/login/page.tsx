@@ -16,6 +16,13 @@ import {
 import type { LoginResult } from "@/lib/line/liff";
 import { supabase } from "@/lib/supabase/client";
 
+/**
+ * 自動ログイン処理全体のウォッチドッグ（ms）。
+ * LINEアプリ内ブラウザで liff.init や認証処理が応答しなくなった場合でも、
+ * 「準備中...」のまま止まり続けずログインフォームへ落とすための保険。
+ */
+const LOGIN_WATCHDOG_TIMEOUT_MS = 20000;
+
 interface DebugInfo {
   liffStatus: string;
   liffLoggedIn: string;
@@ -65,6 +72,19 @@ export default function LoginPage() {
       }
     }
     const justLoggedOut = justLoggedOutRef.current;
+
+    // 自動ログイン処理が応答しない場合の保険。正常時は init 完了時に解除される
+    const watchdogId = setTimeout(() => {
+      setIsLoggingIn(false);
+      setIsLoading(false);
+      setError(
+        "読み込みに時間がかかっています。画面を開き直すか、再度ログインをお試しください。"
+      );
+      setDebug((prev) => ({
+        ...prev,
+        liffStatus: `${prev.liffStatus}（ウォッチドッグにより中断）`,
+      }));
+    }, LOGIN_WATCHDOG_TIMEOUT_MS);
 
     const init = async () => {
       try {
@@ -130,7 +150,8 @@ export default function LoginPage() {
         setIsLoading(false);
       }
     };
-    init();
+    init().finally(() => clearTimeout(watchdogId));
+    return () => clearTimeout(watchdogId);
   }, []);
 
   const handleLoginResult = (result: LoginResult) => {

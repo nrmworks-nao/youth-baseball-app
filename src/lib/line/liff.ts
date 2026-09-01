@@ -141,6 +141,12 @@ export async function loginWithLine(): Promise<LoginResult> {
   return { success: false, redirectTo: "/login" };
 }
 
+/** /api/auth/line への認証リクエストのタイムアウト（ms） */
+const AUTH_FETCH_TIMEOUT_MS = 15000;
+
+/** クライアント側 setSession の待ち時間上限（ms）。詳細は呼び出し箇所のコメント参照 */
+const SET_SESSION_TIMEOUT_MS = 4000;
+
 /**
  * サーバーに認証データを送信してSupabaseセッションを確立
  */
@@ -148,11 +154,19 @@ async function authenticateWithServer(authData: {
   accessToken?: string;
   idToken?: string;
 }): Promise<LoginResult> {
+  // 応答が返らない場合に「準備中...」のまま止まり続けないよう打ち切る
+  const controller = new AbortController();
+  const fetchTimeoutId = setTimeout(
+    () => controller.abort(),
+    AUTH_FETCH_TIMEOUT_MS
+  );
+
   try {
     const response = await fetch("/api/auth/line", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(authData),
+      signal: controller.signal,
     });
 
     const data = await response.json();
@@ -167,13 +181,33 @@ async function authenticateWithServer(authData: {
       };
     }
 
-    // Supabaseクライアント側にセッションを設定
+    // Supabaseクライアント側にセッションを設定。
+    // LINEアプリ内ブラウザで setSession が応答しなくなる事象
+    // （Navigator LockManager のロック競合）が報告されているため、
+    // 一定時間で見切って画面遷移を優先する。認証Cookie（httpOnly）は
+    // 直前のレスポンスで設定済みなのでサーバー側の認証は成立しており、
+    // クライアントセッションは次回ロード時の自動ログインで確立される。
     if (data.session) {
       const supabase = getSupabase();
-      await supabase.auth.setSession({
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token,
-      });
+      try {
+        await Promise.race([
+          supabase.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+          }),
+          new Promise((_, reject) =>
+            setTimeout(
+              () => reject(new Error("setSession がタイムアウトしました")),
+              SET_SESSION_TIMEOUT_MS
+            )
+          ),
+        ]);
+      } catch (sessionError) {
+        console.error(
+          "クライアントセッションの設定を見送って遷移します:",
+          sessionError
+        );
+      }
     }
 
     // 成功時にフラグをクリア
@@ -189,11 +223,16 @@ async function authenticateWithServer(authData: {
     };
   } catch (err) {
     console.error("認証サーバーエラー:", err);
+    const isTimeout = err instanceof DOMException && err.name === "AbortError";
     return {
       success: false,
       redirectTo: "/login",
-      error: "サーバーとの通信に失敗しました",
+      error: isTimeout
+        ? "サーバーの応答がありません。通信環境をご確認のうえ再度お試しください。"
+        : "サーバーとの通信に失敗しました",
     };
+  } finally {
+    clearTimeout(fetchTimeoutId);
   }
 }
 
