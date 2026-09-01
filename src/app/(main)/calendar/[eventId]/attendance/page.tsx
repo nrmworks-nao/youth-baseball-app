@@ -309,7 +309,7 @@ export default function AttendancePage() {
                     onChange={(e) => setMyCanHelpSetup(e.target.checked)}
                     disabled={!canToggleSetup}
                   />
-                  🙋 準備・積込みを手伝えます
+                  🙋 準備、荷物の運搬可能
                 </label>
                 {!isRsvpClosed && !canToggleSetup && (
                   <p className="pl-6 text-xs text-gray-400">

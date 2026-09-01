@@ -325,12 +325,19 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
   return counts;
 }
 
-/** イベント詳細画面用の出欠集計 */
-export interface EventAttendanceSummary {
+/** 出欠集計のグループ別（選手 / 保護者）内訳 */
+export interface AttendanceGroupCounts {
   attending: number;
   absent: number;
   undecided: number;
   noResponse: number;
+  total: number;
+}
+
+/** イベント詳細画面用の出欠集計 */
+export interface EventAttendanceSummary {
+  players: AttendanceGroupCounts;
+  parents: AttendanceGroupCounts;
   canHelpSetup: number;
   responded: number;
   totalMembers: number;
@@ -340,8 +347,9 @@ export interface EventAttendanceSummary {
 /**
  * イベントの出欠集計を取得する（イベント詳細画面用）
  *
- * 母数はアクティブな選手 + アクティブなチームメンバー。
- * 未回答 = 母数 - 回答行数。準備OK は「参加」回答者のうち can_help_setup = true の人数。
+ * 選手（player_id あり）と保護者（player_id なし）を別々に集計する。
+ * 母数は選手 = アクティブな players、保護者 = アクティブな team_members。
+ * 未回答 = 各母数 - 各回答行数。準備OK は「参加」回答者のうち can_help_setup = true の人数。
  */
 export async function getEventAttendanceSummary(
   eventId: string,
@@ -350,7 +358,7 @@ export async function getEventAttendanceSummary(
   const [attRes, playersRes, membersRes] = await Promise.all([
     supabase
       .from("event_attendances")
-      .select("status, can_help_setup")
+      .select("player_id, user_id, status, can_help_setup")
       .eq("event_id", eventId),
     supabase
       .from("players")
@@ -365,34 +373,52 @@ export async function getEventAttendanceSummary(
   ]);
   if (attRes.error) throw attRes.error;
 
-  const rows = (attRes.data ?? []) as { status: string; can_help_setup: boolean | null }[];
-  let attending = 0;
-  let absent = 0;
-  let undecided = 0;
+  const rows = (attRes.data ?? []) as {
+    player_id: string | null;
+    user_id: string | null;
+    status: string;
+    can_help_setup: boolean | null;
+  }[];
+
+  const emptyCounts = (): AttendanceGroupCounts => ({
+    attending: 0,
+    absent: 0,
+    undecided: 0,
+    noResponse: 0,
+    total: 0,
+  });
+  const players = emptyCounts();
+  const parents = emptyCounts();
   let canHelpSetup = 0;
+
   for (const row of rows) {
+    const group = row.player_id !== null ? players : parents;
     // "attend" は旧データの表記ゆれ（getEventAttendanceCounts と同じ扱い）
     if (row.status === "present" || row.status === "attend") {
-      attending++;
+      group.attending++;
       if (row.can_help_setup) canHelpSetup++;
     } else if (row.status === "absent") {
-      absent++;
+      group.absent++;
     } else {
-      undecided++;
+      group.undecided++;
     }
   }
 
-  const totalMembers = (playersRes.count ?? 0) + (membersRes.count ?? 0);
+  const playersResponded = players.attending + players.absent + players.undecided;
+  const parentsResponded = parents.attending + parents.absent + parents.undecided;
+  players.total = playersRes.count ?? 0;
+  parents.total = membersRes.count ?? 0;
+  players.noResponse = Math.max(0, players.total - playersResponded);
+  parents.noResponse = Math.max(0, parents.total - parentsResponded);
+
+  const totalMembers = players.total + parents.total;
   const responded = rows.length;
-  const noResponse = Math.max(0, totalMembers - responded);
   const responseRate =
     totalMembers > 0 ? Math.round((responded / totalMembers) * 100) : null;
 
   return {
-    attending,
-    absent,
-    undecided,
-    noResponse,
+    players,
+    parents,
     canHelpSetup,
     responded,
     totalMembers,

@@ -815,28 +815,26 @@ export default function EventDetailPage() {
         </Card>
       )}
 
-      {/* 出欠集計（練習なしは出欠自体がないため出さない） */}
+      {/* 出欠集計（選手・保護者別。練習なしは出欠自体がないため出さない） */}
       {!isDayOff(event.event_type) && attendanceSummary && (
         <Card>
           <CardContent className="pt-4">
             <h2 className="mb-3 text-sm font-semibold text-gray-700">出欠状況</h2>
-            <div className="grid grid-cols-4 gap-2 text-center">
-              <div>
-                <p className="text-lg font-bold text-green-600">{attendanceSummary.attending}</p>
-                <p className="text-xs text-gray-500">参加</p>
-              </div>
-              <div>
-                <p className="text-lg font-bold text-red-600">{attendanceSummary.absent}</p>
-                <p className="text-xs text-gray-500">不参加</p>
-              </div>
-              <div>
-                <p className="text-lg font-bold text-yellow-600">{attendanceSummary.undecided}</p>
-                <p className="text-xs text-gray-500">未定</p>
-              </div>
-              <div>
-                <p className="text-lg font-bold text-gray-400">{attendanceSummary.noResponse}</p>
-                <p className="text-xs text-gray-500">未回答</p>
-              </div>
+            <div className="space-y-2">
+              {[
+                { label: "選手", counts: attendanceSummary.players },
+                { label: "保護者", counts: attendanceSummary.parents },
+              ].map(({ label, counts }) => (
+                <div key={label} className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-700">{label}</span>
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="font-medium text-green-600">参加 {counts.attending}</span>
+                    <span className="font-medium text-red-600">欠席 {counts.absent}</span>
+                    <span className="font-medium text-yellow-600">未定 {counts.undecided}</span>
+                    <span className="font-medium text-gray-400">未回答 {counts.noResponse}</span>
+                  </div>
+                </div>
+              ))}
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs">
               {attendanceSummary.responseRate !== null ? (
@@ -848,7 +846,7 @@ export default function EventDetailPage() {
               )}
               {isSetupEvent && (
                 <span className="font-medium text-orange-600">
-                  🙋準備OK {attendanceSummary.canHelpSetup}人
+                  🙋準備、運搬OK {attendanceSummary.canHelpSetup}人
                 </span>
               )}
             </div>

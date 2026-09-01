@@ -266,8 +266,8 @@ function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: 
             </span>
           )}
           {attendance.can_help_setup && (
-            <span className="text-xs text-orange-600" title="準備・積込みを手伝えます">
-              🙋準備OK
+            <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
+              🙋準備、運搬OK
             </span>
           )}
         </div>
