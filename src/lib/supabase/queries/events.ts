@@ -138,7 +138,11 @@ export async function deleteEvent(eventId: string) {
   if (error) throw error;
 }
 
-/** 出欠登録（選手） */
+/** 出欠登録（選手）
+ *
+ * 選手1人につき1行（(event_id, player_id) の部分 UNIQUE インデックスで保証）。
+ * 別の保護者が回答済みの場合はその行を上書きする（保護者間で回答を共有）。
+ */
 export async function upsertPlayerAttendance(data: {
   event_id: string;
   team_id: string;
@@ -146,17 +150,18 @@ export async function upsertPlayerAttendance(data: {
   status: string;
   note?: string;
   responded_by: string;
-  can_drive?: boolean;
-  car_capacity?: number;
 }) {
   // player_id ベースの upsert
-  const { data: existing } = await supabase
+  // 存在チェックが失敗したまま INSERT に進むと UNIQUE 違反で別行作成を試みてしまうため、
+  // エラーは握りつぶさず throw する
+  const { data: existing, error: existingError } = await supabase
     .from("event_attendances")
     .select("id")
     .eq("event_id", data.event_id)
     .eq("player_id", data.player_id)
     .limit(1)
     .maybeSingle();
+  if (existingError) throw existingError;
 
   if (existing) {
     const { data: attendance, error } = await supabase
@@ -193,11 +198,9 @@ export async function upsertUserAttendance(data: {
   user_id: string;
   status: string;
   note?: string;
-  can_drive?: boolean;
-  car_capacity?: number;
   can_help_setup?: boolean;
 }) {
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from("event_attendances")
     .select("id")
     .eq("event_id", data.event_id)
@@ -205,6 +208,7 @@ export async function upsertUserAttendance(data: {
     .is("player_id", null)
     .limit(1)
     .maybeSingle();
+  if (existingError) throw existingError;
 
   if (existing) {
     const { data: attendance, error } = await supabase
@@ -212,8 +216,6 @@ export async function upsertUserAttendance(data: {
       .update({
         status: data.status,
         note: data.note,
-        can_drive: data.can_drive,
-        car_capacity: data.car_capacity,
         can_help_setup: data.can_help_setup,
         responded_by: data.user_id,
         responded_at: new Date().toISOString(),

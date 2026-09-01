@@ -38,8 +38,6 @@ interface AttendanceRow {
   user_id: string | null;
   status: string;
   note: string | null;
-  can_drive: boolean | null;
-  car_capacity: number | null;
   can_help_setup: boolean | null;
   players: { name: string; number: number | null; card_photo_url?: string | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
@@ -260,11 +258,6 @@ function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: 
         </div>
         <div className="flex items-center gap-1">
           <span className="text-sm text-gray-700">{displayName}</span>
-          {attendance.can_drive && (
-            <span className="text-xs text-blue-600" title={`乗車${attendance.car_capacity}人`}>
-              🚗{attendance.car_capacity}人
-            </span>
-          )}
           {attendance.can_help_setup && (
             <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
               🙋準備、運搬OK

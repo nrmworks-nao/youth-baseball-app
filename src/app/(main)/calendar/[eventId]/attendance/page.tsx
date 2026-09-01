@@ -48,8 +48,6 @@ interface AttendanceRow {
   user_id: string | null;
   status: string;
   note: string | null;
-  can_drive: boolean | null;
-  car_capacity: number | null;
   can_help_setup: boolean | null;
   players: { name: string; number: number | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
@@ -69,12 +67,12 @@ export default function AttendancePage() {
   // 保護者自身の出欠（ローカルstate）
   const [myLocalStatus, setMyLocalStatus] = useState<UIAttendanceStatus | null>(null);
   const [myNote, setMyNote] = useState("");
-  const [myCanDrive, setMyCanDrive] = useState(false);
-  const [myCarCapacity, setMyCarCapacity] = useState(0);
   const [myCanHelpSetup, setMyCanHelpSetup] = useState(false);
 
   // 子供の出欠（ローカルstate）
   const [childLocalStatuses, setChildLocalStatuses] = useState<Record<string, UIAttendanceStatus | null>>({});
+  // 子供ごとの回答済みフラグ（別の保護者による回答も含む）
+  const [childAnswered, setChildAnswered] = useState<Record<string, boolean>>({});
 
   // 送信状態
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,16 +106,15 @@ export default function AttendancePage() {
       if (myAttendance) {
         setMyLocalStatus((STATUS_MAP_FROM_DB[myAttendance.status] || "undecided") as UIAttendanceStatus);
         setMyNote(myAttendance.note || "");
-        setMyCanDrive(myAttendance.can_drive || false);
-        setMyCarCapacity(myAttendance.car_capacity || 0);
         setMyCanHelpSetup(myAttendance.can_help_setup || false);
       } else {
         setMyLocalStatus(null);
       }
 
-      // 子供の既存出欠情報を復元
+      // 子供の既存出欠情報を復元（他の保護者が回答した分もプリフィルする）
       if (childData.length > 0) {
         const statuses: Record<string, UIAttendanceStatus | null> = {};
+        const answered: Record<string, boolean> = {};
         for (const child of childData) {
           if (!child.players) continue;
           const att = (attendanceData as AttendanceRow[]).find(
@@ -126,8 +123,10 @@ export default function AttendancePage() {
           statuses[child.players.id] = att
             ? (STATUS_MAP_FROM_DB[att.status] || "undecided") as UIAttendanceStatus
             : null;
+          answered[child.players.id] = att != null;
         }
         setChildLocalStatuses(statuses);
+        setChildAnswered(answered);
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -173,8 +172,6 @@ export default function AttendancePage() {
             user_id: userId,
             status: STATUS_MAP_TO_DB[myLocalStatus],
             note: myNote.trim() || undefined,
-            can_drive: myCanDrive,
-            car_capacity: myCanDrive ? myCarCapacity : 0,
             // 参加以外に変えた場合は手伝いフラグを落とす（集計の不整合防止）
             can_help_setup: myLocalStatus === "attending" && myCanHelpSetup,
           })
@@ -264,35 +261,6 @@ export default function AttendancePage() {
               ))}
             </div>
 
-            {/* 車出し */}
-            <div className="space-y-2 rounded-lg bg-gray-50 p-3">
-              <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  className="rounded border-gray-300"
-                  checked={myCanDrive}
-                  onChange={(e) => setMyCanDrive(e.target.checked)}
-                  disabled={isRsvpClosed}
-                />
-                車出し可能
-              </label>
-              {myCanDrive && (
-                <div className="flex items-center gap-2 pl-6">
-                  <label className="text-xs text-gray-500">乗車可能人数:</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10}
-                    className="w-16 rounded border border-gray-300 px-2 py-1 text-sm"
-                    value={myCarCapacity}
-                    onChange={(e) => setMyCarCapacity(Number(e.target.value))}
-                    disabled={isRsvpClosed}
-                  />
-                  <span className="text-xs text-gray-500">人</span>
-                </div>
-              )}
-            </div>
-
             {/* 準備手伝い（練習試合・公式戦のみ） */}
             {isSetupEvent && (
               <div className="space-y-1 rounded-lg bg-gray-50 p-3">
@@ -343,6 +311,11 @@ export default function AttendancePage() {
                       {player.name}
                       {player.number != null && (
                         <span className="ml-1 text-xs text-gray-400">（背番号{player.number}）</span>
+                      )}
+                      {childAnswered[player.id] && (
+                        <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-medium text-green-700">
+                          回答済み
+                        </span>
                       )}
                     </p>
                     <div className="flex gap-2">
