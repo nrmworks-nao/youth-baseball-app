@@ -473,9 +473,10 @@ export default function GameEditPage() {
                   </tr>
                 </thead>
                 <tbody>
+                  {/* 先攻（上段） */}
                   <tr className="border-b border-gray-100">
                     <td className="px-2 py-1 text-left text-xs font-medium text-gray-700">
-                      自チーム
+                      {formData.is_home ? "相手" : "自チーム"}
                     </td>
                     {inningScores.map((is, i) => (
                       <td key={is.inning} className="px-0.5 py-2">
@@ -484,20 +485,27 @@ export default function GameEditPage() {
                           min="0"
                           max="99"
                           className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
-                          value={is.score_team}
+                          value={formData.is_home ? is.score_opponent : is.score_team}
                           onChange={(e) =>
-                            updateInningScore(i, "score_team", e.target.value)
+                            updateInningScore(
+                              i,
+                              formData.is_home ? "score_opponent" : "score_team",
+                              e.target.value
+                            )
                           }
                         />
                       </td>
                     ))}
                     <td className="px-1 py-2 text-center text-sm font-bold text-gray-900">
-                      {formData.score_team || "0"}
+                      {formData.is_home
+                        ? formData.score_opponent || "0"
+                        : formData.score_team || "0"}
                     </td>
                   </tr>
+                  {/* 後攻（下段） */}
                   <tr>
                     <td className="px-2 py-1 text-left text-xs font-medium text-gray-700">
-                      相手
+                      {formData.is_home ? "自チーム" : "相手"}
                     </td>
                     {inningScores.map((is, i) => (
                       <td key={is.inning} className="px-0.5 py-2">
@@ -506,15 +514,21 @@ export default function GameEditPage() {
                           min="0"
                           max="99"
                           className="w-12 min-h-[44px] rounded border border-gray-200 px-1 py-2 text-center text-sm"
-                          value={is.score_opponent}
+                          value={formData.is_home ? is.score_team : is.score_opponent}
                           onChange={(e) =>
-                            updateInningScore(i, "score_opponent", e.target.value)
+                            updateInningScore(
+                              i,
+                              formData.is_home ? "score_team" : "score_opponent",
+                              e.target.value
+                            )
                           }
                         />
                       </td>
                     ))}
                     <td className="px-1 py-1 text-center text-sm font-bold text-gray-900">
-                      {formData.score_opponent || "0"}
+                      {formData.is_home
+                        ? formData.score_team || "0"
+                        : formData.score_opponent || "0"}
                     </td>
                   </tr>
                 </tbody>

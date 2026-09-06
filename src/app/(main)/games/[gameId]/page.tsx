@@ -196,30 +196,36 @@ export default function GameDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
+                    {/* 先攻（上段） */}
                     <tr className="border-b border-gray-100">
                       <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
-                        自チーム
+                        {game.is_home ? game.opponent_name : "自チーム"}
                       </th>
                       {game.inning_scores.map((is: InningScore) => (
                         <td key={is.inning} className="px-1 py-1.5 text-gray-900">
-                          {is.score_team}
+                          {game.is_home ? is.score_opponent : is.score_team}
                         </td>
                       ))}
                       <td className="px-2 py-1.5 font-bold text-gray-900">
-                        {game.score_team ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_team, 0)}
+                        {game.is_home
+                          ? game.score_opponent ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_opponent, 0)
+                          : game.score_team ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_team, 0)}
                       </td>
                     </tr>
+                    {/* 後攻（下段） */}
                     <tr>
                       <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
-                        {game.opponent_name}
+                        {game.is_home ? "自チーム" : game.opponent_name}
                       </th>
                       {game.inning_scores.map((is: InningScore) => (
                         <td key={is.inning} className="px-1 py-1.5 text-gray-900">
-                          {is.score_opponent}
+                          {game.is_home ? is.score_team : is.score_opponent}
                         </td>
                       ))}
                       <td className="px-2 py-1.5 font-bold text-gray-900">
-                        {game.score_opponent ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_opponent, 0)}
+                        {game.is_home
+                          ? game.score_team ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_team, 0)
+                          : game.score_opponent ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_opponent, 0)}
                       </td>
                     </tr>
                   </tbody>
