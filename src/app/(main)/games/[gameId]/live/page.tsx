@@ -850,6 +850,8 @@ export default function LiveScoreBookPage() {
         inning_scores: [],
         score_team: 0,
         score_opponent: 0,
+        live_inning: state.currentInning,
+        live_half: state.currentHalf,
       });
       setGameState(state);
     },
@@ -996,14 +998,16 @@ export default function LiveScoreBookPage() {
     }
   }, [pendingStart, startLiveGame]);
 
-  // ---- 得点欄（games.inning_scores / score_*）をライブ状態と同期 ----
-  // 相手の攻撃の得点はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
+  // ---- 得点欄（games.inning_scores / score_*）と現在位置（live_inning / live_half）をライブ状態と同期 ----
+  // 相手の攻撃の得点と攻守交代はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
   const persistLineScore = useCallback(
     async (state: LiveGameState) => {
       await updateGame(gameId, {
         inning_scores: toInningScoreTable(state),
         score_team: state.scoreTeam,
         score_opponent: state.scoreOpponent,
+        live_inning: state.currentInning,
+        live_half: state.currentHalf,
       });
     },
     [gameId]

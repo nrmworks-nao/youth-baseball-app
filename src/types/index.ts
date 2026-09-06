@@ -313,6 +313,9 @@ export interface Game {
   game_date: string;
   /** 試合開始時間（任意）。DB の TIME 型を "HH:MM:SS" 文字列で受ける */
   start_time?: string;
+  /** ライブスコア入力中の現在位置（進行中のみ。終了時は null） */
+  live_inning?: number | null;
+  live_half?: "top" | "bottom" | null;
   venue?: string;
   game_type: GameType;
   result?: GameResult;

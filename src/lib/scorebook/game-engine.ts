@@ -909,17 +909,41 @@ export function rebuildStateFromPlays(
   const lastPlay = plays.length > 0 ? plays[plays.length - 1] : null;
 
   // 現在位置: 最後のプレーの半イニング。3アウトで終わっていれば次の半イニングへ進める
-  // 注意: 相手の攻撃終了直後（次の自チームのプレーがまだ無い）に再開すると
-  // 相手の攻撃中として復元される。その場合は「攻守交代」を押して続行する。
+  // （UI 側の advanceInning は React の状態にしか反映されないため、ここで再適用する）。
+  // 3アウトが試合終了条件を満たしている場合は進めず、3アウトのまま復元する
+  // （終了処理が失敗した試合をメニューの「試合終了」で確定し直せるようにする）
   let position: { inning: number; half: InningHalf } = lastPlay
     ? { inning: lastPlay.inning, half: lastPlay.inning_half }
     : { inning: 1, half: "top" };
   let outs = lastPlay?.outs_after ?? 0;
   let runners: RunnerState = lastPlay ? { ...lastPlay.runners_after } : { ...EMPTY_RUNNERS };
   if (lastPlay && outs >= 3) {
-    position = nextHalf(position.inning, position.half);
-    outs = 0;
-    runners = { ...EMPTY_RUNNERS };
+    const endedState: LiveGameState = {
+      ...state,
+      currentInning: position.inning,
+      currentHalf: position.half,
+      outs,
+      scoreTeam: lastPlay.score_team_after,
+      scoreOpponent: lastPlay.score_opponent_after,
+    };
+    if (!isGameOver(endedState)) {
+      position = nextHalf(position.inning, position.half);
+      outs = 0;
+      runners = { ...EMPTY_RUNNERS };
+    }
+  }
+
+  // ライブ入力中に都度保存している現在位置（games.live_inning / live_half）が
+  // プレー記録から求めた位置より進んでいれば、そちらを採用する。
+  // 相手の攻撃の終了（攻守交代）はプレー記録に残らないため、攻守交代直後の再開ではこれが唯一の復元元。
+  // 保存されていない・遅れている場合はプレー記録側の位置にフォールバックする
+  if (game.live_inning && game.live_half) {
+    const persistedIndex = halfIndex(game.live_inning, game.live_half);
+    if (persistedIndex > halfIndex(position.inning, position.half)) {
+      position = { inning: game.live_inning, half: game.live_half };
+      outs = 0;
+      runners = { ...EMPTY_RUNNERS };
+    }
   }
 
   // 自チームの半イニングごとの累積得点（プレー記録の最後の値）

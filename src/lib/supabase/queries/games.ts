@@ -130,6 +130,9 @@ export async function updateGame(
     inning_scores: InningScore[];
     notes: string;
     status: "scheduled" | "in_progress" | "completed" | "cancelled";
+    /** ライブ入力中の現在位置（終了時は null でクリア） */
+    live_inning: number | null;
+    live_half: "top" | "bottom" | null;
   }>
 ) {
   const { data: game, error } = await supabase
