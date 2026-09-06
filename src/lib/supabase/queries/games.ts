@@ -27,6 +27,35 @@ export async function getGames(teamId: string) {
   return (data as Game[]).map(withNormalizedInningScores);
 }
 
+/** ダッシュボード表示用の試合要約（進行中・最新結果） */
+export type GameSummary = Pick<
+  Game,
+  | "id"
+  | "opponent_name"
+  | "game_date"
+  | "start_time"
+  | "game_type"
+  | "status"
+  | "result"
+  | "score_team"
+  | "score_opponent"
+  | "is_home"
+>;
+
+/** 進行中（status = in_progress）の試合一覧を取得する（ダッシュボード用） */
+export async function getInProgressGames(teamId: string): Promise<GameSummary[]> {
+  const { data, error } = await supabase
+    .from("games")
+    .select(
+      "id, opponent_name, game_date, score_team, score_opponent, status, start_time, is_home, game_type"
+    )
+    .eq("team_id", teamId)
+    .eq("status", "in_progress")
+    .order("game_date", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as GameSummary[];
+}
+
 /** 試合詳細取得 */
 export async function getGame(gameId: string) {
   const { data, error } = await supabase

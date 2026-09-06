@@ -6,8 +6,10 @@ import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { usePermission } from "@/hooks/usePermission";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
+import { getInProgressGames, type GameSummary } from "@/lib/supabase/queries/games";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import {
   getTeamChallenges,
@@ -15,14 +17,27 @@ import {
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
-import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
+import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
 import type {
   PostPriority,
   LatestPost,
   TeamPinnedProduct,
   TeamChallenge,
+  GameType,
 } from "@/types";
+
+const GAME_TYPE_LABEL: Record<GameType, string> = {
+  practice: "練習試合",
+  tournament: "大会",
+  league: "リーグ戦",
+};
+
+const GAME_TYPE_VARIANT: Record<GameType, "practice" | "game" | "default"> = {
+  practice: "practice",
+  tournament: "game",
+  league: "default",
+};
 
 const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
   practice: { label: "練習", className: "bg-green-100 text-green-700" },
@@ -69,8 +84,13 @@ function EventTypeBadge({ type }: { type: string }) {
 }
 
 export default function HomePage() {
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { canManageScorebook } = usePermission(
+    currentMembership?.permission_group ?? null,
+    currentMembership?.is_admin ?? false
+  );
   const [latestPosts, setLatestPosts] = useState<LatestPost[]>([]);
+  const [inProgressGames, setInProgressGames] = useState<GameSummary[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [upcomingEvents, setUpcomingEvents] = useState<{
     id: string;
@@ -92,15 +112,17 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, events, pinned, challenges, myGoals] = await Promise.all([
+      const [posts, count, events, pinned, challenges, myGoals, liveGames] = await Promise.all([
         getLatestPosts(currentTeam.id, 3),
         getUnreadCount(currentTeam.id, user.id),
         getUpcomingEventsWithMeeting(currentTeam.id, 3),
         getTeamPinnedProducts(currentTeam.id),
         getTeamChallenges(currentTeam.id),
         getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
+        getInProgressGames(currentTeam.id),
       ]);
       setLatestPosts(posts);
+      setInProgressGames(liveGames);
       setUnreadCount(count);
       setUpcomingEvents(events);
       setPinnedProducts(pinned.slice(0, 3));
@@ -119,6 +141,67 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0 lg:p-6 2xl:grid-cols-3">
+      {/* 進行中の試合（ある場合のみ、グリッド全幅で目立たせる） */}
+      {inProgressGames.length > 0 && (
+        <Card className="border-green-300 lg:col-span-full">
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-green-500"
+                aria-hidden="true"
+              />
+              <CardTitle className="text-green-700">試合中</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {inProgressGames.map((game) => {
+                // ライブ入力はスコアブック管理権限が必要なため、権限がなければ試合詳細へ案内する
+                const canContinue = canManageScorebook();
+                return (
+                  <div
+                    key={game.id}
+                    className="rounded-lg border border-green-100 bg-green-50/50 p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
+                        {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                      </Badge>
+                      <span className="text-xs text-gray-500">
+                        {game.game_date}
+                        {game.start_time && ` ${formatTimeHm(game.start_time)}`}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-sm font-medium text-gray-900">
+                      {currentTeam?.name ?? "自チーム"} vs {game.opponent_name}
+                    </p>
+                    <div className="mt-1 flex items-center justify-center gap-3">
+                      <span className="text-3xl font-bold text-gray-900">
+                        {game.score_team ?? 0}
+                      </span>
+                      <span className="text-lg font-bold text-gray-400">-</span>
+                      <span className="text-3xl font-bold text-gray-900">
+                        {game.score_opponent ?? 0}
+                      </span>
+                    </div>
+                    <Link
+                      href={canContinue ? `/games/${game.id}/live` : `/games/${game.id}`}
+                      className={`mt-2 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-bold transition-colors ${
+                        canContinue
+                          ? "bg-green-600 text-white hover:bg-green-700"
+                          : "border border-green-600 bg-white text-green-700 hover:bg-green-50"
+                      }`}
+                    >
+                      {canContinue ? "試合を続ける" : "試合詳細を見る"}
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* 直近の予定 */}
       <Card>
         <CardHeader>
