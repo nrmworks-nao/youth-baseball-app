@@ -189,10 +189,8 @@ CREATE POLICY "post_comments_delete" ON post_comments FOR DELETE USING (
 --    （is_active + (director / coach OR is_admin)、USING / WITH CHECK 明示、TO authenticated）。
 --    本ファイルの旧定義は削除済み（単独で再適用しても最新定義は巻き戻らない）。
 
-DROP POLICY IF EXISTS "games_delete" ON games;
-CREATE POLICY "games_delete" ON games FOR DELETE USING (
-  team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND (permission_group = 'director' OR is_admin = true))
-);
+-- ※ games_delete の最新定義は 20260907000002_fix_games_delete_policy.sql
+--    （is_active + (director / coach OR is_admin)、TO authenticated）。本ファイルの旧定義は削除済み。
 
 -- ============================================================
 -- game_scorebook_images

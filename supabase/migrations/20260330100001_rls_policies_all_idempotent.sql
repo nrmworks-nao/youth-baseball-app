@@ -135,8 +135,8 @@ CREATE POLICY "games_select_team" ON games FOR SELECT USING (team_id IN (SELECT 
 -- ※ games_insert / games_update の最新定義は 20260906000002_fix_pbp_write_policies_admin.sql
 --    （is_active + (director / coach OR is_admin)、USING / WITH CHECK 明示、TO authenticated）。
 --    本ファイルの旧定義は削除済み（単独で再適用しても最新定義は巻き戻らない）。
-DROP POLICY IF EXISTS "games_delete" ON games;
-CREATE POLICY "games_delete" ON games FOR DELETE USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group IN ('system_admin', 'team_admin')));
+-- ※ games_delete の最新定義は 20260907000002_fix_games_delete_policy.sql
+--    （is_active + (director / coach OR is_admin)、TO authenticated）。本ファイルの旧定義は削除済み。
 
 DROP POLICY IF EXISTS "game_scorebook_images_select_team" ON game_scorebook_images;
 CREATE POLICY "game_scorebook_images_select_team" ON game_scorebook_images FOR SELECT USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));

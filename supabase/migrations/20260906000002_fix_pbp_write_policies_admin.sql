@@ -39,7 +39,7 @@
 --   7. game_play_by_play / game_substitutions の UPDATE ポリシーはアプリからは使用しない（プレー記録は
 --      追記 + Undo の DELETE のみ）。本番に存在するため同じ条件で作り直して揃えるが、将来も UPDATE を
 --      使う予定がなければ削除（DROP のみ）して改竄面を狭める候補。
---   8. games_delete は 20260403000001 の定義（director OR is_admin）が本番と一致しているため変更しない。
+--   8. games_delete は本ファイルでは変更しない（その後 20260907000002 で同じ主体条件に揃えた）。
 --
 -- 20260502000005 の pbp_insert_team / pbp_delete_team / subs_insert_team / games_update の定義は本ファイルで
 -- 置換済み。20260502000005 側は該当定義を削除して注記に置き換えてあるため、20260502000005 を単独で
