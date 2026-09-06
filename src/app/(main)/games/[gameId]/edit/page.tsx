@@ -57,6 +57,7 @@ export default function GameEditPage() {
     score_team: "",
     score_opponent: "",
     notes: "",
+    is_home: false,
   });
   const [innings, setInnings] = useState(7);
   const [inningScores, setInningScores] = useState<InningScoreEntry[]>(
@@ -104,6 +105,7 @@ export default function GameEditPage() {
           score_team: gameData.score_team != null ? String(gameData.score_team) : "",
           score_opponent: gameData.score_opponent != null ? String(gameData.score_opponent) : "",
           notes: gameData.notes ?? "",
+          is_home: gameData.is_home ?? false,
         });
 
         // イニングスコアの初期値をセット
@@ -237,6 +239,7 @@ export default function GameEditPage() {
         score_opponent: parseInt(formData.score_opponent) || 0,
         inning_scores: parsedInningScores,
         notes: formData.notes || undefined,
+        is_home: formData.is_home,
       });
 
       // ラインナップ更新: 既存を削除して再登録
@@ -365,6 +368,34 @@ export default function GameEditPage() {
                 { value: "league", label: "リーグ戦" },
               ]}
             />
+            {/* 先攻・後攻 */}
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-700">先攻・後攻</label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, is_home: false })}
+                  className={`min-h-[44px] flex-1 rounded-md border px-3 py-2 text-xs font-medium ${
+                    !formData.is_home
+                      ? "border-green-500 bg-green-50 text-green-700"
+                      : "border-gray-200 text-gray-600"
+                  }`}
+                >
+                  先攻（表から攻撃）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, is_home: true })}
+                  className={`min-h-[44px] flex-1 rounded-md border px-3 py-2 text-xs font-medium ${
+                    formData.is_home
+                      ? "border-green-500 bg-green-50 text-green-700"
+                      : "border-gray-200 text-gray-600"
+                  }`}
+                >
+                  後攻（裏から攻撃）
+                </button>
+              </div>
+            </div>
             <Select
               label="試合結果"
               value={formData.result}

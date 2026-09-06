@@ -129,6 +129,8 @@ export async function updateGame(
     score_opponent: number;
     inning_scores: InningScore[];
     notes: string;
+    /** 自チームが後攻なら true */
+    is_home: boolean;
     status: "scheduled" | "in_progress" | "completed" | "cancelled";
     /** ライブ入力中の現在位置（終了時は null でクリア） */
     live_inning: number | null;
