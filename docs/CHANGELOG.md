@@ -55,7 +55,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### ドキュメント補記
 
-- `20260901000005`〜`20260901000008`（`games.result` / `games.game_type` の正規化と CHECK 制約、`player_fitness_records` の一意制約、`event_attendances.can_help_setup`）は、doc-updater を通さず `main` に入った 7 コミット（`357b710..f4b35aa`）に含まれており CHANGELOG に未記録。本番適用順序を読み取れる唯一の一覧である ARCHITECTURE 5章にのみバックフィルした（該当機能の CHANGELOG セクションは出所情報〔ブランチ・レビュー結果〕を持つため、本セクションには統合していない）
+- `20260901000005`〜`20260901000008`（`games.result` / `games.game_type` の正規化と CHECK 制約、`player_fitness_records` の一意制約、`event_attendances.can_help_setup`）は、doc-updater を通さず `main` に入った 7 コミット（`357b710..f4b35aa`）に含まれており、本セクション作成時点では CHANGELOG に未記録だった（ARCHITECTURE 5章にのみバックフィル）。**2026-09-07 に「[Unreleased] - 2026-09-01（未記録コミットの追記）」セクションとして追記済み**
+
+---
+
+## [Unreleased] - 2026-09-01（未記録コミットの追記: LINEログイン修正・試合データの正規化・体力測定の一括入力・カレンダー改善）
+
+> **過去の未記録コミットを 2026-09-07 に追記したセクション。** `main` に直接入った 7 コミット（`357b710..f4b35aa`、いずれも 2026-09-01）で、doc-updater を通していないため当時の CHANGELOG に記録がなかった。ブランチ名・レビュー結果の記録はなく、内容は各コミットメッセージから起こしている。関連マイグレーション `20260901000005`〜`20260901000008` は ARCHITECTURE 5章に記載済み。
+
+### Added
+
+- **F-KIDS 体力測定の一括入力**（`965e926`、`supabase/migrations/20260901000007_player_fitness_records_unique.sql`）: キッズメニューに「体力測定」（`/kids/fitness`）を追加。トップページは測定日×種目ごとの入力済み人数一覧（タップで編集へ）、一括入力画面（`/kids/fitness/bulk-entry`）は日付・種目を選んでチーム全選手の記録をまとめて入力（学年ごとのセクション表示〔高学年順→フリガナ順〕、既存記録のプリフィル、空欄はスキップ、テンキー入力対応）。`POST /api/players/fitness/bulk` を新設し、Bearer 認証 + 在籍/権限チェック（director / coach / is_admin）+ 選手の所属チーム検証のうえ service_role で一括 UPSERT（同日・同選手は該当種目カラムのみ上書き）。UPSERT 用に `(player_id, measured_at)` の UNIQUE 制約を追加。種目定義（ラベル・単位・step）を `src/lib/utils/fitness-fields.ts` に共通化
+- **F-CAL 準備手伝いトグルと参加人数表示**（`6e45b13`、`supabase/migrations/20260901000008_event_attendances_can_help_setup.sql`）: `event_attendances.can_help_setup`（デフォルト false）を追加。出欠回答画面では練習試合・公式戦のみ「準備・積込みを手伝えます」トグルを表示（出欠が「参加」のときのみ操作可）。参加者リストに手伝い可能な保護者のバッジ、イベント詳細に参加/不参加/未定/未回答の人数・回答率・準備OK人数を表示
+
+### Changed
+
+- **F-CAL 出欠状況の選手・保護者別表示**（`546416c`）: イベント詳細の出欠状況カードを選手/保護者の2行に分割（参加者リストの部員/保護者セクションと数字が対応するように）。ラベルを「準備・積込みを手伝えます」→「準備、荷物の運搬可能」、バッジを「🙋準備OK」→「🙋準備、運搬OK」に変更
+- **F-CAL 車出し項目の削除**（`f4b35aa`）: 出欠回答画面の「車出し可能」チェックボックスと乗車人数入力、参加者リストの「🚗車出し」バッジを削除（`event_attendances.can_drive` / `car_capacity` カラムは DB に残置）
+
+### Fixed
+
+- **LINE ログイン後「準備中...」で止まる問題**（`1437206`）: LINE アプリ内ブラウザで認証 Cookie 設定後にクライアント処理が応答せず止まる（開き直すとログイン済み）事象への対策。supabase-js の `detectSessionInUrl` を無効化（LIFF コールバック URL のトークン片を初期化時にロックを握ったまま誤処理する経路を遮断。本アプリは URL からのセッション検出を使用していない）、`setSession` を4秒で見切って遷移を優先、`/api/auth/line` への fetch に15秒タイムアウト、ログイン画面に20秒のウォッチドッグ（応答がない場合はフォーム表示に落として再試行可能に）
+- **勝敗集計に反映されない不正な `games.result` 値**（`0fa9b53`、`supabase/migrations/20260901000005_games_result_normalize_and_check.sql`）: SQL で直接登録された試合の `result = 'loss'`（アプリの正値は `'lose'`）が勝敗サマリーに集計されず「0勝 0敗 0引分」と表示されていた。`'loss'` を `'lose'` に正規化し、再発防止の CHECK 制約（NULL / win / lose / draw のみ許可）を追加
+- **練習試合のバッジ表示とフィルタ**（`f195857`、`supabase/migrations/20260901000006_games_game_type_normalize_and_check.sql`）: SQL で直接登録された `game_type = 'practice_game'`（正値は `'practice'`）が種別バッジのマップと「練習試合」フィルタのいずれにも一致せず、バッジ空白・絞り込み不可になっていた。`'practice_game'` → `'practice'`、`'official'` → `'tournament'` に正規化して CHECK 制約を追加し、一覧のバッジに型定義外の値でも空にならないフォールバックを追加
+- **選手の出欠の保護者間共有**（`f4b35aa`）: 選手の出欠に「回答済み」バッジを表示（別の保護者の回答もプリフィル済みと分かるように）。出欠 upsert の存在チェックエラーを握りつぶさないよう修正（失敗時に UNIQUE 違反の INSERT へ進むのを防止）。調査結果: 選手の出欠は `(event_id, player_id)` の部分 UNIQUE インデックスで選手1人=1行が DB レベルで保証されており、重複行・重複カウントは無い
+
+### 本番適用（2026-09-01 実施済み）
+
+- [x] `20260901000005_games_result_normalize_and_check.sql`
+- [x] `20260901000006_games_game_type_normalize_and_check.sql`
+- [x] `20260901000007_player_fitness_records_unique.sql`
+- [x] `20260901000008_event_attendances_can_help_setup.sql`
 
 ---
 
