@@ -117,12 +117,13 @@ youth-baseball-app/
 │   │   ├── gemini/              # Gemini API クライアント・プロンプト
 │   │   │   ├── client.ts        # REST APIクライアント（callGemini・fetchImageAsBase64）
 │   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
+│   │   ├── constants/           # 定数（baseball.ts〔守備位置〕、game-labels.ts〔試合種別・勝敗の表示ラベル〕）
 │   │   ├── scorebook/           # スコアブックゲームエンジン（F-SCR-004）
 │   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数）
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -413,18 +414,41 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
 
 #### リアルタイムスコアブック入力（F-SCR-004）
 
+自チームの攻撃（先攻=表 / 後攻=裏、`isTeamBatting(half, isHome)` で判定）は打席ごとにプレー記録を積み、相手チームの攻撃は得点の増減のみを `games` 行に書く非対称な構成。相手の半イニングはプレー記録に残らないため、`games.inning_scores` / `score_team` / `score_opponent` が「ライブ中の得点表」兼「再開時の復元元」になる（ADR-0043）。
+
 ```
-クライアント（director/coach のみ、/games/[gameId]/live）
-  → src/lib/scorebook/game-engine.ts（純粋関数・React非依存）
-    → createInitialState / recordPitch / recordAtBatResult / recordStolenBase
-    → recordSubstitution / advanceInning / undoLastPlay / rebuildStateFromPlays
-  → src/lib/supabase/queries/scorebook-live.ts
-    → savePlayByPlay: game_play_by_play テーブルへプレー記録
-    → saveSubstitution: game_substitutions テーブルへ交代記録
-    → updateGameStatus: games テーブルの status 更新
-  ← 中断・再開時: rebuildStateFromPlays でDB上のプレーバイプレーから状態を復元
-  → 試合終了時: finalizeGameStats → player_game_stats テーブルへ成績保存
+クライアント（director / coach / is_admin、在籍中のみ、/games/[gameId]/live）
+  ├─ 初期ロード: 権限ゲート → games.status で分岐
+  │    completed / cancelled / スタメン未登録 → 案内パネル（BlockedPanel）を出して開始しない
+  │    得点が登録済みの scheduled  → 確認パネル（得点欄の初期化に同意した場合のみ開始）
+  │    scheduled                  → updateGame で status = in_progress + 得点欄を初期化
+  │    in_progress                → rebuildStateFromPlays で復元（下記）
+  │
+  ├─ 自チームの攻撃
+  │  → src/lib/scorebook/game-engine.ts（純粋関数・React非依存）
+  │    → createInitialState / recordPitch / recordAtBatResult / recordStolenBase
+  │    → recordSubstitution / advanceInning / undoLastPlay / isGameOver
+  │  → src/lib/supabase/queries/scorebook-live.ts
+  │    → savePlayByPlay:   game_play_by_play へプレー記録
+  │    → saveSubstitution: game_substitutions へ交代記録（列名は Row 型でマッピング、ADR-0044）
+  │    → deletePlayByPlay: Undo（3アウト目の取り消しは攻守交代前の半イニングへ戻す）
+  │
+  └─ 相手チームの攻撃（打席入力の代わりに得点の +/− と「攻守交代」）
+     → recordOpponentRun / advanceInning（最終回は isGameOver 判定 → 確認ダイアログ）
+     → toInningScoreTable（累積スナップショットの差分。先攻・後攻に依存しない）
+     → updateGame: games.inning_scores / score_team / score_opponent を都度保存
+
+中断・再開: rebuildStateFromPlays(game, lineups, plays, subs)
+  自チームの得点・打者・走者 = game_play_by_play の最終行（3アウトなら次の半イニングへ進める）
+  相手チームの得点         = games.inning_scores（プレー記録には無い）
+  ※ 相手の攻撃終了直後（次の自チームのプレーがまだ無い）に再開すると相手の攻撃中として
+     復元されるため、「攻守交代」を押し直して続行する（既知の制約）
+
+試合終了: finalizeGameStats → player_game_stats へ成績保存 + games へ結果・スコア確定
+  ※ 試合を終わらせた最後のプレーを含む配列を明示的に渡す（state のクロージャには含まれないため）
 ```
+
+保存失敗時は `describeSaveError()` がエラーコード（`42501` / `23503` / `PGRST204` 等）のみを日本語説明に写像して表示する。テーブル名を含む生のエラーメッセージは画面に出さない。
 
 #### 試合速報・結果共有（F-SCR-005）
 
@@ -443,6 +467,19 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
 チームメンバー（認証済み）
   → /games/[gameId] の「共有」ボタン
   → is_public = true に設定 → 公開URL（/public/games/[gameId]）をコピー or LINE共有
+```
+
+#### ホーム（ダッシュボード）の試合セクション
+
+```
+/home（クライアントコンポーネント）
+  → Promise.all で並列取得（連絡・予定・ピン留め商品・チャレンジ・目標に加えて）
+    → getInProgressGames(teamId)          : status = 'in_progress'、game_date 降順
+    → getRecentCompletedGames(teamId, 3)  : status = 'completed'、game_date 降順 → created_at 降順
+    どちらも GAME_SUMMARY_COLUMNS（= GameSummary 型と対）で必要列のみ取得
+  → 「試合中」カード（該当時のみグリッド全幅）
+    → canManageScorebook() で遷移先を分岐: /games/{id}/live（続行）or /games/{id}（閲覧）
+  → 「最新の試合結果」カード → 各行 Link で /games/{id}
 ```
 
 #### LINE通知・アプリ内通知（F-NOTIF-001〜003）
@@ -531,19 +568,19 @@ DB 側の表記ゆれ解消:
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール | Phase 2 |
-| `event_attendances` | 出欠回答（選手・保護者） | Phase 2 |
+| `event_attendances` | 出欠回答（選手・保護者。`can_help_setup`〔準備手伝いフラグ〕カラム追加） | Phase 2 |
 | `posts` | 連絡投稿 | Phase 2 |
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録（status/total_innings/is_home/is_public/share_token カラム追加） | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕カラム追加。`result` / `game_type` に CHECK 制約） | Phase 3 |
 | `game_lineups` | 試合スタメン・打順 | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
-| `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等） | Phase 3 追加 |
-| `game_substitutions` | 選手交代記録 | Phase 3 追加 |
+| `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等）。**自チームの攻撃のみ**を記録し、相手チームの得点は `games.inning_scores` 側で管理する（ADR-0043）。列名は本番の実スキーマが正で TypeScript 型と異なる（ADR-0044） | Phase 3 追加 |
+| `game_substitutions` | 選手交代記録。列名は本番の実スキーマが正（`half` / `sub_type` / `new_batting_order` / `new_position`）で、`Substitution` 型との変換は `scorebook-live.ts` の Row マッピングが担う（ADR-0044） | Phase 3 追加 |
 | `player_game_stats` | 選手の試合成績 | Phase 3 |
 | `player_measurements` | 身体測定記録 | Phase 3 |
-| `player_fitness_records` | 体力測定記録 | Phase 3 |
+| `player_fitness_records` | 体力測定記録（`(player_id, measured_at)` の一意制約あり。一括入力の UPSERT で使用） | Phase 3 |
 | `badge_definitions` | バッジ定義（プリセット + カスタム） | Phase 4 |
 | `player_badges` | 選手のバッジ獲得記録 | Phase 4 |
 | `player_milestones` | 成長マイルストーン | Phase 4 |
@@ -585,14 +622,14 @@ DB 側の表記ゆれ解消:
 |-----------|------|
 | `20260330000001_phase1_auth_team_base.sql` | 認証・チーム基盤（users, teams, team_members, players, user_children） |
 | `20260330000002_phase2_calendar_posts.sql` | カレンダー・連絡（events, event_attendances, posts, post_*） |
-| `20260330000003_phase3_games_stats.sql` | 試合・成績（games, game_*, player_measurements, player_fitness_records） |
+| `20260330000003_phase3_games_stats.sql` | 試合・成績（games, game_*, player_measurements, player_fitness_records）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260330000004_phase4_kids_features.sql` | キッズ機能（badge_*, player_badges, milestones, reviews, goals, awards等） |
 | `20260330000005_phase5_albums.sql` | アルバム（albums, album_photos, photo_likes） |
 | `20260330000005b_storage_buckets.sql` | Supabase Storageバケット作成 |
 | `20260330000006_phase6_accounting.sql` | 会計（fee_settings, invoices, invoice_items, payments, ledger_entries） |
 | `20260330000007_phase7_shop.sql` | ショップ（shop_*, team_pinned_products） |
 | `20260330000008_phase8_inter_team_notifications.sql` | チーム間連携・通知（team_profiles, team_line_config, inter_team_*, notifications） |
-| `20260330100001_rls_policies_all_idempotent.sql` | 全テーブルのRLSポリシー（べき等） |
+| `20260330100001_rls_policies_all_idempotent.sql` | 全テーブルのRLSポリシー（べき等）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260331000001_invite_member_registration.sql` | 招待・メンバー登録フロー |
 | `20260331000002_rls_invite_member_registration.sql` | 招待・登録フロー用RLSポリシー |
 | `20260331000003_notification_settings.sql` | 通知設定カラム追加 |
@@ -603,16 +640,16 @@ DB 側の表記ゆれ解消:
 | `20260331000008_team_branding.sql` | チームブランディング（banner_url等） |
 | `20260331_fix_missing_columns.sql` | 不足カラム修正 |
 | `20260401000001_redesign_role_system.sql` | ロール設計の全面見直し（v3.0移行: permission_group 8役割 + is_admin） |
-| `20260402000001_fix_rls_role_names.sql` | RLSポリシーのロール名修正 |
+| `20260402000001_fix_rls_role_names.sql` | RLSポリシーのロール名修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260402000002_add_inning_scores_column.sql` | inning_scores カラム追加 |
-| `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正 |
+| `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260403000002_add_shop_product_links_delete_policy.sql` | shop_product_links 削除ポリシー追加 |
 | `20260501000001_fix_events_rls.sql` | events テーブルRLSポリシー修正（captain + vice_president統一・WITH CHECK追加） |
 | `20260501000002_fix_event_attendances_rls.sql` | event_attendances テーブルRLSポリシー修正（captain追加・WITH CHECK・is_active統一） |
 | `20260502000001_fix_scorebooks_storage_policy.sql` | scorebooks Storageポリシーをdirectorとcoachに限定・team_id_from_path検証追加 |
 | `20260502000003_shop_team_supply.sql` | `shop_products` テーブルに `is_team_supply` カラム追加（チーム備品フラグ） |
 | `20260502000004_fix_shop_products_update_policy.sql` | `shop_products` UPDATE RLSポリシーに `WITH CHECK` 追加 |
-| `20260502000005_scorebook_live_tables.sql` | `game_play_by_play` / `game_substitutions` テーブル追加。`games` テーブルに status/total_innings/is_home/is_public/share_token カラム追加。`teams` テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加。RLS設定済み |
+| `20260502000005_scorebook_live_tables.sql` | `game_play_by_play` / `game_substitutions` テーブル追加。`games` テーブルに status/total_innings/is_home/is_public/share_token カラム追加。`teams` テーブルに public_page_enabled/show_player_names/show_player_stats カラム追加。RLS設定済み。**2026-09-06 に CREATE TABLE 2本を本番の実スキーマに合わせて書き換え**（`game_play_by_play`: `half` / `result` / `rbi` / `outs_on_play` 等、`game_substitutions`: `half` / `sub_type` / `new_batting_order` / `new_position`。ADR-0044）。後続で置換された定義（書き込み系→`20260906000002`、公開 SELECT 系→`20260502000006`、`games_update` の再作成）は削除して注記化済み。本ファイルに残る定義（テーブル・インデックス・`pbp_select_team` / `subs_select_team` / `games_select_public` / `games_select_public_live` / `teams_select_public`）は最新定義 |
 | `20260502000006_fix_public_rls_status_check.sql` | 公開RLS子テーブルに `status` 制限追加（公開条件の厳格化） |
 | `20260810000001_teams_ranking_config.sql` | `teams` テーブルに `ranking_config` (JSONB) カラム追加（ランキング指標の非表示設定、F-RANK-002） |
 | `20260810000002_photo_reports.sql` | `photo_reports` テーブル追加（不適切写真の報告フロー、F-ALB-003）。RLS: 報告はアクティブメンバー本人のみ（photo_id↔team_id 整合性検証付き）、対応は director / is_admin |
@@ -632,6 +669,12 @@ DB 側の表記ゆれ解消:
 | `20260901000002_fix_scorebooks_insert_admin.sql` | `scorebooks` の INSERT ポリシーに `is_admin` を追加（UI の `canManageScorebook` は is_admin を常に許可するのに対し、`20260502000001` のポリシーは `permission_group IN ('director','coach')` のみで、`permission_group = 'parent'` のサイト管理者がアップロード時に 400 になっていた）。is_admin 枝は既存 EXISTS 内に置き、パス1階層目の teamId と在籍（`is_active`）によるテナント分離は維持。**本番適用済み（2026-09-01、Management API）** |
 | `20260901000003_normalize_inning_scores_data.sql` | `games.inning_scores` の旧オブジェクト形式 `{"team":[...],"opponent":[...]}` を正規の配列形式へ変換（`jsonb_typeof = 'object'` の行のみが対象で冪等。適用前に変換前データの控えを取ること）。アプリ側は `normalizeInningScores()` を取得境界に入れているため適用前でも表示は可能（ADR-0041）。**本番適用済み（2026-09-01、Management API）** |
 | `20260901000004_teams_team_color.sql` | `teams.team_color`（TEXT NOT NULL DEFAULT `#16a34a`）を追加。6桁 HEX のみを許可する CHECK 制約 `teams_team_color_format`（CSS カスタムプロパティへ流し込むためのインジェクション対策）。列追加のみで権限境界は変えないため新規 RLS ポリシーなし（更新の実効権限は既存の `teams_update_admin` / `teams_update_admin_vp` により director / vice_president / is_admin、UI は director / is_admin に限定。ADR-0040）。**本番適用済み（2026-09-01、Management API）** |
+| `20260901000005_games_result_normalize_and_check.sql` | `games.result` の不正値 `'loss'` を `'lose'` に正規化し、`games_result_check`（NULL または win / lose / draw）を追加。CHECK 制約が無く SQL 直接登録で混入した値により試合一覧の勝敗サマリーが「0勝0敗0引分」になっていた不具合の修正（冪等）。**本番適用済み（2026-09-01）** |
+| `20260901000006_games_game_type_normalize_and_check.sql` | `games.game_type` の非正規値を正規化（`'practice_game'` → `'practice'`、`'official'` → `'tournament'`）し、`games_game_type_check` を追加。種別バッジが空になり「練習試合」フィルタに一致しない不具合の修正（冪等）。**本番適用済み（2026-09-01）** |
+| `20260901000007_player_fitness_records_unique.sql` | `player_fitness_records` に `(player_id, measured_at)` の一意制約を追加（体力測定の一括入力 API が `ON CONFLICT` の UPSERT で種目カラムのみ上書きするために必須）。重複行は `updated_at` の新しいものを残して事前削除（本番は重複0件を確認済み）。**本番適用済み（2026-09-01）** |
+| `20260901000008_event_attendances_can_help_setup.sql` | `event_attendances.can_help_setup`（準備・積込みの手伝い可否、BOOLEAN DEFAULT false）を追加。既存の行レベル RLS がそのまま適用されるためポリシー変更なし。**本番適用済み（2026-09-01）** |
+| `20260906000001_games_start_time.sql` | `games.start_time`（TIME・NULL 許容）を追加。試合作成・編集画面の `<input type="time">` から保存し、試合詳細・ダッシュボードで表示する。RLS は列単位の制御ができないため、公開試合では `games_select_public` / `games_select_public_live` 経由で anon にも露出する（開始時刻は個人情報ではないと判断）。デフォルト値・CHECK 制約なし（冪等）。**本番適用済み（2026-09-06）** |
+| `20260906000002_fix_pbp_write_policies_admin.sql` | `game_play_by_play` / `game_substitutions` の INSERT / UPDATE / DELETE を `is_active AND (permission_group IN ('director','coach') OR is_admin)` に統一（UI の `canManageScorebook` と一致させ、`parent` + `is_admin` のプレー登録が 42501／403 で失敗していた不具合を修正）。あわせて `game_id` が指す `games.team_id` と行の `team_id` の一致を EXISTS で要求し、他チームの試合へのプレー行注入を遮断（ADR-0046）。UPDATE は USING と同一の WITH CHECK を明示、全ポリシーに `TO authenticated`。`games_insert` / `games_update` も同じ主体条件で作り直して本番と一致させた（`games_delete` は変更なし）。旧名（`pbp_insert` 等）・新名の双方を DROP してから作成する冪等スタイル。**本番適用済み（2026-09-06、ロールバック付きトライアルで検証のうえ適用）** |
 
 ---
 
@@ -670,6 +713,8 @@ DB 側の表記ゆれ解消:
 - 1ユーザー1チーム制限: `team_members` テーブルで制御
 - チーム間のデータ漏洩防止: `team_id` ベースのRLSが第一の防衛線
 - メンバー管理系の書き込み（承認・拒否・退会・ロール変更）は RLS と `usePermission` / API 側認可ヘルパー（`canManageMembersRole`、`requireMemberManager`）の条件を一致させ、無音の0件更新（fail-silent）を避ける（クライアント側は更新行数を検証して fail-loud にする）
+- 子テーブル（`game_play_by_play` / `game_substitutions` など）の書き込みポリシーは、行の `team_id` だけでなく **親行（`games`）の `team_id` との一致を `EXISTS` で要求する**。外部キーは RLS を通らないため、`team_id` だけを条件にすると他チームの試合（公開試合なら anon にも見える）へ自チームの `team_id` のまま行を注入できてしまう（ADR-0046）
+- UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理
 

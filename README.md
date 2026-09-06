@@ -69,6 +69,10 @@ supabase db reset  # マイグレーション + seed.sql を実行
 supabase db push
 ```
 
+> **注意（本番の運用）**: 本番 Supabase へのマイグレーションは Supabase CLI ではなく **SQL Editor / Management API での手動適用**で運用しています（`schema_migrations` は空で、`supabase db push` の履歴管理と一致しません）。ファイル冒頭の「適用手順（本番）」コメントに従って個別に適用してください。
+>
+> `supabase db reset` によるローカルの作り直しは現状そのままでは通りません。また `game_play_by_play` / `game_substitutions` の列名は**本番の実スキーマを正**としており（ADR-0044）、旧定義で作成済みのローカル環境には列名の移行パスがないため、該当テーブルは作り直す必要があります。
+
 マイグレーションファイルは `supabase/migrations/` にフェーズ別に格納されています:
 
 | ファイル | 内容 |

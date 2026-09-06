@@ -6,6 +6,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-06（試合開始時間・ライブスコアの後攻対応とプレー登録エラー修正・ダッシュボードの試合表示）
+
+> ブランチ `feature/games-start-time-live-fix-dashboard`、コミット範囲 `f4b35aa..c08e7dc`（10コミット）。レビュー反復5回で対象4レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 code REQUEST_CHANGES / ui APPROVE_WITH_WARNINGS / security REQUEST_CHANGES / migration REQUEST_CHANGES → 2回目 code REQUEST_CHANGES / ui APPROVE_WITH_WARNINGS / security APPROVE_WITH_WARNINGS / migration APPROVE → 3回目 code REQUEST_CHANGES / ui REQUEST_CHANGES / security APPROVE_WITH_WARNINGS / migration APPROVE_WITH_WARNINGS → 4回目 code APPROVE_WITH_WARNINGS / ui APPROVE_WITH_WARNINGS / security APPROVE / migration APPROVE → 5回目 code APPROVE / ui APPROVE。child-safety-reviewer は担当領域（`players` / `user_children` / キッズ・アルバム）に変更がないため対象外。
+
+### Added
+
+- **試合開始時間**（`supabase/migrations/20260906000001_games_start_time.sql`）: `games.start_time`（TIME・NULL 許容）を追加し、試合作成・編集画面に `<input type="time">` の「試合開始時間」を新設。試合詳細・ダッシュボードで試合日に添えて表示する。表示・入力値の整形は `formatTimeHm()`（`src/lib/utils/datetime.ts`）で `"HH:MM"` に揃え、編集画面で空にすると `null` 保存でクリアできる
+- **ダッシュボードに「試合中」カード**（`getInProgressGames`）: `status = 'in_progress'` の試合を点滅インジケータ付きで表示（チーム名 vs 相手・スコア）。該当があるときだけグリッド全幅で最上部に出す。スコアブック管理権限があれば「試合を続ける」（`/games/{id}/live`）、なければ「試合詳細を見る」（`/games/{id}`）へ遷移する
+- **ダッシュボードに「最新の試合結果」カード**（`getRecentCompletedGames(teamId, 3)`）: `status = 'completed'` を `game_date` 降順・同日は `created_at` 降順で3件表示。各行は `/games/{id}` への `Link`（hover 背景・最小タップ高さ 44px・シェブロン付き）
+- **ライブスコア入力の相手得点入力と攻守交代**（F-SCR-004）: 相手チームの攻撃中は打席入力の代わりに得点の +／− と「攻守交代」ボタンを表示。最終回で試合が決まる場合は「試合終了（結果を確定）」になり、確認ダイアログ（`AlertDialog`）を挟む
+- **ライブ入力の開始前ガード**: 終了済み・中止・スタメン未登録の試合では案内パネル（`BlockedPanel`）を表示して開始しない。得点が登録済みの `scheduled` 試合は「得点欄を初期化して開始する」確認を経てからのみ開始する（初期ロードには権限ゲート・1回実行ガード・失敗時の再試行導線を追加）
+
+### Changed
+
+- **試合の種別・勝敗ラベルを `src/lib/constants/game-labels.ts` に集約**: `GAME_TYPE_LABEL` / `GAME_TYPE_VARIANT` / `GAME_RESULT_CONFIG` と、未知の値をそのまま返すフォールバック付きの `getGameTypeLabel()` / `getGameTypeVariant()` を新設し、試合一覧・試合詳細・ホーム・公開ページ2本（`/public/games/[gameId]`・`/public/teams/[teamId]`）のローカル定義を置き換えた（勝敗は一覧向けの1文字 `label` と詳細向けの `longLabel` を併存）
+- ダッシュボード用に `GameSummary` 型と取得列 `GAME_SUMMARY_COLUMNS` を対で定義し、必要な列だけを取得するようにした（`src/lib/supabase/queries/games.ts`）
+- `updateGame` に `start_time`（`null` でクリア可）と `status` を追加。使われていなくなった `updateGameStatus`（`scorebook-live.ts`）は削除
+- `supabase/migrations/20260502000005_scorebook_live_tables.sql` の `CREATE TABLE` 2本を本番の実スキーマに合わせて書き換えた（ADR-0044）。あわせて後続で置換済みの定義（書き込み系 → `20260906000002`、公開 SELECT 系 → `20260502000006`、`games_update` の再作成）を削除し「最新定義の所在」を示す注記に置き換え。同じ理由で `20260330000003` / `20260330100001` / `20260402000001` / `20260403000001` の `games_insert` / `games_update` 定義も削除して注記化した（単独で再適用しても `is_admin` / `is_active` / WITH CHECK が巻き戻らないようにするため。ADR-0045）
+
+### Fixed
+
+- **後攻（`is_home = true`）を選んだ試合でイニングの入力順が逆になる不具合を修正**（ADR-0043）: 自チームの攻撃かどうかを `isTeamBatting(half, isHome)`（先攻=表・後攻=裏）で判定するようにし、相手の攻撃中は打席入力を出さないようにした。イニング別得点表は累積スナップショットの差分から作る `toInningScoreTable()` に統一し、先攻・後攻に依存しない生成に変更。相手チームの得点はプレー記録に残らないため `games.inning_scores` / `score_team` / `score_opponent` を都度保存し、再開時は `rebuildStateFromPlays` がプレー記録＋得点表から復元する（3アウトで終わった半イニングは次へ進めて復元）
+- **試合終了判定の修正**: `isGameOver` が先攻の試合で最終回表の終了時に「後攻（相手）がリードしていれば終了」を判定していなかった（`isHome` の分岐が自チーム基準になっていた）。延長時の同点継続判定もイニング数の条件から独立させた
+- **Undo（直前のプレーの取り消し）が半イニングをまたげない不具合を修正**: 3アウト目を取り消すと攻守交代前の半イニング・打者・走者・アウトに戻るようにした（取り消しによって相手得点も消える場合は確認ダイアログを表示）。盗塁・盗塁死は打席継続中として打者を戻さない
+- **試合を終わらせた最後のプレーが成績集計から欠落する不具合を修正**（レビュー2回目の指摘）: 終了処理が `useCallback` のクロージャ時点の `allPlays` を参照しており、決勝打などの最終プレーが `player_game_stats` に反映されていなかった。保存直後のプレーを含む配列を明示的に渡すようにした
+- 保存失敗時のメッセージにエラーコードのみを日本語説明へ写像して添えるようにした（`describeSaveError()`。テーブル名を含む生のエラーメッセージは画面に出さない）
+
+### Security
+
+- **ライブ入力のプレー登録が「保存に失敗しました」になる不具合を修正**（`supabase/migrations/20260906000002_fix_pbp_write_policies_admin.sql`、ADR-0046）: 本番の `game_play_by_play` / `game_substitutions` の書き込み RLS が `permission_group IN ('director','coach')` のみで、UI の `canManageScorebook()` と `games` の書き込みポリシーが許可している `is_admin` を含んでいなかったため、`permission_group = 'parent'` + `is_admin` のユーザーは 42501（PostgREST では 403）で失敗していた。INSERT / UPDATE / DELETE を `is_active AND (director / coach OR is_admin)` に統一
+- **他チームの試合へのプレー行注入を遮断**（同上、既存の穴の修正）: 子テーブルの書き込みは行の `team_id` しか見ておらず、外部キーは RLS を通らないため、他チームの director / coach が自チームの `team_id` のまま他チームの試合（公開試合なら anon にも見える）へプレー行を INSERT できた。`EXISTS (games.id = game_id AND games.team_id = 行の team_id)` を INSERT / UPDATE / DELETE すべてに要求するようにした
+- UPDATE ポリシーは USING と同一条件の WITH CHECK を明示（`team_id` の付け替えによる越境 UPDATE を防止）。全ポリシーに `TO authenticated` を付与。`games_insert` / `games_update` も同じ主体条件で作り直し、リポジトリと本番の定義を一致させた（`games_delete` は本番と一致しているため変更なし）
+- `games.start_time` は RLS が列単位の制御をできないため、公開試合では `games_select_public` / `games_select_public_live` 経由で anon にも露出する。開始時刻は個人を特定する情報ではなく公開ページに表示して差し支えないと判断した（マイグレーション冒頭にも明記）
+
+### 本番適用（2026-09-06 実施済み）
+
+- [x] `20260906000001_games_start_time.sql` — 適用済み
+- [x] `20260906000002_fix_pbp_write_policies_admin.sql` — ロールバック付きトライアルで検証したうえで適用済み（本番に存在した旧名ポリシー `pbp_insert` / `pbp_update` / `pbp_delete` / `subs_*` も DROP 対象に含めて作り直し）
+
+### 既知の課題（本PRのスコープ外）
+
+- 相手チームの攻撃が終わった直後（次の自チームのプレーがまだ無い状態）にライブ入力を再開すると、「相手の攻撃中」として復元される。「攻守交代」を押し直せば続行できるが、押し忘れるとイニングがずれる（ADR-0043）
+- 相手チームのアウトカウント・走者は保持しないため、相手の攻撃**途中**での中断は得点までしか復元できない
+- `game_play_by_play` / `game_substitutions` の UPDATE ポリシーはアプリから使用していない（追記と Undo の DELETE のみ）。本番に存在するため同条件で作り直したが、将来 DROP して改竄面を狭める候補
+- `game_play_by_play` / `game_substitutions` の列名は本番の実スキーマが正で、TypeScript 型と一致しない。整合点は `scorebook-live.ts` の Row マッピング1箇所のみで、更新漏れは実行時の 42703 でしか検出できない（ADR-0044）
+- 本プロジェクトは `schema_migrations` が空の手動適用運用で `supabase db reset` が通らない。旧定義（`inning_half` / `play_result` 等）で作成済みの開発環境には列名の移行パスがなく、作り直しが必要
+
+### ドキュメント補記
+
+- `20260901000005`〜`20260901000008`（`games.result` / `games.game_type` の正規化と CHECK 制約、`player_fitness_records` の一意制約、`event_attendances.can_help_setup`）は、doc-updater を通さず `main` に入った 7 コミット（`357b710..f4b35aa`）に含まれており CHANGELOG に未記録。本番適用順序を読み取れる唯一の一覧である ARCHITECTURE 5章にのみバックフィルした（該当機能の CHANGELOG セクションは出所情報〔ブランチ・レビュー結果〕を持つため、本セクションには統合していない）
+
+---
+
 ## [Unreleased] - 2026-09-01（スコアブックの不具合修正・チームカラー設定・画像入力とズームの改善）
 
 > ブランチ `feature/scorebook-fixes-and-team-color`、コミット範囲 `c0aadd6..357b710`。レビュー反復2回で5レビュワー（security-auditor / code-reviewer / ui-reviewer / migration-reviewer / child-safety-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 security-auditor / code-reviewer / ui-reviewer / migration-reviewer が APPROVE_WITH_WARNINGS（計8件）、child-safety-reviewer は APPROVE → `357b710` で Warning 8件を全件修正 → 2回目 5レビュワー全員 APPROVE。
