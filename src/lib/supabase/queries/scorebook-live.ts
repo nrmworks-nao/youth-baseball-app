@@ -170,26 +170,79 @@ export async function deletePlayByPlay(playId: string) {
   if (error) throw error;
 }
 
+// game_substitutions テーブルの実カラム名（DB スキーマ）。
+// TypeScript 型 Substitution のフィールド名とは異なる（inning_half → half、
+// substitution_type → sub_type、batting_order → new_batting_order、position → new_position）ため
+// rowToSubstitution() / substitutionToRow() で双方向に正規化する。
+// 型のまま INSERT すると 42703（存在しないカラム）で選手交代の保存に失敗する。
+interface SubstitutionRow {
+  id: string;
+  game_id: string;
+  team_id: string;
+  inning: number;
+  half: InningHalf;
+  player_out_id: string;
+  player_in_id: string;
+  sub_type: Substitution["substitution_type"];
+  new_batting_order: number | null;
+  new_position: string | null;
+  created_at: string;
+}
+
+type SubstitutionInsert = Omit<SubstitutionRow, "id" | "created_at">;
+
+function rowToSubstitution(row: SubstitutionRow): Substitution {
+  return {
+    id: row.id,
+    game_id: row.game_id,
+    team_id: row.team_id,
+    inning: row.inning,
+    inning_half: row.half,
+    substitution_type: row.sub_type,
+    player_out_id: row.player_out_id,
+    player_in_id: row.player_in_id,
+    batting_order: row.new_batting_order ?? undefined,
+    position: row.new_position ?? undefined,
+    created_at: row.created_at,
+  };
+}
+
+function substitutionToRow(
+  sub: Omit<Substitution, "id" | "created_at">
+): SubstitutionInsert {
+  return {
+    game_id: sub.game_id,
+    team_id: sub.team_id,
+    inning: sub.inning,
+    half: sub.inning_half,
+    player_out_id: sub.player_out_id,
+    player_in_id: sub.player_in_id,
+    sub_type: sub.substitution_type,
+    new_batting_order: sub.batting_order ?? null,
+    new_position: sub.position ?? null,
+  };
+}
+
 /** 選手交代を INSERT */
 export async function saveSubstitution(sub: Omit<Substitution, "id" | "created_at">) {
   const { data, error } = await supabase
     .from("game_substitutions")
-    .insert(sub)
+    .insert(substitutionToRow(sub))
     .select()
     .single();
   if (error) throw error;
-  return data as Substitution;
+  return rowToSubstitution(data as SubstitutionRow);
 }
 
 /** 選手交代記録を全取得 */
-export async function getSubstitutions(gameId: string) {
+export async function getSubstitutions(gameId: string): Promise<Substitution[]> {
   const { data, error } = await supabase
     .from("game_substitutions")
     .select("*")
     .eq("game_id", gameId)
     .order("created_at", { ascending: true });
   if (error) throw error;
-  return data as Substitution[];
+  return (data as SubstitutionRow[]).map(rowToSubstitution);
 }
 
 /** 試合ステータスの更新 */

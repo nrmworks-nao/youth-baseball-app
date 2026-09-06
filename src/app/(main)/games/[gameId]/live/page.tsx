@@ -98,6 +98,23 @@ const FIELDING_POSITIONS = [
 ];
 
 // ============================================================
+// エラー表示
+// ============================================================
+
+/**
+ * 保存失敗時のメッセージに Supabase のエラー内容（message / code）を添える
+ * （RLS 違反 42501 やカラム不一致などの原因を画面から特定できるようにする）
+ */
+function describeSaveError(err: unknown): string {
+  if (!err || typeof err !== "object") return "";
+  const e = err as { message?: unknown; code?: unknown };
+  const message = typeof e.message === "string" ? e.message : "";
+  const code = typeof e.code === "string" ? e.code : "";
+  if (!message && !code) return "";
+  return `（${[message, code].filter(Boolean).join(" / ")}）`;
+}
+
+// ============================================================
 // 型定義（ページローカル）
 // ============================================================
 
@@ -861,8 +878,8 @@ export default function LiveScoreBookPage() {
         }
 
         router.push(`/games/${gameId}/scoresheet`);
-      } catch {
-        setError("試合終了処理に失敗しました。再試行してください。");
+      } catch (err) {
+        setError(`試合終了処理に失敗しました。再試行してください。${describeSaveError(err)}`);
         setIsSaving(false);
       }
     },
@@ -892,8 +909,8 @@ export default function LiveScoreBookPage() {
         } else if (newState.scoreTeam !== gameState.scoreTeam) {
           await persistLineScore(newState).catch(() => {});
         }
-      } catch {
-        setError("保存に失敗しました。再試行してください。");
+      } catch (err) {
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
         setIsSaving(false);
         setPendingResult(null);
@@ -915,8 +932,8 @@ export default function LiveScoreBookPage() {
       try {
         await persistLineScore(newState);
         setGameState(newState);
-      } catch {
-        setError("保存に失敗しました。再試行してください。");
+      } catch (err) {
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
         setIsSaving(false);
       }
@@ -938,8 +955,8 @@ export default function LiveScoreBookPage() {
       const advanced = advanceInning(ended);
       await persistLineScore(advanced);
       setGameState(advanced);
-    } catch {
-      setError("保存に失敗しました。再試行してください。");
+    } catch (err) {
+      setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
     } finally {
       setIsSaving(false);
     }
@@ -1093,8 +1110,8 @@ export default function LiveScoreBookPage() {
         };
         const savedPlay = await savePlayByPlay(play);
         setAllPlays((prev) => [...prev, savedPlay]);
-      } catch {
-        setError("保存に失敗しました。再試行してください。");
+      } catch (err) {
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
         setIsSaving(false);
       }
@@ -1116,8 +1133,8 @@ export default function LiveScoreBookPage() {
       if (newState.scoreTeam !== gameState.scoreTeam) {
         await persistLineScore(newState).catch(() => {});
       }
-    } catch {
-      setError("取り消しに失敗しました。再試行してください。");
+    } catch (err) {
+      setError(`取り消しに失敗しました。再試行してください。${describeSaveError(err)}`);
     } finally {
       setIsSaving(false);
     }
@@ -1138,8 +1155,8 @@ export default function LiveScoreBookPage() {
         setGameState(newState);
         // 控えリストから除外
         setBenchPlayers((prev) => prev.filter((p) => p.id !== sub.player_in_id));
-      } catch {
-        setError("保存に失敗しました。再試行してください。");
+      } catch (err) {
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
         setIsSaving(false);
         setShowSubModal(false);
