@@ -15,22 +15,8 @@ import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/ga
 import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
-import type { Game, GameLineup, PlayerGameStats, GameType, GameResult, InningScore } from "@/types";
-
-const GAME_TYPE_LABEL: Record<GameType, string> = {
-  practice: "練習試合",
-  tournament: "大会",
-  league: "リーグ戦",
-};
-
-const RESULT_CONFIG: Record<
-  GameResult,
-  { label: string; color: string; bg: string }
-> = {
-  win: { label: "勝利", color: "text-green-700", bg: "bg-green-100" },
-  lose: { label: "敗北", color: "text-red-700", bg: "bg-red-100" },
-  draw: { label: "引分", color: "text-gray-700", bg: "bg-gray-100" },
-};
+import { GAME_TYPE_LABEL, GAME_RESULT_CONFIG } from "@/lib/constants/game-labels";
+import type { Game, GameLineup, PlayerGameStats, InningScore } from "@/types";
 
 export default function GameDetailPage() {
   const params = useParams();
@@ -70,7 +56,7 @@ export default function GameDetailPage() {
   if (error) return <ErrorDisplay message={error} />;
   if (!game) return <ErrorDisplay message="試合が見つかりません" />;
 
-  const resultConfig = game.result ? RESULT_CONFIG[game.result] : null;
+  const resultConfig = game.result ? GAME_RESULT_CONFIG[game.result] : null;
 
   // lineups から先発/途中出場を分離
   const starters = lineups.filter((l) => l.is_starter).sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
@@ -133,7 +119,7 @@ export default function GameDetailPage() {
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs font-bold ${resultConfig.bg} ${resultConfig.color}`}
                 >
-                  {resultConfig.label}
+                  {resultConfig.longLabel}
                 </span>
               )}
             </div>

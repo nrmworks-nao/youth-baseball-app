@@ -23,32 +23,17 @@ import {
 import { supabase } from "@/lib/supabase/client";
 import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
+import {
+  GAME_TYPE_LABEL,
+  GAME_TYPE_VARIANT,
+  GAME_RESULT_CONFIG,
+} from "@/lib/constants/game-labels";
 import type {
   PostPriority,
   LatestPost,
   TeamPinnedProduct,
   TeamChallenge,
-  GameType,
-  GameResult,
 } from "@/types";
-
-const RESULT_CONFIG: Record<GameResult, { label: string; className: string }> = {
-  win: { label: "勝", className: "bg-green-100 text-green-700" },
-  lose: { label: "敗", className: "bg-red-100 text-red-700" },
-  draw: { label: "分", className: "bg-gray-100 text-gray-700" },
-};
-
-const GAME_TYPE_LABEL: Record<GameType, string> = {
-  practice: "練習試合",
-  tournament: "大会",
-  league: "リーグ戦",
-};
-
-const GAME_TYPE_VARIANT: Record<GameType, "practice" | "game" | "default"> = {
-  practice: "practice",
-  tournament: "game",
-  league: "default",
-};
 
 const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
   practice: { label: "練習", className: "bg-green-100 text-green-700" },
@@ -183,7 +168,7 @@ export default function HomePage() {
                         {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
                       </Badge>
                       <span className="text-xs text-gray-500">
-                        {game.game_date}
+                        {formatJstDateShort(game.game_date)}
                         {game.start_time && ` ${formatTimeHm(game.start_time)}`}
                       </span>
                     </div>
@@ -383,7 +368,7 @@ export default function HomePage() {
               </p>
             ) : (
               recentGames.map((game) => {
-                const resultCfg = game.result ? RESULT_CONFIG[game.result] : null;
+                const resultCfg = game.result ? GAME_RESULT_CONFIG[game.result] : null;
                 return (
                   <Link
                     key={game.id}
@@ -395,7 +380,9 @@ export default function HomePage() {
                         <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
                           {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
                         </Badge>
-                        <span className="text-xs text-gray-500">{game.game_date}</span>
+                        <span className="text-xs text-gray-500">
+                          {formatJstDateShort(game.game_date)}
+                        </span>
                       </div>
                       <p className="mt-0.5 truncate text-sm font-medium text-gray-900">
                         vs {game.opponent_name}
@@ -404,7 +391,7 @@ export default function HomePage() {
                     <div className="flex flex-shrink-0 items-center gap-2">
                       {resultCfg && (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-bold ${resultCfg.className}`}
+                          className={`rounded-full px-2 py-0.5 text-xs font-bold ${resultCfg.bg} ${resultCfg.color}`}
                         >
                           {resultCfg.label}
                         </span>

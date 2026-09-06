@@ -245,18 +245,6 @@ export async function getSubstitutions(gameId: string): Promise<Substitution[]> 
   return (data as SubstitutionRow[]).map(rowToSubstitution);
 }
 
-/** 試合ステータスの更新 */
-export async function updateGameStatus(
-  gameId: string,
-  status: "scheduled" | "in_progress" | "completed" | "cancelled"
-) {
-  const { error } = await supabase
-    .from("games")
-    .update({ status })
-    .eq("id", gameId);
-  if (error) throw error;
-}
-
 /** 公開設定の更新 */
 export async function updateGamePublicSettings(
   gameId: string,

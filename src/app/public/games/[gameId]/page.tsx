@@ -11,6 +11,7 @@ import {
   formatRate3,
 } from "@/lib/utils/baseball";
 import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import { getGameTypeLabel } from "@/lib/constants/game-labels";
 
 // ============================================================
 // 型定義
@@ -102,12 +103,6 @@ const RESULT_LABEL: Record<string, { label: string; color: string }> = {
   win: { label: "勝ち", color: "text-green-700" },
   lose: { label: "負け", color: "text-red-700" },
   draw: { label: "引分", color: "text-gray-700" },
-};
-
-const GAME_TYPE_LABEL: Record<string, string> = {
-  practice: "練習試合",
-  tournament: "大会",
-  league: "リーグ戦",
 };
 
 async function fetchGameData(gameId: string): Promise<PublicGameData | null> {
@@ -281,7 +276,7 @@ export default async function PublicGameResultPage({
             )}
           </div>
           <p className="text-xs text-gray-400">
-            {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+            {getGameTypeLabel(game.game_type)}
           </p>
         </div>
       </div>

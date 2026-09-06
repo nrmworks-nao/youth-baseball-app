@@ -10,28 +10,12 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGames } from "@/lib/supabase/queries/games";
-import type { Game, GameType, GameResult } from "@/types";
-
-const GAME_TYPE_LABEL: Record<GameType, string> = {
-  practice: "練習試合",
-  tournament: "大会",
-  league: "リーグ戦",
-};
-
-const GAME_TYPE_VARIANT: Record<GameType, "practice" | "game" | "default"> = {
-  practice: "practice",
-  tournament: "game",
-  league: "default",
-};
-
-const RESULT_CONFIG: Record<
-  GameResult,
-  { label: string; color: string; bg: string }
-> = {
-  win: { label: "勝", color: "text-green-700", bg: "bg-green-100" },
-  lose: { label: "敗", color: "text-red-700", bg: "bg-red-100" },
-  draw: { label: "分", color: "text-gray-700", bg: "bg-gray-100" },
-};
+import {
+  GAME_TYPE_LABEL,
+  GAME_TYPE_VARIANT,
+  GAME_RESULT_CONFIG,
+} from "@/lib/constants/game-labels";
+import type { Game, GameType } from "@/types";
 
 type FilterType = "all" | GameType;
 
@@ -129,7 +113,7 @@ export default function GamesPage() {
       <div className="space-y-2 p-4">
         {filteredGames.map((game) => {
           const resultConfig = game.result
-            ? RESULT_CONFIG[game.result]
+            ? GAME_RESULT_CONFIG[game.result]
             : null;
           return (
             <Link key={game.id} href={`/games/${game.id}`}>

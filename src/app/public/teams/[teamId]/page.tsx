@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { getGameTypeLabel } from "@/lib/constants/game-labels";
 
 // ============================================================
 // 型定義
@@ -44,12 +45,6 @@ const RESULT_CONFIG: Record<
   win: { label: "○", color: "text-green-700", bgColor: "bg-green-100" },
   lose: { label: "×", color: "text-red-700", bgColor: "bg-red-100" },
   draw: { label: "△", color: "text-gray-700", bgColor: "bg-gray-100" },
-};
-
-const GAME_TYPE_LABEL: Record<string, string> = {
-  practice: "練習試合",
-  tournament: "大会",
-  league: "リーグ戦",
 };
 
 function formatGameDate(dateStr: string): string {
@@ -230,7 +225,7 @@ export default async function PublicTeamPage({
                           {game.opponent_name}
                         </span>
                         <Badge variant="default" className="shrink-0 text-[10px]">
-                          {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                          {getGameTypeLabel(game.game_type)}
                         </Badge>
                       </div>
 

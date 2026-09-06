@@ -819,18 +819,37 @@ export function undoLastPlay(
   lastPlay: PlayByPlay
 ): LiveGameState {
   const active = getActiveLineup(state);
-  const prevBatterIndex =
-    state.currentBatterIndex === 0
-      ? active.length - 1
-      : state.currentBatterIndex - 1;
+
+  // 取り消すプレーの打者に戻す（盗塁系は打席継続中なので打者は変わらない）
+  const atBatContinues =
+    lastPlay.play_result === "stolen_base" || lastPlay.play_result === "caught_stealing";
+  let prevBatterIndex = state.currentBatterIndex;
+  if (!atBatContinues && active.length > 0) {
+    const batterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
+    prevBatterIndex =
+      batterIndex >= 0
+        ? batterIndex
+        : (state.currentBatterIndex - 1 + active.length) % active.length;
+  }
+
+  // プレーが記録された半イニングに戻す（3アウト目を取り消すと攻守交代後からでも戻れる）。
+  // その半イニング以降のスナップショットは未確定に戻るため破棄する
+  const playHalfIndex = halfIndex(lastPlay.inning, lastPlay.inning_half);
+  const inningScores = state.inningScores.filter(
+    (s) => halfIndex(s.inning, s.half) < playHalfIndex
+  );
 
   return {
     ...state,
-    runners: lastPlay.runners_before,
+    currentInning: lastPlay.inning,
+    currentHalf: lastPlay.inning_half,
+    runners: { ...lastPlay.runners_before },
     outs: lastPlay.outs_before,
     balls: lastPlay.balls_before,
     strikes: lastPlay.strikes_before,
     scoreTeam: lastPlay.score_team_after - lastPlay.rbis,
+    scoreOpponent: lastPlay.score_opponent_after,
+    inningScores,
     currentBatterIndex: prevBatterIndex,
     playNumber: Math.max(1, state.playNumber - 1),
   };

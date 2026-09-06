@@ -42,13 +42,15 @@ export type GameSummary = Pick<
   | "is_home"
 >;
 
+/** GameSummary の取得列（型の Pick と一致させる。列を増減する場合は両方を更新する） */
+const GAME_SUMMARY_COLUMNS =
+  "id, opponent_name, game_date, start_time, game_type, status, result, score_team, score_opponent, is_home";
+
 /** 進行中（status = in_progress）の試合一覧を取得する（ダッシュボード用） */
 export async function getInProgressGames(teamId: string): Promise<GameSummary[]> {
   const { data, error } = await supabase
     .from("games")
-    .select(
-      "id, opponent_name, game_date, score_team, score_opponent, status, start_time, is_home, game_type"
-    )
+    .select(GAME_SUMMARY_COLUMNS)
     .eq("team_id", teamId)
     .eq("status", "in_progress")
     .order("game_date", { ascending: false });
@@ -63,9 +65,7 @@ export async function getRecentCompletedGames(
 ): Promise<GameSummary[]> {
   const { data, error } = await supabase
     .from("games")
-    .select(
-      "id, opponent_name, game_date, score_team, score_opponent, result, game_type, start_time"
-    )
+    .select(GAME_SUMMARY_COLUMNS)
     .eq("team_id", teamId)
     .eq("status", "completed")
     .order("game_date", { ascending: false })

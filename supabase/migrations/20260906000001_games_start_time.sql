@@ -8,6 +8,9 @@
 --   - TIME 型（タイムゾーンなし）。UI から "HH:MM" 形式で保存し、表示時は先頭5文字（HH:MM）を使う。
 --   - NULL 許容（既存データ・未入力を許容）。デフォルト値・CHECK 制約は設けない。
 --   - RLS ポリシーの変更は不要（games の既存ポリシーが列に依存しないため）。
+--   - RLS は列単位の制御ができないため、この列は games_select_public / games_select_public_live
+--     （is_public = true かつ in_progress / completed の試合）経由で anon にも露出する。開始時刻は
+--     公開ページに表示して差し支えない情報（個人情報ではない）と判断した。
 --
 -- 適用手順（本番）: Supabase SQL Editor または Management API で本ファイルをそのまま実行する（冪等）。
 

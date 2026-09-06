@@ -2,45 +2,59 @@
 BEGIN;
 
 -- game_play_by_play テーブル
+-- ※ 列名は本番（SQL Editor で手動作成）の実スキーマに合わせている（2026-09-06 に information_schema で確認）。
+--    TypeScript 型 PlayByPlay（inning_half / play_result / rbis / outs_before 等）とは名前が異なり、
+--    src/lib/supabase/queries/scorebook-live.ts の PlayByPlayRow ↔ PlayByPlay の双方向マッピングが唯一の整合点。
+--    列を追加・変更する場合は本番・本ファイル・scorebook-live.ts の3か所を揃えること。
 CREATE TABLE IF NOT EXISTS game_play_by_play (
   id            UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   game_id       UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   team_id       UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-  inning        INTEGER NOT NULL CHECK (inning >= 1 AND inning <= 20),
-  inning_half   TEXT NOT NULL CHECK (inning_half IN ('top', 'bottom')),
-  play_number   INTEGER NOT NULL,
+  inning        INTEGER NOT NULL,
+  half          TEXT NOT NULL CHECK (half IN ('top', 'bottom')),
   batter_id     UUID NOT NULL REFERENCES players(id),
   pitcher_id    UUID NOT NULL REFERENCES players(id),
-  play_result   TEXT NOT NULL,
-  balls_before  INTEGER NOT NULL DEFAULT 0 CHECK (balls_before >= 0 AND balls_before <= 3),
-  strikes_before INTEGER NOT NULL DEFAULT 0 CHECK (strikes_before >= 0 AND strikes_before <= 2),
-  outs_before   INTEGER NOT NULL DEFAULT 0 CHECK (outs_before >= 0 AND outs_before <= 2),
-  runners_before JSONB NOT NULL DEFAULT '{"first":null,"second":null,"third":null}',
-  runners_after  JSONB NOT NULL DEFAULT '{"first":null,"second":null,"third":null}',
-  outs_after    INTEGER NOT NULL CHECK (outs_after >= 0 AND outs_after <= 3),
-  score_team_after     INTEGER NOT NULL DEFAULT 0,
-  score_opponent_after INTEGER NOT NULL DEFAULT 0,
-  rbis          INTEGER NOT NULL DEFAULT 0,
+  batting_order INTEGER NOT NULL,
+  balls         INTEGER NOT NULL DEFAULT 0,
+  strikes       INTEGER NOT NULL DEFAULT 0,
   pitch_count   INTEGER NOT NULL DEFAULT 0,
+  pitch_sequence TEXT,
+  result        TEXT NOT NULL,
+  result_detail TEXT,
+  bases_reached INTEGER DEFAULT 0,
+  rbi           INTEGER NOT NULL DEFAULT 0,
+  scored        BOOLEAN NOT NULL DEFAULT false,
+  stolen_bases  INTEGER NOT NULL DEFAULT 0,
+  caught_stealing BOOLEAN DEFAULT false,
   fielding_sequence TEXT,
   error_by      UUID REFERENCES players(id),
-  notes         TEXT,
-  created_at    TIMESTAMPTZ DEFAULT NOW() NOT NULL
+  outs_on_play  INTEGER NOT NULL DEFAULT 0,
+  outs_after    INTEGER NOT NULL DEFAULT 0,
+  runners_before JSONB,
+  runners_after  JSONB,
+  score_team_after     INTEGER,
+  score_opponent_after INTEGER,
+  play_number   INTEGER NOT NULL,
+  created_at    TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  updated_at    TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
 -- game_substitutions テーブル
+-- ※ 列名は本番の実スキーマに合わせている（half / sub_type / new_batting_order / new_position）。
+--    TypeScript 型 Substitution（inning_half / substitution_type / batting_order / position）との対応は
+--    scorebook-live.ts の SubstitutionRow ↔ Substitution マッピングを参照。
 CREATE TABLE IF NOT EXISTS game_substitutions (
-  id                  UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  game_id             UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
-  team_id             UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-  inning              INTEGER NOT NULL,
-  inning_half         TEXT NOT NULL CHECK (inning_half IN ('top', 'bottom')),
-  substitution_type   TEXT NOT NULL CHECK (substitution_type IN ('pinch_hitter','pinch_runner','defensive','pitcher')),
-  player_out_id       UUID NOT NULL REFERENCES players(id),
-  player_in_id        UUID NOT NULL REFERENCES players(id),
-  batting_order       INTEGER,
-  position            TEXT,
-  created_at          TIMESTAMPTZ DEFAULT NOW() NOT NULL
+  id                UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  game_id           UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  team_id           UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  inning            INTEGER NOT NULL,
+  half              TEXT NOT NULL CHECK (half IN ('top', 'bottom')),
+  player_out_id     UUID NOT NULL REFERENCES players(id),
+  player_in_id      UUID NOT NULL REFERENCES players(id),
+  sub_type          TEXT NOT NULL CHECK (sub_type IN ('pinch_hitter','pinch_runner','defensive','pitcher')),
+  new_batting_order INTEGER,
+  new_position      TEXT,
+  created_at        TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
 -- games テーブルへのカラム追加（まだない場合）
@@ -90,29 +104,10 @@ CREATE POLICY "pbp_select_public" ON game_play_by_play
     )
   );
 
--- チームメンバー（director/coach）のみ INSERT
-DROP POLICY IF EXISTS "pbp_insert_team" ON game_play_by_play;
-CREATE POLICY "pbp_insert_team" ON game_play_by_play
-  FOR INSERT WITH CHECK (
-    team_id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid()
-        AND is_active = true
-        AND permission_group IN ('director','coach')
-    )
-  );
-
--- チームメンバー（director/coach）のみ DELETE
-DROP POLICY IF EXISTS "pbp_delete_team" ON game_play_by_play;
-CREATE POLICY "pbp_delete_team" ON game_play_by_play
-  FOR DELETE USING (
-    team_id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid()
-        AND is_active = true
-        AND permission_group IN ('director','coach')
-    )
-  );
+-- ※ 書き込みポリシー（pbp_insert_team / pbp_delete_team）の最新定義は
+--    20260906000002_fix_pbp_write_policies_admin.sql（is_admin 追加・game_id ↔ team_id の整合性検証・
+--    TO authenticated）。本ファイルの旧定義（director / coach のみ）は削除済みで、本ファイルを単独で
+--    再適用しても書き込みポリシーは変わらない（新規環境では 20260906000002 で作成される）。
 
 -- ========================
 -- game_substitutions RLS
@@ -128,17 +123,9 @@ CREATE POLICY "subs_select_team" ON game_substitutions
     )
   );
 
--- チームメンバー（director/coach）のみ INSERT
-DROP POLICY IF EXISTS "subs_insert_team" ON game_substitutions;
-CREATE POLICY "subs_insert_team" ON game_substitutions
-  FOR INSERT WITH CHECK (
-    team_id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid()
-        AND is_active = true
-        AND permission_group IN ('director','coach')
-    )
-  );
+-- ※ 書き込みポリシー（subs_insert_team）の最新定義は 20260906000002_fix_pbp_write_policies_admin.sql
+--    （is_admin 追加・game_id ↔ team_id の整合性検証・TO authenticated）。本ファイルの旧定義
+--    （director / coach のみ）は削除済み。
 
 -- ==========================
 -- games テーブルの RLS 追加
@@ -203,30 +190,10 @@ CREATE POLICY "teams_select_public" ON teams
 -- ==========================
 -- games_update WITH CHECK 追加（Critical C-1）
 -- ==========================
--- 既存の games_update ポリシーを差し替えて WITH CHECK を追加
-
-DO $$
-BEGIN
-  -- 既存 games_update を drop して再作成
-  DROP POLICY IF EXISTS "games_update" ON games;
-  CREATE POLICY "games_update" ON games
-    FOR UPDATE
-    USING (
-      team_id IN (
-        SELECT team_id FROM team_members
-        WHERE user_id = auth.uid()
-          AND is_active = true
-          AND permission_group IN ('director','coach')
-      )
-    )
-    WITH CHECK (
-      team_id IN (
-        SELECT team_id FROM team_members
-        WHERE user_id = auth.uid()
-          AND is_active = true
-          AND permission_group IN ('director','coach')
-      )
-    );
-END $$;
+-- ※ ここにあった games_update の再作成（WITH CHECK 追加）は、20260403000001 で追加した is_admin 枝を
+--    落としていたため削除した。games_update / games_insert の最新定義は
+--    20260906000002_fix_pbp_write_policies_admin.sql（is_active + (director / coach OR is_admin)、
+--    USING / WITH CHECK 明示、TO authenticated）。本ファイルを単独で再適用しても games の
+--    書き込みポリシーは変わらない。
 
 COMMIT;

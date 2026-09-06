@@ -1,8 +1,19 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -101,17 +112,67 @@ const FIELDING_POSITIONS = [
 // エラー表示
 // ============================================================
 
+/** Supabase / PostgREST のエラーコードを利用者向けの説明に写像する */
+const SAVE_ERROR_HINT: Record<string, string> = {
+  "42501": "権限がありません。チームの管理者に確認してください",
+  "42703": "データ形式が一致しません。アプリを更新してください",
+  PGRST204: "データ形式が一致しません。アプリを更新してください",
+  "23503": "参照先のデータが見つかりません",
+  "23505": "同じ記録が既に保存されています",
+};
+
 /**
- * 保存失敗時のメッセージに Supabase のエラー内容（message / code）を添える
- * （RLS 違反 42501 やカラム不一致などの原因を画面から特定できるようにする）
+ * 保存失敗時のメッセージにエラーコードに応じた説明を添える
+ * （原因の切り分けに必要なコードのみを表示し、テーブル名などを含む生のメッセージは出さない）
  */
 function describeSaveError(err: unknown): string {
   if (!err || typeof err !== "object") return "";
-  const e = err as { message?: unknown; code?: unknown };
-  const message = typeof e.message === "string" ? e.message : "";
-  const code = typeof e.code === "string" ? e.code : "";
-  if (!message && !code) return "";
-  return `（${[message, code].filter(Boolean).join(" / ")}）`;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code !== "string" || !code) return "";
+  const hint = SAVE_ERROR_HINT[code];
+  return hint ? `（${hint}: ${code}）` : `（コード: ${code}）`;
+}
+
+// ============================================================
+// 開始できない場合の案内パネル
+// ============================================================
+
+interface BlockedPanelProps {
+  title: string;
+  message: string;
+  links: Array<{ href: string; label: string }>;
+  action?: { label: string; onClick: () => void; disabled?: boolean };
+}
+
+function BlockedPanel({ title, message, links, action }: BlockedPanelProps) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+      <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 text-center">
+        <h2 className="text-base font-bold text-gray-900">{title}</h2>
+        <p className="mt-2 text-sm text-gray-600">{message}</p>
+        <div className="mt-4 space-y-2">
+          {action && (
+            <Button
+              onClick={action.onClick}
+              disabled={action.disabled}
+              className="min-h-[44px] w-full bg-red-600 text-white hover:bg-red-700"
+            >
+              {action.label}
+            </Button>
+          )}
+          {links.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ============================================================
@@ -717,7 +778,7 @@ export default function LiveScoreBookPage() {
   const params = useParams();
   const gameId = params.gameId as string;
 
-  const { currentTeam, currentMembership } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canManageScorebook } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
@@ -740,15 +801,57 @@ export default function LiveScoreBookPage() {
   const [benchPlayers, setBenchPlayers] = useState<BenchPlayer[]>([]);
   const [isPublic, setIsPublic] = useState(false);
   const [shareToken, setShareToken] = useState<string | undefined>(undefined);
+  // 開始できない場合の案内（終了済み・中止）
+  const [blocked, setBlocked] = useState<BlockedPanelProps | null>(null);
+  // 得点が登録済みの試合を開始する前の確認待ち
+  const [pendingStart, setPendingStart] = useState<{
+    game: Game;
+    lineupEntries: LineupEntry[];
+  } | null>(null);
+  // 最終回の相手の攻撃終了（＝試合終了）の確認ダイアログ
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
+  // 初期ロードは試合ごとに1回だけ行う（チーム情報の再取得で進行中の状態を巻き戻さない）
+  const loadedGameIdRef = useRef<string | null>(null);
 
   // ---- 打者 ID → LineupEntry マップ ----
   const batingOrderMap = new Map<string, LineupEntry>(
     (gameState?.currentBattingOrder ?? []).map((e) => [e.player_id, e])
   );
 
+  // ---- 試合開始（scheduled → in_progress）----
+  // ステータスを進行中にし、ライブ入力で都度更新する得点欄を初期化する
+  const startLiveGame = useCallback(
+    async (game: Game, lineupEntries: LineupEntry[]) => {
+      if (!currentTeam) return;
+      const state = createInitialState(
+        gameId,
+        currentTeam.id,
+        lineupEntries,
+        game.total_innings ?? 7,
+        game.is_home ?? false
+      );
+      await updateGame(gameId, {
+        status: "in_progress",
+        inning_scores: [],
+        score_team: 0,
+        score_opponent: 0,
+      });
+      setGameState(state);
+    },
+    [currentTeam, gameId]
+  );
+
   // ---- 初期ロード ----
   useEffect(() => {
-    if (!currentTeam || !gameId) return;
+    if (teamLoading || !currentTeam || !gameId) return;
+    // 権限のないユーザーでは試合開始（games の UPDATE）を試みない（描画側の権限ゲートに加えた多層防御）
+    if (!currentMembership || !canManageScorebook()) {
+      setIsLoading(false);
+      return;
+    }
+    if (loadedGameIdRef.current === gameId) return;
+    loadedGameIdRef.current = gameId;
+
     const load = async () => {
       try {
         const [game, lineups, plays, subs] = await Promise.all([
@@ -787,8 +890,23 @@ export default function LiveScoreBookPage() {
         }));
 
         if (game.status === "completed") {
-          // 終了済みの試合をライブ入力で開き直すと得点欄を初期化してしまうため拒否する
-          setError("この試合は終了しています。結果はスコアシートから確認してください。");
+          // 終了済みの試合をライブ入力で開き直すと得点欄を初期化してしまうため開始しない
+          setBlocked({
+            title: "この試合は終了しています",
+            message: "結果はスコアシートから確認できます。",
+            links: [
+              { href: `/games/${gameId}/scoresheet`, label: "スコアシートを見る" },
+              { href: `/games/${gameId}`, label: "試合詳細へ戻る" },
+            ],
+          });
+          return;
+        }
+        if (game.status === "cancelled") {
+          setBlocked({
+            title: "この試合は中止されています",
+            message: "中止された試合ではライブ入力できません。",
+            links: [{ href: `/games/${gameId}`, label: "試合詳細へ戻る" }],
+          });
           return;
         }
 
@@ -797,23 +915,20 @@ export default function LiveScoreBookPage() {
           const state = rebuildStateFromPlays(game, lineups, plays, subs);
           setGameState(state);
           setAllPlays(plays);
-        } else {
-          const state = createInitialState(
-            gameId,
-            currentTeam.id,
-            lineupEntries,
-            game.total_innings ?? 7,
-            game.is_home ?? false
-          );
-          setGameState(state);
-          // 試合開始: ステータスを進行中にし、ライブ入力で都度更新する得点欄を初期化する
-          await updateGame(gameId, {
-            status: "in_progress",
-            inning_scores: [],
-            score_team: 0,
-            score_opponent: 0,
-          });
+          return;
         }
+
+        // 得点が登録済み（結果込みで登録した過去の試合など）の場合は、消去の確認を取ってから開始する
+        const hasRecordedScore =
+          (game.score_team ?? 0) > 0 ||
+          (game.score_opponent ?? 0) > 0 ||
+          (game.inning_scores ?? []).some((s) => s.score_team > 0 || s.score_opponent > 0);
+        if (hasRecordedScore) {
+          setPendingStart({ game, lineupEntries });
+          return;
+        }
+
+        await startLiveGame(game, lineupEntries);
       } catch {
         setError("試合データの取得に失敗しました");
       } finally {
@@ -821,7 +936,21 @@ export default function LiveScoreBookPage() {
       }
     };
     load();
-  }, [currentTeam, gameId]);
+  }, [teamLoading, currentTeam, currentMembership, canManageScorebook, gameId, startLiveGame]);
+
+  // ---- 得点が登録済みの試合の開始（確認後）----
+  const handleConfirmStart = useCallback(async () => {
+    if (!pendingStart) return;
+    setIsSaving(true);
+    try {
+      await startLiveGame(pendingStart.game, pendingStart.lineupEntries);
+      setPendingStart(null);
+    } catch (err) {
+      setError(`試合の開始に失敗しました。再試行してください。${describeSaveError(err)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [pendingStart, startLiveGame]);
 
   // ---- 得点欄（games.inning_scores / score_*）をライブ状態と同期 ----
   // 相手の攻撃の得点はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
@@ -928,11 +1057,14 @@ export default function LiveScoreBookPage() {
       if (!gameState || isSaving) return;
       const newState = recordOpponentRun(gameState, delta);
       if (newState.scoreOpponent === gameState.scoreOpponent) return;
+      // 楽観更新: 先に画面へ反映し、保存に失敗したら元に戻す
+      const previous = gameState;
+      setGameState(newState);
       setIsSaving(true);
       try {
         await persistLineScore(newState);
-        setGameState(newState);
       } catch (err) {
+        setGameState(previous);
         setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
         setIsSaving(false);
@@ -942,7 +1074,7 @@ export default function LiveScoreBookPage() {
   );
 
   // ---- 相手の攻撃終了（攻守交代） ----
-  const handleEndOpponentHalf = useCallback(async () => {
+  const finishOpponentHalf = useCallback(async () => {
     if (!gameState || isSaving) return;
     // 3アウトで半イニング終了とみなして試合終了判定・次の半イニングへ
     const ended: LiveGameState = { ...gameState, outs: 3 };
@@ -961,6 +1093,16 @@ export default function LiveScoreBookPage() {
       setIsSaving(false);
     }
   }, [gameState, isSaving, handleGameEnd, persistLineScore]);
+
+  // 最終回の相手の攻撃終了は試合終了（結果確定）になるため、確認を挟む
+  const handleEndOpponentHalf = useCallback(() => {
+    if (!gameState || isSaving) return;
+    if (isGameOver({ ...gameState, outs: 3 })) {
+      setShowEndConfirm(true);
+      return;
+    }
+    void finishOpponentHalf();
+  }, [gameState, isSaving, finishOpponentHalf]);
 
   // ---- handlePlayResult ----
   const handlePlayResult = useCallback(
@@ -1130,9 +1272,8 @@ export default function LiveScoreBookPage() {
       const newState = undoLastPlay(gameState, lastPlay);
       setGameState(newState);
       setAllPlays((prev) => prev.slice(0, -1));
-      if (newState.scoreTeam !== gameState.scoreTeam) {
-        await persistLineScore(newState).catch(() => {});
-      }
+      // 3アウト目の取り消しで半イニングが戻ることがあるため、得点欄は常に同期する
+      await persistLineScore(newState).catch(() => {});
     } catch (err) {
       setError(`取り消しに失敗しました。再試行してください。${describeSaveError(err)}`);
     } finally {
@@ -1210,60 +1351,80 @@ export default function LiveScoreBookPage() {
       </div>
     );
   }
+  if (blocked) {
+    return <BlockedPanel {...blocked} />;
+  }
+  if (pendingStart) {
+    return (
+      <BlockedPanel
+        title="得点が登録済みの試合です"
+        message="ライブ入力を始めると、登録済みの得点（スコア・イニング別得点）は消去され、ライブ入力の結果で上書きされます。"
+        links={[{ href: `/games/${gameId}`, label: "試合詳細へ戻る" }]}
+        action={{
+          label: "得点を消去してライブ入力を開始",
+          onClick: () => void handleConfirmStart(),
+          disabled: isSaving,
+        }}
+      />
+    );
+  }
   if (!gameState) return <Loading className="min-h-screen" />;
 
   const opponent = gameData?.opponent_name ?? "相手";
   // 先攻（is_home=false）は表、後攻（is_home=true）は裏が自チームの攻撃
   const teamBatting = isTeamBatting(gameState.currentHalf, gameState.isHome);
   const halfRuns = getCurrentHalfRuns(gameState);
+  // 相手の攻撃が終わると試合終了になる局面（最終回で後攻がリード等）
+  const willEndGame = !teamBatting && isGameOver({ ...gameState, outs: 3 });
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 pb-20">
       {/* ===== ヘッダー（固定） ===== */}
       <header className="sticky top-0 z-10 border-b border-gray-200 bg-white px-3 py-2">
         {/* イニング・スコア行 */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold text-gray-900">
-              {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
-            </span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                teamBatting
-                  ? "bg-green-100 text-green-700"
-                  : "bg-orange-100 text-orange-700"
-              }`}
-            >
-              {teamBatting ? "自チームの攻撃" : "相手の攻撃"}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-gray-600">自チーム</span>
-            <span className="text-2xl font-bold text-gray-900">{gameState.scoreTeam}</span>
-            <span className="text-sm text-gray-400">-</span>
-            <span className="text-2xl font-bold text-gray-900">{gameState.scoreOpponent}</span>
-            <span className="text-sm font-medium text-gray-600">{opponent}</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="shrink-0 text-sm font-bold text-gray-900">
+            {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
+          </span>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-sm font-medium text-gray-600">自チーム</span>
+            <span className="shrink-0 text-2xl font-bold text-gray-900">{gameState.scoreTeam}</span>
+            <span className="shrink-0 text-sm text-gray-400">-</span>
+            <span className="shrink-0 text-2xl font-bold text-gray-900">{gameState.scoreOpponent}</span>
+            <span className="min-w-0 truncate text-sm font-medium text-gray-600">{opponent}</span>
           </div>
         </div>
 
-        {/* カウント行（自チームの攻撃中のみ） */}
-        {teamBatting && (
-          <div className="mt-1.5 flex items-center gap-3">
-            {/* アウト */}
-            <div className="flex items-center gap-1">
-              {renderOuts(gameState.outs)}
-              <span className="ml-1 text-xs text-gray-500">{gameState.outs}アウト</span>
-            </div>
-            {/* カウント */}
-            <span className="text-xs text-gray-600">
-              B:{gameState.balls} S:{gameState.strikes}
-            </span>
-            {/* ダイヤモンド */}
-            <div className="ml-auto">
-              <Diamond runners={gameState.runners} />
-            </div>
-          </div>
-        )}
+        {/* 攻撃側・カウント行 */}
+        <div className="mt-1.5 flex items-center gap-3">
+          <span
+            role="status"
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+              teamBatting
+                ? "bg-green-100 text-green-700"
+                : "bg-orange-100 text-orange-700"
+            }`}
+          >
+            {teamBatting ? "自チームの攻撃" : "相手の攻撃"}
+          </span>
+          {teamBatting && (
+            <>
+              {/* アウト */}
+              <div className="flex items-center gap-1">
+                {renderOuts(gameState.outs)}
+                <span className="ml-1 text-xs text-gray-500">{gameState.outs}アウト</span>
+              </div>
+              {/* カウント */}
+              <span className="text-xs text-gray-600">
+                B:{gameState.balls} S:{gameState.strikes}
+              </span>
+              {/* ダイヤモンド */}
+              <div className="ml-auto">
+                <Diamond runners={gameState.runners} />
+              </div>
+            </>
+          )}
+        </div>
       </header>
 
       {/* ===== 相手の攻撃パネル（相手の得点のみ簡易入力） ===== */}
@@ -1272,7 +1433,7 @@ export default function LiveScoreBookPage() {
           <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-center">
             <p className="text-sm font-bold text-orange-700">{opponent}の攻撃中</p>
             <p className="mt-1 text-xs text-gray-600">
-              この回に相手が得点したら「＋」で記録し、3アウトになったら「攻守交代」を押してください
+              この回に相手が得点したら「+」で記録し、3アウトになったら「攻守交代」を押してください
             </p>
             <div className="mt-4 flex items-center justify-center gap-5">
               <button
@@ -1284,10 +1445,8 @@ export default function LiveScoreBookPage() {
               >
                 −
               </button>
-              <div>
-                <div className="text-5xl font-bold text-gray-900" aria-live="polite">
-                  {halfRuns.opponent}
-                </div>
+              <div role="status">
+                <div className="text-5xl font-bold text-gray-900">{halfRuns.opponent}</div>
                 <div className="text-xs text-gray-500">この回の相手得点</div>
               </div>
               <button
@@ -1295,18 +1454,22 @@ export default function LiveScoreBookPage() {
                 onClick={() => handleOpponentRun(1)}
                 disabled={isSaving}
                 aria-label="相手の得点を1点増やす"
-                className="flex min-h-[56px] min-w-[56px] items-center justify-center rounded-full bg-orange-500 text-2xl font-bold text-white disabled:opacity-40 active:bg-orange-600"
+                className="flex min-h-[56px] min-w-[56px] items-center justify-center rounded-full bg-orange-600 text-2xl font-bold text-white disabled:opacity-40 active:bg-orange-700"
               >
-                ＋
+                +
               </button>
             </div>
           </div>
           <Button
             onClick={handleEndOpponentHalf}
             disabled={isSaving}
-            className="min-h-[48px] w-full bg-green-600 text-white hover:bg-green-700"
+            className={`min-h-[48px] w-full text-white ${
+              willEndGame ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"
+            }`}
           >
-            攻守交代（{gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}終了）
+            {willEndGame
+              ? "試合終了（結果を確定）"
+              : `攻守交代（${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}終了）`}
           </Button>
         </div>
       )}
@@ -1502,7 +1665,7 @@ export default function LiveScoreBookPage() {
                 !teamBatting ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
-              className="min-h-[44px] rounded-lg bg-orange-500 text-xs font-bold text-white disabled:opacity-40"
+              className="min-h-[44px] rounded-lg bg-orange-600 text-xs font-bold text-white disabled:opacity-40"
             >
               盗塁死
             </button>
@@ -1517,10 +1680,10 @@ export default function LiveScoreBookPage() {
             交代
           </button>
 
-          {/* 取消（自チームのプレー記録の取り消し。相手の攻撃中は「−」で得点を戻す） */}
+          {/* 取消（直前の自チームのプレー記録を取り消す。3アウト目を取り消すと攻守交代前に戻る） */}
           <button
             onClick={handleUndo}
-            disabled={isSaving || !teamBatting || allPlays.length === 0}
+            disabled={isSaving || allPlays.length === 0}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
             取消
@@ -1615,6 +1778,36 @@ export default function LiveScoreBookPage() {
           onClose={() => setShowShareModal(false)}
         />
       )}
+
+      {/* 最終回の相手の攻撃終了（試合終了）の確認 */}
+      <AlertDialog
+        open={showEndConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowEndConfirm(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>試合を終了しますか？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
+              の相手の攻撃が終わると試合終了となり、成績を集計して結果
+              {gameState.scoreTeam}-{gameState.scoreOpponent} を確定します。この操作は取り消せません。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>戻る</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setShowEndConfirm(false);
+                void finishOpponentHalf();
+              }}
+            >
+              試合終了
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* セーブ中インジケータ */}
       {isSaving && (
