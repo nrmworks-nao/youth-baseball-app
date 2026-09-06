@@ -573,7 +573,7 @@ DB 側の表記ゆれ解消:
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕カラム追加。`result` / `game_type` に CHECK 制約） | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約） | Phase 3 |
 | `game_lineups` | 試合スタメン・打順 | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
 | `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等）。**自チームの攻撃のみ**を記録し、相手チームの得点は `games.inning_scores` 側で管理する（ADR-0043）。列名は本番の実スキーマが正で TypeScript 型と異なる（ADR-0044） | Phase 3 追加 |
@@ -622,14 +622,14 @@ DB 側の表記ゆれ解消:
 |-----------|------|
 | `20260330000001_phase1_auth_team_base.sql` | 認証・チーム基盤（users, teams, team_members, players, user_children） |
 | `20260330000002_phase2_calendar_posts.sql` | カレンダー・連絡（events, event_attendances, posts, post_*） |
-| `20260330000003_phase3_games_stats.sql` | 試合・成績（games, game_*, player_measurements, player_fitness_records）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
+| `20260330000003_phase3_games_stats.sql` | 試合・成績（games, game_*, player_measurements, player_fitness_records）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み。`games_delete` の旧定義も同様に削除し、最新定義（`20260907000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260330000004_phase4_kids_features.sql` | キッズ機能（badge_*, player_badges, milestones, reviews, goals, awards等） |
 | `20260330000005_phase5_albums.sql` | アルバム（albums, album_photos, photo_likes） |
 | `20260330000005b_storage_buckets.sql` | Supabase Storageバケット作成 |
 | `20260330000006_phase6_accounting.sql` | 会計（fee_settings, invoices, invoice_items, payments, ledger_entries） |
 | `20260330000007_phase7_shop.sql` | ショップ（shop_*, team_pinned_products） |
 | `20260330000008_phase8_inter_team_notifications.sql` | チーム間連携・通知（team_profiles, team_line_config, inter_team_*, notifications） |
-| `20260330100001_rls_policies_all_idempotent.sql` | 全テーブルのRLSポリシー（べき等）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
+| `20260330100001_rls_policies_all_idempotent.sql` | 全テーブルのRLSポリシー（べき等）。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み。`games_delete` の旧定義も同様に削除し、最新定義（`20260907000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260331000001_invite_member_registration.sql` | 招待・メンバー登録フロー |
 | `20260331000002_rls_invite_member_registration.sql` | 招待・登録フロー用RLSポリシー |
 | `20260331000003_notification_settings.sql` | 通知設定カラム追加 |
@@ -640,9 +640,9 @@ DB 側の表記ゆれ解消:
 | `20260331000008_team_branding.sql` | チームブランディング（banner_url等） |
 | `20260331_fix_missing_columns.sql` | 不足カラム修正 |
 | `20260401000001_redesign_role_system.sql` | ロール設計の全面見直し（v3.0移行: permission_group 8役割 + is_admin） |
-| `20260402000001_fix_rls_role_names.sql` | RLSポリシーのロール名修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
+| `20260402000001_fix_rls_role_names.sql` | RLSポリシーのロール名修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み。`games_delete` の旧定義も同様に削除し、最新定義（`20260907000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260402000002_add_inning_scores_column.sql` | inning_scores カラム追加 |
-| `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
+| `20260403000001_fix_rls_is_admin.sql` | is_admin フラグ対応RLSポリシー修正。`games_insert` / `games_update` の旧定義は削除し、最新定義（`20260906000002`）を指す注記に置き換え済み。`games_delete` の旧定義も同様に削除し、最新定義（`20260907000002`）を指す注記に置き換え済み（単独で再適用しても is_admin / is_active / WITH CHECK が巻き戻らないようにするため） |
 | `20260403000002_add_shop_product_links_delete_policy.sql` | shop_product_links 削除ポリシー追加 |
 | `20260501000001_fix_events_rls.sql` | events テーブルRLSポリシー修正（captain + vice_president統一・WITH CHECK追加） |
 | `20260501000002_fix_event_attendances_rls.sql` | event_attendances テーブルRLSポリシー修正（captain追加・WITH CHECK・is_active統一） |
@@ -675,6 +675,8 @@ DB 側の表記ゆれ解消:
 | `20260901000008_event_attendances_can_help_setup.sql` | `event_attendances.can_help_setup`（準備・積込みの手伝い可否、BOOLEAN DEFAULT false）を追加。既存の行レベル RLS がそのまま適用されるためポリシー変更なし。**本番適用済み（2026-09-01）** |
 | `20260906000001_games_start_time.sql` | `games.start_time`（TIME・NULL 許容）を追加。試合作成・編集画面の `<input type="time">` から保存し、試合詳細・ダッシュボードで表示する。RLS は列単位の制御ができないため、公開試合では `games_select_public` / `games_select_public_live` 経由で anon にも露出する（開始時刻は個人情報ではないと判断）。デフォルト値・CHECK 制約なし（冪等）。**本番適用済み（2026-09-06）** |
 | `20260906000002_fix_pbp_write_policies_admin.sql` | `game_play_by_play` / `game_substitutions` の INSERT / UPDATE / DELETE を `is_active AND (permission_group IN ('director','coach') OR is_admin)` に統一（UI の `canManageScorebook` と一致させ、`parent` + `is_admin` のプレー登録が 42501／403 で失敗していた不具合を修正）。あわせて `game_id` が指す `games.team_id` と行の `team_id` の一致を EXISTS で要求し、他チームの試合へのプレー行注入を遮断（ADR-0046）。UPDATE は USING と同一の WITH CHECK を明示、全ポリシーに `TO authenticated`。`games_insert` / `games_update` も同じ主体条件で作り直して本番と一致させた（`games_delete` は変更なし）。旧名（`pbp_insert` 等）・新名の双方を DROP してから作成する冪等スタイル。**本番適用済み（2026-09-06、ロールバック付きトライアルで検証のうえ適用）** |
+| `20260907000001_games_live_position.sql` | `games.live_inning`（INTEGER）/ `live_half`（TEXT、CHECK: NULL / top / bottom）を追加。ライブスコア入力中の現在の半イニングを得点欄と同じタイミングで保存し（開始時に1回表、終了時に NULL）、再開時にプレー記録より進んでいる場合の復元元にする（相手の攻撃終了はプレー記録に残らないため）。RLS 変更なし。**本番適用済み（2026-09-07）** |
+| `20260907000002_fix_games_delete_policy.sql` | `games_delete` を `is_active AND (director / coach OR is_admin)`、`TO authenticated` に修正（`games_insert` / `games_update` と同条件）。試合詳細画面の削除機能の前提。`games` を参照する外部キーは CASCADE / SET NULL がリポジトリ定義どおりであることを本番で確認したため変更なし。**本番適用済み（2026-09-07、ロールバック付きトライアルで検証）** |
 
 ---
 

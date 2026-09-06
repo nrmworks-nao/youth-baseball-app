@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-07（ライブ入力のイニング復元の修正・試合削除機能）
+
+> `main` への直接コミット（緊急修正指示書に基づく。レビュワー・doc-updater は起動していない）。コミット範囲 `d2e3948..`（`c315f62` / `021c663` / `75d60f2` と本ドキュメント更新）。
+
+### Added
+
+- **試合の削除（2段階確認付き）**（`75d60f2`、`021c663`、`supabase/migrations/20260907000002_fix_games_delete_policy.sql`）: 試合詳細画面のアクションボタンの下に「この試合を削除」を追加（編集権限 director / coach / is_admin のみ表示）。第1確認「試合データ（スコア・成績・プレー記録）がすべて削除されます」→ 第2確認「この操作は取り消せません」→ 赤背景の「完全に削除する」で `deleteGame()` を実行し試合一覧へ戻る。どの段階でもキャンセルで初期状態に戻り、削除中は全ボタンを無効化、失敗時は削除セクション内にメッセージを表示。関連データは `game_lineups` / `game_scorebook_images` / `player_game_stats` / `game_play_by_play` / `game_substitutions` が ON DELETE CASCADE、`best_plays` / `head_to_head_records` は ON DELETE SET NULL（本番の `pg_constraint` でリポジトリ定義どおりであることを確認）
+
+### Fixed
+
+- **相手の攻撃終了直後にリロードすると「相手の攻撃中」として復元される問題**（`c315f62`、`supabase/migrations/20260907000001_games_live_position.sql`、ADR-0043 追記）: `rebuildStateFromPlays` は最後のプレーの半イニングを復元するだけで、3アウト後に UI 側で呼ぶ `advanceInning` の結果（React の状態のみ）が DB に無かった。(1) 最後のプレーが3アウトなら試合終了条件でない限り次の半イニングへ進めて復元し（試合終了条件なら3アウトのまま復元し、メニューの「試合終了」で確定し直せる）、(2) 相手の攻撃の終了はプレー記録に残らないため、ライブ入力中の現在位置を `games.live_inning` / `live_half` に都度保存（得点欄と同じタイミング。開始時に1回表、終了時に NULL）し、再開時はプレー記録から求めた位置より進んでいる場合にその位置を採用する（保存漏れ時はプレー記録側にフォールバック）。先攻・後攻・試合終了条件・3アウト未満の各ケースをゲームエンジンの簡易テストで確認
+
+### Security
+
+- **`games` の DELETE ポリシーを現行ロール名 + `is_admin` に修正**（`021c663`）: 本番の `games_delete` は「director OR is_admin」（在籍条件なし・roles=public）で、UI の編集権限（director / coach / is_admin）と一致していなかった。`games_insert` / `games_update` と同じ `is_active AND (director / coach OR is_admin)`、`TO authenticated` に統一。旧マイグレーション4本（`20260330000003` / `20260330100001` / `20260402000001` / `20260403000001`）の `games_delete` 定義は削除して注記化（ADR-0045）
+
+### 本番適用（2026-09-07 実施済み・Supabase MCP で直接適用）
+
+- [x] `20260907000001_games_live_position.sql` — `games.live_inning` / `live_half` と CHECK 制約を追加。`information_schema.columns` で確認
+- [x] `20260907000002_fix_games_delete_policy.sql` — ロールバック付きトライアルで「parent + is_admin による自チームの試合削除 1行（連鎖削除成功）」「他チームの試合 0行」「一般 parent 0行」を確認してから適用。`pg_policies` で roles = `{authenticated}`・`is_active`・`director / coach OR is_admin` を確認
+
+---
+
 ## [Unreleased] - 2026-09-06（試合開始時間・ライブスコアの後攻対応とプレー登録エラー修正・ダッシュボードの試合表示）
 
 > ブランチ `feature/games-start-time-live-fix-dashboard`、コミット範囲 `f4b35aa..c08e7dc`（10コミット）。レビュー反復5回で対象4レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）に到達。反復経過: 1回目 code REQUEST_CHANGES / ui APPROVE_WITH_WARNINGS / security REQUEST_CHANGES / migration REQUEST_CHANGES → 2回目 code REQUEST_CHANGES / ui APPROVE_WITH_WARNINGS / security APPROVE_WITH_WARNINGS / migration APPROVE → 3回目 code REQUEST_CHANGES / ui REQUEST_CHANGES / security APPROVE_WITH_WARNINGS / migration APPROVE_WITH_WARNINGS → 4回目 code APPROVE_WITH_WARNINGS / ui APPROVE_WITH_WARNINGS / security APPROVE / migration APPROVE → 5回目 code APPROVE / ui APPROVE。child-safety-reviewer は担当領域（`players` / `user_children` / キッズ・アルバム）に変更がないため対象外。
@@ -47,7 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 既知の課題（本PRのスコープ外）
 
-- 相手チームの攻撃が終わった直後（次の自チームのプレーがまだ無い状態）にライブ入力を再開すると、「相手の攻撃中」として復元される。「攻守交代」を押し直せば続行できるが、押し忘れるとイニングがずれる（ADR-0043）
+- 相手チームの攻撃が終わった直後（次の自チームのプレーがまだ無い状態）にライブ入力を再開すると、「相手の攻撃中」として復元される。「攻守交代」を押し直せば続行できるが、押し忘れるとイニングがずれる（ADR-0043）→ **2026-09-07 に `games.live_inning` / `live_half` の保存で解消**
 - 相手チームのアウトカウント・走者は保持しないため、相手の攻撃**途中**での中断は得点までしか復元できない
 - `game_play_by_play` / `game_substitutions` の UPDATE ポリシーはアプリから使用していない（追記と Undo の DELETE のみ）。本番に存在するため同条件で作り直したが、将来 DROP して改竄面を狭める候補
 - `game_play_by_play` / `game_substitutions` の列名は本番の実スキーマが正で、TypeScript 型と一致しない。整合点は `scorebook-live.ts` の Row マッピング1箇所のみで、更新漏れは実行時の 42703 でしか検出できない（ADR-0044）
