@@ -153,7 +153,7 @@ function BlockedPanel({ title, message, links, action, error }: BlockedPanelProp
         <h2 className="text-base font-bold text-gray-900">{title}</h2>
         <p className="mt-2 text-sm text-gray-600">{message}</p>
         {error && (
-          <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-600">
+          <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-700">
             {error}
           </p>
         )}
@@ -1418,6 +1418,8 @@ export default function LiveScoreBookPage() {
         <ErrorDisplay
           message={error}
           onRetry={() => {
+            // 試合中の保存失敗からの再試行でも初期ロードを再実行できるよう、1回実行ガードを解除する
+            loadedGameIdRef.current = null;
             setError(null);
             setIsLoading(true);
             setReloadKey((k) => k + 1);
@@ -1902,7 +1904,8 @@ export default function LiveScoreBookPage() {
             <AlertDialogDescription>
               {lastPlay
                 ? `${lastPlay.inning}回${INNING_HALF_LABEL[lastPlay.inning_half]}のプレーを取り消すと攻守交代前に戻り、` +
-                  `この回に入力した相手の得点 ${undoDiscardsOpponentRuns} 点も取り消されます。`
+                  `${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}に入力した` +
+                  `相手の得点${undoDiscardsOpponentRuns}点も取り消されます。`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>

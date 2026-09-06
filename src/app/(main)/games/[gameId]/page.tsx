@@ -15,7 +15,11 @@ import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/ga
 import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
-import { GAME_TYPE_LABEL, GAME_RESULT_CONFIG } from "@/lib/constants/game-labels";
+import {
+  getGameTypeLabel,
+  getGameTypeVariant,
+  GAME_RESULT_CONFIG,
+} from "@/lib/constants/game-labels";
 import type { Game, GameLineup, PlayerGameStats, InningScore } from "@/types";
 
 export default function GameDetailPage() {
@@ -108,8 +112,8 @@ export default function GameDetailPage() {
               </div>
             )}
             <div className="mb-3 flex items-center gap-2">
-              <Badge variant="game">
-                {GAME_TYPE_LABEL[game.game_type]}
+              <Badge variant={getGameTypeVariant(game.game_type)}>
+                {getGameTypeLabel(game.game_type)}
               </Badge>
               <span className="text-xs text-gray-500">
                 {game.game_date}

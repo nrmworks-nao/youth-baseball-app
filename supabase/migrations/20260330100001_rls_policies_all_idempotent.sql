@@ -132,10 +132,9 @@ CREATE POLICY "post_comments_delete" ON post_comments FOR DELETE USING (user_id 
 
 DROP POLICY IF EXISTS "games_select_team" ON games;
 CREATE POLICY "games_select_team" ON games FOR SELECT USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
-DROP POLICY IF EXISTS "games_insert" ON games;
-CREATE POLICY "games_insert" ON games FOR INSERT WITH CHECK (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group IN ('system_admin', 'team_admin', 'manager')));
-DROP POLICY IF EXISTS "games_update" ON games;
-CREATE POLICY "games_update" ON games FOR UPDATE USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group IN ('system_admin', 'team_admin', 'manager')));
+-- ※ games_insert / games_update の最新定義は 20260906000002_fix_pbp_write_policies_admin.sql
+--    （is_active + (director / coach OR is_admin)、USING / WITH CHECK 明示、TO authenticated）。
+--    本ファイルの旧定義は削除済み（単独で再適用しても最新定義は巻き戻らない）。
 DROP POLICY IF EXISTS "games_delete" ON games;
 CREATE POLICY "games_delete" ON games FOR DELETE USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group IN ('system_admin', 'team_admin')));
 
