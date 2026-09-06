@@ -15,7 +15,7 @@ import type {
   InningHalf,
 } from "@/types/scorebook";
 import type { PlayResult, PitchResult } from "@/types/scorebook";
-import type { Game, GameLineup } from "@/types/index";
+import type { Game, GameLineup, InningScore } from "@/types/index";
 
 // ============================================================
 // ヘルパー
@@ -24,6 +24,69 @@ import type { Game, GameLineup } from "@/types/index";
 /** 走者状況から全 player_id を返す */
 function runnersToList(runners: RunnerState): (string | null)[] {
   return [runners.first, runners.second, runners.third];
+}
+
+const EMPTY_RUNNERS: RunnerState = { first: null, second: null, third: null };
+
+/**
+ * 指定の表裏で自チームが攻撃中かどうか
+ * 先攻（isHome=false）は表、後攻（isHome=true）は裏が自チームの攻撃
+ */
+export function isTeamBatting(half: InningHalf, isHome: boolean): boolean {
+  return (half === "top" && !isHome) || (half === "bottom" && isHome);
+}
+
+/** 半イニングの通し番号（1回表=0, 1回裏=1, 2回表=2, ...）。時系列比較用 */
+function halfIndex(inning: number, half: InningHalf): number {
+  return (inning - 1) * 2 + (half === "bottom" ? 1 : 0);
+}
+
+/** 通し番号から (inning, half) に戻す */
+function halfFromIndex(index: number): { inning: number; half: InningHalf } {
+  return {
+    inning: Math.floor(index / 2) + 1,
+    half: index % 2 === 0 ? "top" : "bottom",
+  };
+}
+
+/** 次の半イニングを返す */
+function nextHalf(inning: number, half: InningHalf): { inning: number; half: InningHalf } {
+  return half === "top"
+    ? { inning, half: "bottom" }
+    : { inning: inning + 1, half: "top" };
+}
+
+/**
+ * 現在の半イニング開始時点のスコア
+ * （現在より前で最も新しいスナップショット。なければ 0-0）
+ */
+function getHalfStartScores(state: LiveGameState): {
+  scoreTeam: number;
+  scoreOpponent: number;
+} {
+  const current = halfIndex(state.currentInning, state.currentHalf);
+  let latest: LiveInningScore | undefined;
+  for (const s of state.inningScores) {
+    if (halfIndex(s.inning, s.half) >= current) continue;
+    if (!latest || halfIndex(s.inning, s.half) > halfIndex(latest.inning, latest.half)) {
+      latest = s;
+    }
+  }
+  return latest
+    ? { scoreTeam: latest.scoreTeam, scoreOpponent: latest.scoreOpponent }
+    : { scoreTeam: 0, scoreOpponent: 0 };
+}
+
+/** 現在の半イニングで入った得点（自チーム・相手） */
+export function getCurrentHalfRuns(state: LiveGameState): {
+  team: number;
+  opponent: number;
+} {
+  const start = getHalfStartScores(state);
+  return {
+    team: Math.max(0, state.scoreTeam - start.scoreTeam),
+    opponent: Math.max(0, state.scoreOpponent - start.scoreOpponent),
+  };
 }
 
 /** 塁番号から RunnerState のキーへ変換 */
@@ -548,6 +611,74 @@ export function recordStolenBase(
 }
 
 // ============================================================
+// recordOpponentRun
+// ============================================================
+
+/**
+ * 相手チームの得点を増減する（相手の攻撃中の簡易入力用）
+ * 現在の半イニング開始時点のスコアを下回らないよう下限を設ける
+ */
+export function recordOpponentRun(
+  state: LiveGameState,
+  delta: number
+): LiveGameState {
+  const base = getHalfStartScores(state).scoreOpponent;
+  const scoreOpponent = Math.max(base, state.scoreOpponent + delta);
+  return { ...state, scoreOpponent };
+}
+
+// ============================================================
+// toInningScoreTable
+// ============================================================
+
+/**
+ * 累積スナップショット（inningScores）から games.inning_scores 用の
+ * イニング別得点表を作る。進行中（未確定）の半イニングの得点も含める。
+ * 各半イニングの得点は「その半イニング終了時の累積 − 直前の累積」で求めるため、
+ * 先攻・後攻（どちらの半イニングを自チームが攻撃するか）に依存しない。
+ */
+export function toInningScoreTable(state: LiveGameState): InningScore[] {
+  const snapshots = [...state.inningScores].sort(
+    (a, b) => halfIndex(a.inning, a.half) - halfIndex(b.inning, b.half)
+  );
+  const hasCurrent = snapshots.some(
+    (s) => s.inning === state.currentInning && s.half === state.currentHalf
+  );
+  const entries: LiveInningScore[] = hasCurrent
+    ? snapshots
+    : [
+        ...snapshots,
+        {
+          inning: state.currentInning,
+          half: state.currentHalf,
+          scoreTeam: state.scoreTeam,
+          scoreOpponent: state.scoreOpponent,
+        },
+      ];
+
+  const table = new Map<number, InningScore>();
+  let prevTeam = 0;
+  let prevOpponent = 0;
+  for (const s of entries) {
+    const row = table.get(s.inning) ?? {
+      inning: s.inning,
+      score_team: 0,
+      score_opponent: 0,
+    };
+    row.score_team += Math.max(0, s.scoreTeam - prevTeam);
+    row.score_opponent += Math.max(0, s.scoreOpponent - prevOpponent);
+    table.set(s.inning, row);
+    prevTeam = s.scoreTeam;
+    prevOpponent = s.scoreOpponent;
+  }
+
+  const maxInning = Math.max(state.currentInning, ...entries.map((e) => e.inning));
+  return Array.from({ length: maxInning }, (_, i) => {
+    return table.get(i + 1) ?? { inning: i + 1, score_team: 0, score_opponent: 0 };
+  });
+}
+
+// ============================================================
 // recordSubstitution
 // ============================================================
 
@@ -630,24 +761,16 @@ export function advanceInning(state: LiveGameState): LiveGameState {
       ];
 
   // 次のイニング・表裏を計算
-  let nextInning = state.currentInning;
-  let nextHalf: InningHalf;
-
-  if (state.currentHalf === "top") {
-    nextHalf = "bottom";
-  } else {
-    nextHalf = "top";
-    nextInning = state.currentInning + 1;
-  }
+  const next = nextHalf(state.currentInning, state.currentHalf);
 
   return {
     ...state,
-    currentInning: nextInning,
-    currentHalf: nextHalf,
+    currentInning: next.inning,
+    currentHalf: next.half,
     outs: 0,
     balls: 0,
     strikes: 0,
-    runners: { first: null, second: null, third: null },
+    runners: { ...EMPTY_RUNNERS },
     inningScores: newInningScores,
     // currentBatterIndex は維持（続きの打順から）
   };
@@ -659,6 +782,7 @@ export function advanceInning(state: LiveGameState): LiveGameState {
 
 /**
  * 試合終了かどうかを判定する
+ * （現在の半イニングが3アウトで終了した時点の状態を渡す。相手の攻撃終了時は outs=3 にして呼ぶ）
  */
 export function isGameOver(state: LiveGameState): boolean {
   const { currentInning, currentHalf, totalInnings, outs, scoreTeam, scoreOpponent, isHome } = state;
@@ -669,34 +793,18 @@ export function isGameOver(state: LiveGameState): boolean {
   // 規定イニングに達していない場合は終了しない
   if (currentInning < totalInnings) return false;
 
-  // 延長戦：同点なら継続
-  if (currentInning >= totalInnings && scoreTeam === scoreOpponent) return false;
+  // 規定イニング以降（延長含む）：同点なら継続
+  if (scoreTeam === scoreOpponent) return false;
 
-  if (currentInning === totalInnings) {
-    if (currentHalf === "bottom") {
-      // 規定イニングの裏が終了
-      return true;
-    }
-    if (currentHalf === "top") {
-      // 後攻（isHome=true の場合 bottom が自チームの攻撃）がリードしていれば終了
-      // 後攻がリードしている場合、表が終了した時点でコールドゲーム
-      if (isHome && scoreTeam > scoreOpponent) {
-        return true;
-      }
-    }
-  }
+  // 裏が終了して同点でなければ終了
+  if (currentHalf === "bottom") return true;
 
-  // 延長イニングも同様
-  if (currentInning > totalInnings) {
-    if (currentHalf === "bottom") {
-      return true;
-    }
-    if (currentHalf === "top" && isHome && scoreTeam > scoreOpponent) {
-      return true;
-    }
-  }
-
-  return false;
+  // 表が終了した時点で後攻チームがリードしていれば裏は行わず終了
+  // 後攻チームは isHome=true なら自チーム、false なら相手チーム
+  const homeTeamLeads = isHome
+    ? scoreTeam > scoreOpponent
+    : scoreOpponent > scoreTeam;
+  return homeTeamLeads;
 }
 
 // ============================================================
@@ -763,70 +871,96 @@ export function rebuildStateFromPlays(
     isHome
   );
 
-  if (plays.length === 0 && subs.length === 0) {
-    return state;
-  }
-
   // 選手交代を時系列に適用
   for (const sub of subs) {
     state = recordSubstitution(state, sub);
   }
 
-  if (plays.length === 0) {
-    return state;
+  // 相手チームのイニング別得点は games.inning_scores を正とする
+  // （相手の攻撃はプレー記録に含まれず、ライブ入力中に games 行へ都度保存しているため）
+  const opponentRunsByInning = new Map<number, number>();
+  for (const s of game.inning_scores ?? []) {
+    opponentRunsByInning.set(s.inning, s.score_opponent);
+  }
+  const opponentTotalFromTable = Array.from(opponentRunsByInning.values()).reduce(
+    (sum, runs) => sum + runs,
+    0
+  );
+
+  const lastPlay = plays.length > 0 ? plays[plays.length - 1] : null;
+
+  // 現在位置: 最後のプレーの半イニング。3アウトで終わっていれば次の半イニングへ進める
+  // 注意: 相手の攻撃終了直後（次の自チームのプレーがまだ無い）に再開すると
+  // 相手の攻撃中として復元される。その場合は「攻守交代」を押して続行する。
+  let position: { inning: number; half: InningHalf } = lastPlay
+    ? { inning: lastPlay.inning, half: lastPlay.inning_half }
+    : { inning: 1, half: "top" };
+  let outs = lastPlay?.outs_after ?? 0;
+  let runners: RunnerState = lastPlay ? { ...lastPlay.runners_after } : { ...EMPTY_RUNNERS };
+  if (lastPlay && outs >= 3) {
+    position = nextHalf(position.inning, position.half);
+    outs = 0;
+    runners = { ...EMPTY_RUNNERS };
   }
 
-  // 最後のプレーから状態を復元
-  const lastPlay = plays[plays.length - 1];
-
-  // イニング・アウト・走者・スコアを最後のプレーから復元
-  const playNumber = lastPlay.play_number + 1;
-
-  // アクティブな打者インデックスを計算
-  const active = lineupEntries.filter((e) => e.is_active);
-  const lastBatterIndex = active.findIndex(
-    (e) => e.player_id === lastPlay.batter_id
-  );
-  const restoredBatterIndex =
-    lastBatterIndex >= 0
-      ? (lastBatterIndex + 1) % active.length
-      : state.currentBatterIndex;
-
-  // イニングスコアを再構築
-  const inningScores: LiveInningScore[] = [];
+  // 自チームの半イニングごとの累積得点（プレー記録の最後の値）
+  const teamScoreByHalf = new Map<number, number>();
   for (const play of plays) {
-    const existing = inningScores.find(
-      (s) => s.inning === play.inning && s.half === play.inning_half
-    );
-    if (!existing) {
-      inningScores.push({
-        inning: play.inning,
-        half: play.inning_half,
-        scoreTeam: play.score_team_after,
-        scoreOpponent: play.score_opponent_after,
-      });
+    teamScoreByHalf.set(halfIndex(play.inning, play.inning_half), play.score_team_after);
+  }
+
+  // 現在位置より前の半イニングのスナップショットを時系列で再構築
+  const inningScores: LiveInningScore[] = [];
+  let teamCum = 0;
+  let opponentCum = 0;
+  const currentIndex = halfIndex(position.inning, position.half);
+  for (let idx = 0; idx < currentIndex; idx++) {
+    const { inning, half } = halfFromIndex(idx);
+    if (isTeamBatting(half, isHome)) {
+      teamCum = teamScoreByHalf.get(idx) ?? teamCum;
     } else {
-      // 最後の状態で上書き
-      existing.scoreTeam = play.score_team_after;
-      existing.scoreOpponent = play.score_opponent_after;
+      opponentCum += opponentRunsByInning.get(inning) ?? 0;
+    }
+    inningScores.push({ inning, half, scoreTeam: teamCum, scoreOpponent: opponentCum });
+  }
+
+  // 現在のスコア（自チームはプレー記録、相手は得点表を優先し、プレー記録の値を下限にする）
+  const scoreTeam = Math.max(teamCum, lastPlay?.score_team_after ?? 0);
+  const scoreOpponent = Math.max(
+    opponentCum,
+    opponentTotalFromTable,
+    lastPlay?.score_opponent_after ?? 0
+  );
+
+  // 打者インデックス: 最後に打席を完了した打者の次。盗塁系は打席継続中なので進めない
+  const active = state.currentBattingOrder.filter((e) => e.is_active);
+  let currentBatterIndex = state.currentBatterIndex;
+  if (lastPlay && active.length > 0) {
+    const lastBatterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
+    if (lastBatterIndex >= 0) {
+      const atBatContinues =
+        lastPlay.play_result === "stolen_base" || lastPlay.play_result === "caught_stealing";
+      currentBatterIndex = atBatContinues
+        ? lastBatterIndex
+        : (lastBatterIndex + 1) % active.length;
     }
   }
 
   return {
     ...state,
-    currentInning: lastPlay.inning,
-    currentHalf: lastPlay.inning_half,
-    outs: lastPlay.outs_after,
+    currentInning: position.inning,
+    currentHalf: position.half,
+    outs,
     balls: 0,
     strikes: 0,
-    runners: lastPlay.runners_after,
-    scoreTeam: lastPlay.score_team_after,
-    scoreOpponent: lastPlay.score_opponent_after,
+    runners,
+    scoreTeam,
+    scoreOpponent,
     inningScores,
-    currentBatterIndex: restoredBatterIndex,
-    currentPitcherId: lastPlay.pitcher_id,
+    currentBatterIndex,
+    currentPitcherId: lastPlay?.pitcher_id ?? state.currentPitcherId,
     pitchCountInGame: plays.reduce((sum, p) => sum + p.pitch_count, 0),
-    playNumber,
+    playNumber: (lastPlay?.play_number ?? 0) + 1,
   };
 }
 

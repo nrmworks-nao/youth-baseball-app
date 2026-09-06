@@ -14,8 +14,12 @@ import {
   recordAtBatResult,
   recordStolenBase,
   recordSubstitution,
+  recordOpponentRun,
   advanceInning,
   isGameOver,
+  isTeamBatting,
+  getCurrentHalfRuns,
+  toInningScoreTable,
   undoLastPlay,
   rebuildStateFromPlays,
 } from "@/lib/scorebook/game-engine";
@@ -25,12 +29,11 @@ import {
   getPlayByPlays,
   getSubstitutions,
   saveSubstitution,
-  updateGameStatus,
   finalizeGameStats,
   deletePlayByPlay,
   updateGamePublicSettings,
 } from "@/lib/supabase/queries/scorebook-live";
-import { getGame, getGameLineups } from "@/lib/supabase/queries/games";
+import { getGame, getGameLineups, updateGame } from "@/lib/supabase/queries/games";
 import type {
   PlayResult,
   PitchResult,
@@ -766,7 +769,14 @@ export default function LiveScoreBookPage() {
           is_active: true,
         }));
 
-        if (game.status === "in_progress" && plays.length > 0) {
+        if (game.status === "completed") {
+          // 終了済みの試合をライブ入力で開き直すと得点欄を初期化してしまうため拒否する
+          setError("この試合は終了しています。結果はスコアシートから確認してください。");
+          return;
+        }
+
+        if (game.status === "in_progress") {
+          // 中断からの再開: プレー記録（自チーム）と games.inning_scores（相手得点）から復元
           const state = rebuildStateFromPlays(game, lineups, plays, subs);
           setGameState(state);
           setAllPlays(plays);
@@ -779,9 +789,13 @@ export default function LiveScoreBookPage() {
             game.is_home ?? false
           );
           setGameState(state);
-          if (game.status !== "in_progress") {
-            await updateGameStatus(gameId, "in_progress");
-          }
+          // 試合開始: ステータスを進行中にし、ライブ入力で都度更新する得点欄を初期化する
+          await updateGame(gameId, {
+            status: "in_progress",
+            inning_scores: [],
+            score_team: 0,
+            score_opponent: 0,
+          });
         }
       } catch {
         setError("試合データの取得に失敗しました");
@@ -791,6 +805,19 @@ export default function LiveScoreBookPage() {
     };
     load();
   }, [currentTeam, gameId]);
+
+  // ---- 得点欄（games.inning_scores / score_*）をライブ状態と同期 ----
+  // 相手の攻撃の得点はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
+  const persistLineScore = useCallback(
+    async (state: LiveGameState) => {
+      await updateGame(gameId, {
+        inning_scores: toInningScoreTable(state),
+        score_team: state.scoreTeam,
+        score_opponent: state.scoreOpponent,
+      });
+    },
+    [gameId]
+  );
 
   // ---- 試合終了処理 ----
   const handleGameEnd = useCallback(
@@ -803,22 +830,8 @@ export default function LiveScoreBookPage() {
           toPlayerGameStats(acc, gameId, currentTeam.id)
         );
 
-        const inningScores = finalState.inningScores.reduce<
-          Array<{ inning: number; score_team: number; score_opponent: number }>
-        >((acc, cur) => {
-          const existing = acc.find((a) => a.inning === cur.inning);
-          if (existing) {
-            if (cur.half === "top") existing.score_team = cur.scoreTeam;
-            else existing.score_opponent = cur.scoreOpponent;
-          } else {
-            acc.push({
-              inning: cur.inning,
-              score_team: cur.half === "top" ? cur.scoreTeam : 0,
-              score_opponent: cur.half === "bottom" ? cur.scoreOpponent : 0,
-            });
-          }
-          return acc;
-        }, []);
+        // 累積スナップショットからイニング別得点表を作る（先攻・後攻に依存しない）
+        const inningScores = toInningScoreTable(finalState);
 
         const result: GameResult =
           finalState.scoreTeam > finalState.scoreOpponent
@@ -871,9 +884,13 @@ export default function LiveScoreBookPage() {
           if (isGameOver(newState)) {
             await handleGameEnd(newState);
             return;
-          } else {
-            setGameState(advanceInning(newState));
           }
+          const advanced = advanceInning(newState);
+          setGameState(advanced);
+          // 得点欄の同期失敗はプレー記録から復元できるため画面エラーにしない
+          await persistLineScore(advanced).catch(() => {});
+        } else if (newState.scoreTeam !== gameState.scoreTeam) {
+          await persistLineScore(newState).catch(() => {});
         }
       } catch {
         setError("保存に失敗しました。再試行してください。");
@@ -885,8 +902,48 @@ export default function LiveScoreBookPage() {
         setPendingFielding("");
       }
     },
-    [gameState, gameData, handleGameEnd]
+    [gameState, gameData, handleGameEnd, persistLineScore]
   );
+
+  // ---- 相手の攻撃: 得点の増減 ----
+  const handleOpponentRun = useCallback(
+    async (delta: number) => {
+      if (!gameState || isSaving) return;
+      const newState = recordOpponentRun(gameState, delta);
+      if (newState.scoreOpponent === gameState.scoreOpponent) return;
+      setIsSaving(true);
+      try {
+        await persistLineScore(newState);
+        setGameState(newState);
+      } catch {
+        setError("保存に失敗しました。再試行してください。");
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [gameState, isSaving, persistLineScore]
+  );
+
+  // ---- 相手の攻撃終了（攻守交代） ----
+  const handleEndOpponentHalf = useCallback(async () => {
+    if (!gameState || isSaving) return;
+    // 3アウトで半イニング終了とみなして試合終了判定・次の半イニングへ
+    const ended: LiveGameState = { ...gameState, outs: 3 };
+    setIsSaving(true);
+    try {
+      if (isGameOver(ended)) {
+        await handleGameEnd(ended);
+        return;
+      }
+      const advanced = advanceInning(ended);
+      await persistLineScore(advanced);
+      setGameState(advanced);
+    } catch {
+      setError("保存に失敗しました。再試行してください。");
+    } finally {
+      setIsSaving(false);
+    }
+  }, [gameState, isSaving, handleGameEnd, persistLineScore]);
 
   // ---- handlePlayResult ----
   const handlePlayResult = useCallback(
@@ -1056,12 +1113,15 @@ export default function LiveScoreBookPage() {
       const newState = undoLastPlay(gameState, lastPlay);
       setGameState(newState);
       setAllPlays((prev) => prev.slice(0, -1));
+      if (newState.scoreTeam !== gameState.scoreTeam) {
+        await persistLineScore(newState).catch(() => {});
+      }
     } catch {
       setError("取り消しに失敗しました。再試行してください。");
     } finally {
       setIsSaving(false);
     }
-  }, [allPlays, gameState, isSaving]);
+  }, [allPlays, gameState, isSaving, persistLineScore]);
 
   // ---- 選手交代ハンドラ ----
   const handleSubstitution = useCallback(
@@ -1136,6 +1196,9 @@ export default function LiveScoreBookPage() {
   if (!gameState) return <Loading className="min-h-screen" />;
 
   const opponent = gameData?.opponent_name ?? "相手";
+  // 先攻（is_home=false）は表、後攻（is_home=true）は裏が自チームの攻撃
+  const teamBatting = isTeamBatting(gameState.currentHalf, gameState.isHome);
+  const halfRuns = getCurrentHalfRuns(gameState);
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 pb-20">
@@ -1143,9 +1206,20 @@ export default function LiveScoreBookPage() {
       <header className="sticky top-0 z-10 border-b border-gray-200 bg-white px-3 py-2">
         {/* イニング・スコア行 */}
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold text-gray-900">
-            {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-gray-900">
+              {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                teamBatting
+                  ? "bg-green-100 text-green-700"
+                  : "bg-orange-100 text-orange-700"
+              }`}
+            >
+              {teamBatting ? "自チームの攻撃" : "相手の攻撃"}
+            </span>
+          </div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-gray-600">自チーム</span>
             <span className="text-2xl font-bold text-gray-900">{gameState.scoreTeam}</span>
@@ -1155,197 +1229,249 @@ export default function LiveScoreBookPage() {
           </div>
         </div>
 
-        {/* カウント行 */}
-        <div className="mt-1.5 flex items-center gap-3">
-          {/* アウト */}
-          <div className="flex items-center gap-1">
-            {renderOuts(gameState.outs)}
-            <span className="ml-1 text-xs text-gray-500">{gameState.outs}アウト</span>
+        {/* カウント行（自チームの攻撃中のみ） */}
+        {teamBatting && (
+          <div className="mt-1.5 flex items-center gap-3">
+            {/* アウト */}
+            <div className="flex items-center gap-1">
+              {renderOuts(gameState.outs)}
+              <span className="ml-1 text-xs text-gray-500">{gameState.outs}アウト</span>
+            </div>
+            {/* カウント */}
+            <span className="text-xs text-gray-600">
+              B:{gameState.balls} S:{gameState.strikes}
+            </span>
+            {/* ダイヤモンド */}
+            <div className="ml-auto">
+              <Diamond runners={gameState.runners} />
+            </div>
           </div>
-          {/* カウント */}
-          <span className="text-xs text-gray-600">
-            B:{gameState.balls} S:{gameState.strikes}
-          </span>
-          {/* ダイヤモンド */}
-          <div className="ml-auto">
-            <Diamond runners={gameState.runners} />
-          </div>
-        </div>
+        )}
       </header>
 
+      {/* ===== 相手の攻撃パネル（相手の得点のみ簡易入力） ===== */}
+      {!teamBatting && (
+        <div className="flex-1 space-y-4 p-4">
+          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-center">
+            <p className="text-sm font-bold text-orange-700">{opponent}の攻撃中</p>
+            <p className="mt-1 text-xs text-gray-600">
+              この回に相手が得点したら「＋」で記録し、3アウトになったら「攻守交代」を押してください
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-5">
+              <button
+                type="button"
+                onClick={() => handleOpponentRun(-1)}
+                disabled={isSaving || halfRuns.opponent === 0}
+                aria-label="相手の得点を1点減らす"
+                className="flex min-h-[56px] min-w-[56px] items-center justify-center rounded-full border border-gray-300 bg-white text-2xl font-bold text-gray-700 disabled:opacity-40"
+              >
+                −
+              </button>
+              <div>
+                <div className="text-5xl font-bold text-gray-900" aria-live="polite">
+                  {halfRuns.opponent}
+                </div>
+                <div className="text-xs text-gray-500">この回の相手得点</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleOpponentRun(1)}
+                disabled={isSaving}
+                aria-label="相手の得点を1点増やす"
+                className="flex min-h-[56px] min-w-[56px] items-center justify-center rounded-full bg-orange-500 text-2xl font-bold text-white disabled:opacity-40 active:bg-orange-600"
+              >
+                ＋
+              </button>
+            </div>
+          </div>
+          <Button
+            onClick={handleEndOpponentHalf}
+            disabled={isSaving}
+            className="min-h-[48px] w-full bg-green-600 text-white hover:bg-green-700"
+          >
+            攻守交代（{gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}終了）
+          </Button>
+        </div>
+      )}
+
       {/* ===== 打者情報パネル ===== */}
-      <div className="border-b border-gray-100 bg-white px-4 py-3">
-        {currentBatter ? (
-          <>
-            <div className="text-base font-bold text-gray-900">
-              #{currentBatter.player_number} {currentBatter.player_name}
-              <span className="ml-2 text-sm font-normal text-gray-500">
-                ({currentBatter.position})
-              </span>
+      {teamBatting && (
+        <div className="border-b border-gray-100 bg-white px-4 py-3">
+          {currentBatter ? (
+            <>
+              <div className="text-base font-bold text-gray-900">
+                #{currentBatter.player_number} {currentBatter.player_name}
+                <span className="ml-2 text-sm font-normal text-gray-500">
+                  ({currentBatter.position})
+                </span>
+              </div>
+              {/* 走者情報 */}
+              <div className="mt-1 flex flex-wrap gap-2">
+                {gameState.runners.first && (
+                  <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
+                    1塁: {getRunnerName(gameState.runners.first)}
+                  </span>
+                )}
+                {gameState.runners.second && (
+                  <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
+                    2塁: {getRunnerName(gameState.runners.second)}
+                  </span>
+                )}
+                {gameState.runners.third && (
+                  <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
+                    3塁: {getRunnerName(gameState.runners.third)}
+                  </span>
+                )}
+                {!gameState.runners.first && !gameState.runners.second && !gameState.runners.third && (
+                  <span className="text-xs text-gray-400">走者なし</span>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-gray-400">打者情報なし</p>
+          )}
+        </div>
+      )}
+
+      {/* ===== ボタンパネル（自チームの攻撃中のみ） ===== */}
+      {teamBatting && (
+        <div className="flex-1 space-y-3 p-3">
+          {/* 投球カウント */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">投球カウント</p>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  { key: "ball" as PitchResult, label: "ボール", color: "bg-blue-100 text-blue-700 border-blue-200" },
+                  { key: "called_strike" as PitchResult, label: "見逃し", color: "bg-yellow-100 text-yellow-700 border-yellow-200" },
+                  { key: "swinging_strike" as PitchResult, label: "空振り", color: "bg-orange-100 text-orange-700 border-orange-200" },
+                  { key: "foul" as PitchResult, label: "ファウル", color: "bg-gray-100 text-gray-700 border-gray-200" },
+                  { key: "bunt_foul" as PitchResult, label: "バント\nファウル", color: "bg-purple-100 text-purple-700 border-purple-200" },
+                ] as Array<{ key: PitchResult; label: string; color: string }>
+              ).map((btn) => (
+                <button
+                  key={btn.key}
+                  onClick={() => handlePitch(btn.key)}
+                  disabled={isSaving}
+                  className={`min-h-[44px] flex-1 rounded-lg border px-1 text-center text-xs font-medium leading-tight whitespace-pre-wrap disabled:opacity-50 ${btn.color}`}
+                >
+                  {btn.label}
+                </button>
+              ))}
             </div>
-            {/* 走者情報 */}
-            <div className="mt-1 flex flex-wrap gap-2">
-              {gameState.runners.first && (
-                <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
-                  1塁: {getRunnerName(gameState.runners.first)}
-                </span>
-              )}
-              {gameState.runners.second && (
-                <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
-                  2塁: {getRunnerName(gameState.runners.second)}
-                </span>
-              )}
-              {gameState.runners.third && (
-                <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
-                  3塁: {getRunnerName(gameState.runners.third)}
-                </span>
-              )}
-              {!gameState.runners.first && !gameState.runners.second && !gameState.runners.third && (
-                <span className="text-xs text-gray-400">走者なし</span>
-              )}
+          </div>
+
+          {/* 安打 */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">安打</p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { key: "single" as PlayResult, label: "安打" },
+                  { key: "double" as PlayResult, label: "二塁打" },
+                  { key: "triple" as PlayResult, label: "三塁打" },
+                  { key: "homerun" as PlayResult, label: "本塁打" },
+                ] as Array<{ key: PlayResult; label: string }>
+              ).map((btn) => (
+                <button
+                  key={btn.key}
+                  onClick={() => handlePlayResult(btn.key)}
+                  disabled={isSaving}
+                  className="min-h-[44px] rounded-lg bg-green-100 text-sm font-medium text-green-800 disabled:opacity-50 active:bg-green-200"
+                >
+                  {btn.label}
+                </button>
+              ))}
             </div>
-          </>
-        ) : (
-          <p className="text-sm text-gray-400">打者情報なし</p>
-        )}
-      </div>
+          </div>
 
-      {/* ===== ボタンパネル ===== */}
-      <div className="flex-1 space-y-3 p-3">
-        {/* 投球カウント */}
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-gray-500">投球カウント</p>
-          <div className="flex gap-1.5">
-            {(
-              [
-                { key: "ball" as PitchResult, label: "ボール", color: "bg-blue-100 text-blue-700 border-blue-200" },
-                { key: "called_strike" as PitchResult, label: "見逃し", color: "bg-yellow-100 text-yellow-700 border-yellow-200" },
-                { key: "swinging_strike" as PitchResult, label: "空振り", color: "bg-orange-100 text-orange-700 border-orange-200" },
-                { key: "foul" as PitchResult, label: "ファウル", color: "bg-gray-100 text-gray-700 border-gray-200" },
-                { key: "bunt_foul" as PitchResult, label: "バント\nファウル", color: "bg-purple-100 text-purple-700 border-purple-200" },
-              ] as Array<{ key: PitchResult; label: string; color: string }>
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                onClick={() => handlePitch(btn.key)}
-                disabled={isSaving}
-                className={`min-h-[44px] flex-1 rounded-lg border px-1 text-center text-xs font-medium leading-tight whitespace-pre-wrap disabled:opacity-50 ${btn.color}`}
-              >
-                {btn.label}
-              </button>
-            ))}
+          {/* アウト */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">アウト</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { key: "groundout" as PlayResult, label: "ゴロ" },
+                  { key: "flyout" as PlayResult, label: "フライ" },
+                  { key: "lineout" as PlayResult, label: "ライナー" },
+                  { key: "strikeout_swinging" as PlayResult, label: "三振(空)" },
+                  { key: "strikeout_looking" as PlayResult, label: "三振(見)" },
+                  { key: "popout" as PlayResult, label: "ポップ" },
+                ] as Array<{ key: PlayResult; label: string }>
+              ).map((btn) => (
+                <button
+                  key={btn.key}
+                  onClick={() => handlePlayResult(btn.key)}
+                  disabled={isSaving}
+                  className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 四死球 */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">四死球</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { key: "walk" as PlayResult, label: "四球" },
+                  { key: "hit_by_pitch" as PlayResult, label: "死球" },
+                  { key: "intentional_walk" as PlayResult, label: "敬遠" },
+                ] as Array<{ key: PlayResult; label: string }>
+              ).map((btn) => (
+                <button
+                  key={btn.key}
+                  onClick={() => handlePlayResult(btn.key)}
+                  disabled={isSaving}
+                  className="min-h-[44px] rounded-lg bg-blue-50 text-sm font-medium text-blue-700 disabled:opacity-50 active:bg-blue-100"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* その他 */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">その他</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { key: "sacrifice_bunt" as PlayResult, label: "犠打" },
+                  { key: "sacrifice_fly" as PlayResult, label: "犠飛" },
+                  { key: "error" as PlayResult, label: "エラー" },
+                  { key: "fielders_choice" as PlayResult, label: "野選" },
+                  { key: "dropped_third" as PlayResult, label: "振り逃げ" },
+                  { key: "double_play" as PlayResult, label: "併殺打" },
+                ] as Array<{ key: PlayResult; label: string }>
+              ).map((btn) => (
+                <button
+                  key={btn.key}
+                  onClick={() => handlePlayResult(btn.key)}
+                  disabled={isSaving}
+                  className="min-h-[44px] rounded-lg bg-gray-100 text-sm font-medium text-gray-700 disabled:opacity-50 active:bg-gray-200"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-
-        {/* 安打 */}
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-gray-500">安打</p>
-          <div className="grid grid-cols-4 gap-1.5">
-            {(
-              [
-                { key: "single" as PlayResult, label: "安打" },
-                { key: "double" as PlayResult, label: "二塁打" },
-                { key: "triple" as PlayResult, label: "三塁打" },
-                { key: "homerun" as PlayResult, label: "本塁打" },
-              ] as Array<{ key: PlayResult; label: string }>
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                onClick={() => handlePlayResult(btn.key)}
-                disabled={isSaving}
-                className="min-h-[44px] rounded-lg bg-green-100 text-sm font-medium text-green-800 disabled:opacity-50 active:bg-green-200"
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* アウト */}
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-gray-500">アウト</p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { key: "groundout" as PlayResult, label: "ゴロ" },
-                { key: "flyout" as PlayResult, label: "フライ" },
-                { key: "lineout" as PlayResult, label: "ライナー" },
-                { key: "strikeout_swinging" as PlayResult, label: "三振(空)" },
-                { key: "strikeout_looking" as PlayResult, label: "三振(見)" },
-                { key: "popout" as PlayResult, label: "ポップ" },
-              ] as Array<{ key: PlayResult; label: string }>
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                onClick={() => handlePlayResult(btn.key)}
-                disabled={isSaving}
-                className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 四死球 */}
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-gray-500">四死球</p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { key: "walk" as PlayResult, label: "四球" },
-                { key: "hit_by_pitch" as PlayResult, label: "死球" },
-                { key: "intentional_walk" as PlayResult, label: "敬遠" },
-              ] as Array<{ key: PlayResult; label: string }>
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                onClick={() => handlePlayResult(btn.key)}
-                disabled={isSaving}
-                className="min-h-[44px] rounded-lg bg-blue-50 text-sm font-medium text-blue-700 disabled:opacity-50 active:bg-blue-100"
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* その他 */}
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-gray-500">その他</p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { key: "sacrifice_bunt" as PlayResult, label: "犠打" },
-                { key: "sacrifice_fly" as PlayResult, label: "犠飛" },
-                { key: "error" as PlayResult, label: "エラー" },
-                { key: "fielders_choice" as PlayResult, label: "野選" },
-                { key: "dropped_third" as PlayResult, label: "振り逃げ" },
-                { key: "double_play" as PlayResult, label: "併殺打" },
-              ] as Array<{ key: PlayResult; label: string }>
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                onClick={() => handlePlayResult(btn.key)}
-                disabled={isSaving}
-                className="min-h-[44px] rounded-lg bg-gray-100 text-sm font-medium text-gray-700 disabled:opacity-50 active:bg-gray-200"
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* ===== フッターアクション（固定） ===== */}
       <div className="fixed bottom-0 left-0 right-0 z-10 border-t border-gray-200 bg-white px-3 py-2">
         <div className="grid grid-cols-4 gap-2">
-          {/* 盗塁 */}
+          {/* 盗塁（自チームの攻撃中のみ） */}
           <div className="flex flex-col gap-1">
             <button
               onClick={() => handleStolenBase(true)}
               disabled={
                 isSaving ||
+                !teamBatting ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
               className="min-h-[44px] rounded-lg bg-green-600 text-xs font-bold text-white disabled:opacity-40"
@@ -1356,6 +1482,7 @@ export default function LiveScoreBookPage() {
               onClick={() => handleStolenBase(false)}
               disabled={
                 isSaving ||
+                !teamBatting ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
               className="min-h-[44px] rounded-lg bg-orange-500 text-xs font-bold text-white disabled:opacity-40"
@@ -1364,6 +1491,7 @@ export default function LiveScoreBookPage() {
             </button>
           </div>
 
+          {/* 交代（守備交代・投手交代は相手の攻撃中にも行うため常に有効） */}
           <button
             onClick={() => setShowSubModal(true)}
             disabled={isSaving}
@@ -1372,9 +1500,10 @@ export default function LiveScoreBookPage() {
             交代
           </button>
 
+          {/* 取消（自チームのプレー記録の取り消し。相手の攻撃中は「−」で得点を戻す） */}
           <button
             onClick={handleUndo}
-            disabled={isSaving || allPlays.length === 0}
+            disabled={isSaving || !teamBatting || allPlays.length === 0}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
             取消

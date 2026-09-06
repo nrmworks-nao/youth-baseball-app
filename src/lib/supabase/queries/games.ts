@@ -80,6 +80,7 @@ export async function updateGame(
     score_opponent: number;
     inning_scores: InningScore[];
     notes: string;
+    status: "scheduled" | "in_progress" | "completed" | "cancelled";
   }>
 ) {
   const { data: game, error } = await supabase
