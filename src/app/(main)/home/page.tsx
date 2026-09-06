@@ -9,7 +9,11 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
-import { getInProgressGames, type GameSummary } from "@/lib/supabase/queries/games";
+import {
+  getInProgressGames,
+  getRecentCompletedGames,
+  type GameSummary,
+} from "@/lib/supabase/queries/games";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import {
   getTeamChallenges,
@@ -25,7 +29,14 @@ import type {
   TeamPinnedProduct,
   TeamChallenge,
   GameType,
+  GameResult,
 } from "@/types";
+
+const RESULT_CONFIG: Record<GameResult, { label: string; className: string }> = {
+  win: { label: "勝", className: "bg-green-100 text-green-700" },
+  lose: { label: "敗", className: "bg-red-100 text-red-700" },
+  draw: { label: "分", className: "bg-gray-100 text-gray-700" },
+};
 
 const GAME_TYPE_LABEL: Record<GameType, string> = {
   practice: "練習試合",
@@ -91,6 +102,7 @@ export default function HomePage() {
   );
   const [latestPosts, setLatestPosts] = useState<LatestPost[]>([]);
   const [inProgressGames, setInProgressGames] = useState<GameSummary[]>([]);
+  const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [upcomingEvents, setUpcomingEvents] = useState<{
     id: string;
@@ -112,17 +124,20 @@ export default function HomePage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [posts, count, events, pinned, challenges, myGoals, liveGames] = await Promise.all([
-        getLatestPosts(currentTeam.id, 3),
-        getUnreadCount(currentTeam.id, user.id),
-        getUpcomingEventsWithMeeting(currentTeam.id, 3),
-        getTeamPinnedProducts(currentTeam.id),
-        getTeamChallenges(currentTeam.id),
-        getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
-        getInProgressGames(currentTeam.id),
-      ]);
+      const [posts, count, events, pinned, challenges, myGoals, liveGames, completedGames] =
+        await Promise.all([
+          getLatestPosts(currentTeam.id, 3),
+          getUnreadCount(currentTeam.id, user.id),
+          getUpcomingEventsWithMeeting(currentTeam.id, 3),
+          getTeamPinnedProducts(currentTeam.id),
+          getTeamChallenges(currentTeam.id),
+          getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
+          getInProgressGames(currentTeam.id),
+          getRecentCompletedGames(currentTeam.id, 3),
+        ]);
       setLatestPosts(posts);
       setInProgressGames(liveGames);
+      setRecentGames(completedGames);
       setUnreadCount(count);
       setUpcomingEvents(events);
       setPinnedProducts(pinned.slice(0, 3));
@@ -343,6 +358,61 @@ export default function HomePage() {
                       </p>
                     </div>
                   </Link>
+                );
+              })
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 最新の試合結果 */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>最新の試合結果</CardTitle>
+            <Link href="/games" className="text-xs font-medium text-green-600">
+              すべて見る
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {recentGames.length === 0 ? (
+              <p className="py-4 text-center text-sm text-gray-400">
+                試合結果はありません
+              </p>
+            ) : (
+              recentGames.map((game) => {
+                const resultCfg = game.result ? RESULT_CONFIG[game.result] : null;
+                return (
+                  <div
+                    key={game.id}
+                    className="flex items-center justify-between gap-3 rounded-lg p-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
+                          {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                        </Badge>
+                        <span className="text-xs text-gray-500">{game.game_date}</span>
+                      </div>
+                      <p className="mt-0.5 truncate text-sm font-medium text-gray-900">
+                        vs {game.opponent_name}
+                      </p>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                      {resultCfg && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-bold ${resultCfg.className}`}
+                        >
+                          {resultCfg.label}
+                        </span>
+                      )}
+                      <span className="text-lg font-bold text-gray-900">
+                        {game.score_team ?? "-"} - {game.score_opponent ?? "-"}
+                      </span>
+                    </div>
+                  </div>
                 );
               })
             )}

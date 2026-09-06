@@ -56,6 +56,24 @@ export async function getInProgressGames(teamId: string): Promise<GameSummary[]>
   return (data ?? []) as GameSummary[];
 }
 
+/** 最新の完了試合（status = completed）を試合日の降順で取得する（ダッシュボード用） */
+export async function getRecentCompletedGames(
+  teamId: string,
+  limit = 3
+): Promise<GameSummary[]> {
+  const { data, error } = await supabase
+    .from("games")
+    .select(
+      "id, opponent_name, game_date, score_team, score_opponent, result, game_type, start_time"
+    )
+    .eq("team_id", teamId)
+    .eq("status", "completed")
+    .order("game_date", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as GameSummary[];
+}
+
 /** 試合詳細取得 */
 export async function getGame(gameId: string) {
   const { data, error } = await supabase
