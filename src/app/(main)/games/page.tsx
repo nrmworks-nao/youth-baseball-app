@@ -11,8 +11,8 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGames } from "@/lib/supabase/queries/games";
 import {
-  GAME_TYPE_LABEL,
-  GAME_TYPE_VARIANT,
+  getGameTypeLabel,
+  getGameTypeVariant,
   GAME_RESULT_CONFIG,
 } from "@/lib/constants/game-labels";
 import type { Game, GameType } from "@/types";
@@ -123,8 +123,8 @@ export default function GamesPage() {
                     <div className="flex items-center gap-2">
                       {/* 型定義外の値がDBに混入していた場合でもバッジが空にならないようフォールバック
                           （正規値は 20260901000006 の CHECK 制約で担保） */}
-                      <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
-                        {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                      <Badge variant={getGameTypeVariant(game.game_type)}>
+                        {getGameTypeLabel(game.game_type)}
                       </Badge>
                       <span className="text-xs text-gray-500">
                         {game.game_date}

@@ -22,6 +22,8 @@
 --   1. 主体条件を UI の canManageScorebook と一致させる（20260901000002 の scorebooks Storage ポリシーと同じ形）:
 --        is_active = TRUE AND (permission_group IN ('director', 'coach') OR is_admin = TRUE)
 --      在籍中（is_active = TRUE）の要求は 20260502000005 のまま維持する（退団者・承認待ちを除外）。
+--      games_insert は最新定義（20260403000001）に is_active が無かったため、本ファイルで新たに追加する
+--      （games_update と同じ条件に揃える絞り込み）。
 --   2. game_play_by_play / game_substitutions の INSERT / UPDATE / DELETE には
 --      「game_id が指す games 行の team_id = 行の team_id」を EXISTS で要求する。
 --      FK は RLS を通らないため、これが無いと他チームの director 等が自チームの team_id のまま

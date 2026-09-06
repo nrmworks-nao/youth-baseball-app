@@ -24,8 +24,8 @@ import { supabase } from "@/lib/supabase/client";
 import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
 import {
-  GAME_TYPE_LABEL,
-  GAME_TYPE_VARIANT,
+  getGameTypeLabel,
+  getGameTypeVariant,
   GAME_RESULT_CONFIG,
 } from "@/lib/constants/game-labels";
 import type {
@@ -164,8 +164,8 @@ export default function HomePage() {
                     className="rounded-lg border border-green-100 bg-green-50/50 p-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
-                        {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                      <Badge variant={getGameTypeVariant(game.game_type)}>
+                        {getGameTypeLabel(game.game_type)}
                       </Badge>
                       <span className="text-xs text-gray-500">
                         {formatJstDateShort(game.game_date)}
@@ -377,8 +377,8 @@ export default function HomePage() {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={GAME_TYPE_VARIANT[game.game_type] ?? "default"}>
-                          {GAME_TYPE_LABEL[game.game_type] ?? game.game_type}
+                        <Badge variant={getGameTypeVariant(game.game_type)}>
+                          {getGameTypeLabel(game.game_type)}
                         </Badge>
                         <span className="text-xs text-gray-500">
                           {formatJstDateShort(game.game_date)}

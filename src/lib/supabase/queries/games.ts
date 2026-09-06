@@ -69,6 +69,8 @@ export async function getRecentCompletedGames(
     .eq("team_id", teamId)
     .eq("status", "completed")
     .order("game_date", { ascending: false })
+    // 同日に複数試合がある場合の並びを安定させる
+    .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as GameSummary[];

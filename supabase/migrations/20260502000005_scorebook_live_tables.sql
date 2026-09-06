@@ -1,4 +1,10 @@
 -- F-SCR-004: リアルタイムスコアブック入力テーブル
+--
+-- ※ 本ファイルのうち、後続マイグレーションで置換されたポリシー定義（書き込み系は 20260906000002、
+--    公開 SELECT 系は 20260502000006）は削除し注記に置き換えてある。これにより本ファイルを単独で
+--    再適用しても後続マイグレーションの是正（is_admin 追加・game_id ↔ team_id 検証・status 制限）が
+--    巻き戻ることはない。本ファイルに残っている定義（テーブル・インデックス・pbp_select_team /
+--    subs_select_team / games_select_public / games_select_public_live / teams_select_public）は最新定義。
 BEGIN;
 
 -- game_play_by_play テーブル
@@ -6,6 +12,7 @@ BEGIN;
 --    TypeScript 型 PlayByPlay（inning_half / play_result / rbis / outs_before 等）とは名前が異なり、
 --    src/lib/supabase/queries/scorebook-live.ts の PlayByPlayRow ↔ PlayByPlay の双方向マッピングが唯一の整合点。
 --    列を追加・変更する場合は本番・本ファイル・scorebook-live.ts の3か所を揃えること。
+--    旧定義（inning_half / play_result 等）で作成済みの開発環境には列名の移行パスが無いため、作り直すこと。
 CREATE TABLE IF NOT EXISTS game_play_by_play (
   id            UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   game_id       UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
@@ -93,16 +100,8 @@ CREATE POLICY "pbp_select_team" ON game_play_by_play
     )
   );
 
--- 公開試合は anon も SELECT 可能
-DROP POLICY IF EXISTS "pbp_select_public" ON game_play_by_play;
-CREATE POLICY "pbp_select_public" ON game_play_by_play
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM games
-      WHERE games.id = game_play_by_play.game_id
-        AND games.is_public = true
-    )
-  );
+-- ※ 公開 SELECT ポリシー（pbp_select_public）の最新定義は 20260502000006_fix_public_rls_status_check.sql
+--    （games.status IN ('in_progress', 'completed') の制限あり）。本ファイルの旧定義（is_public のみ）は削除済み。
 
 -- ※ 書き込みポリシー（pbp_insert_team / pbp_delete_team）の最新定義は
 --    20260906000002_fix_pbp_write_policies_admin.sql（is_admin 追加・game_id ↔ team_id の整合性検証・
@@ -145,40 +144,10 @@ CREATE POLICY "games_select_public_live" ON games
     is_public = true AND status = 'in_progress'
   );
 
--- game_lineups の公開 SELECT ポリシー
-DROP POLICY IF EXISTS "lineups_select_public" ON game_lineups;
-CREATE POLICY "lineups_select_public" ON game_lineups
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM games
-      WHERE games.id = game_lineups.game_id
-        AND games.is_public = true
-    )
-  );
-
--- player_game_stats の公開 SELECT ポリシー
-DROP POLICY IF EXISTS "stats_select_public" ON player_game_stats;
-CREATE POLICY "stats_select_public" ON player_game_stats
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM games
-      WHERE games.id = player_game_stats.game_id
-        AND games.is_public = true
-    )
-  );
-
--- players テーブルの公開 SELECT ポリシー
--- （公開試合に出場している選手のデータは anon が閲覧可能）
-DROP POLICY IF EXISTS "players_select_public" ON players;
-CREATE POLICY "players_select_public" ON players
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM game_lineups
-      JOIN games ON games.id = game_lineups.game_id
-      WHERE game_lineups.player_id = players.id
-        AND games.is_public = true
-    )
-  );
+-- ※ game_lineups / player_game_stats / players の公開 SELECT ポリシー（lineups_select_public /
+--    stats_select_public / players_select_public）の最新定義は 20260502000006_fix_public_rls_status_check.sql
+--    （games.status IN ('in_progress', 'completed') の制限あり。試合予定の段階で選手情報が anon に
+--    露出しないようにする）。本ファイルの旧定義（is_public のみ）は削除済み。
 
 -- teams テーブルの公開 SELECT ポリシー（公開ページ向け）
 DROP POLICY IF EXISTS "teams_select_public" ON teams;
