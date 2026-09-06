@@ -145,6 +145,20 @@ export async function updateGame(
   return withNormalizedInningScores(game as Game);
 }
 
+/**
+ * 試合を削除する
+ * 関連データ（game_lineups / game_scorebook_images / player_game_stats / game_play_by_play /
+ * game_substitutions）は ON DELETE CASCADE で自動削除され、best_plays / head_to_head_records の
+ * game_id は ON DELETE SET NULL で参照だけが外れる（削除権限は games_delete、20260907000002）
+ */
+export async function deleteGame(gameId: string) {
+  const { error } = await supabase
+    .from("games")
+    .delete()
+    .eq("id", gameId);
+  if (error) throw error;
+}
+
 /** スタメン・打順取得 */
 export async function getGameLineups(gameId: string) {
   const { data, error } = await supabase

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -11,7 +11,8 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
+import { getGame, getGameLineups, getGameStats, deleteGame } from "@/lib/supabase/queries/games";
+import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
@@ -25,6 +26,7 @@ import type { Game, GameLineup, PlayerGameStats, InningScore } from "@/types";
 export default function GameDetailPage() {
   const params = useParams();
   const gameId = params.gameId as string;
+  const router = useRouter();
   const { currentMembership } = useCurrentTeam();
   const { hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
   const [game, setGame] = useState<Game | null>(null);
@@ -32,9 +34,27 @@ export default function GameDetailPage() {
   const [stats, setStats] = useState<PlayerGameStats[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 試合削除の2段階確認: 0 = 初期状態、1 = 第1確認表示中、2 = 第2確認（最終）表示中
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const canEdit = hasPermission(["director", "vice_president", "coach"]);
   const canEditGame = hasPermission(["director", "coach"]);
+
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteGame(gameId);
+      router.push("/games");
+    } catch (err) {
+      // 全画面エラーにせず削除セクション内に表示し、画面上の他の操作は続けられるようにする
+      setDeleteError(`試合の削除に失敗しました: ${getErrorMessage(err)}`);
+      setIsDeleting(false);
+      setDeleteStep(0);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -506,6 +526,71 @@ export default function GameDetailPage() {
             </Link>
           )}
         </div>
+
+        {/* 試合の削除（編集権限のあるメンバーのみ・2段階確認） */}
+        {canEditGame && (
+          <div className="mt-8 border-t border-gray-200 pt-6">
+            {deleteStep === 0 && (
+              <Button
+                variant="outline"
+                className="w-full text-sm text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                onClick={() => setDeleteStep(1)}
+                disabled={isDeleting}
+              >
+                この試合を削除
+              </Button>
+            )}
+            {deleteStep === 1 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                <p className="text-sm font-medium text-red-700">
+                  試合データ（スコア・成績・プレー記録）がすべて削除されます。削除しますか？
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Button variant="outline" className="text-sm" onClick={() => setDeleteStep(0)}>
+                    キャンセル
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="text-sm text-red-600 border-red-300 hover:bg-red-100 hover:text-red-700"
+                    onClick={() => setDeleteStep(2)}
+                  >
+                    削除する
+                  </Button>
+                </div>
+              </div>
+            )}
+            {deleteStep === 2 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                <p className="text-sm font-bold text-red-700">
+                  この操作は取り消せません。本当に削除しますか？
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Button
+                    variant="outline"
+                    className="text-sm"
+                    onClick={() => setDeleteStep(0)}
+                    disabled={isDeleting}
+                  >
+                    キャンセル
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="text-sm"
+                    onClick={handleDelete}
+                    disabled={isDeleting}
+                  >
+                    {isDeleting ? "削除中..." : "完全に削除する"}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {deleteError && (
+              <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {deleteError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
