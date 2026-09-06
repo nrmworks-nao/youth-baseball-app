@@ -385,9 +385,10 @@ export default function HomePage() {
               recentGames.map((game) => {
                 const resultCfg = game.result ? RESULT_CONFIG[game.result] : null;
                 return (
-                  <div
+                  <Link
                     key={game.id}
-                    className="flex items-center justify-between gap-3 rounded-lg p-2"
+                    href={`/games/${game.id}`}
+                    className="flex min-h-[44px] items-center justify-between gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -411,8 +412,22 @@ export default function HomePage() {
                       <span className="text-lg font-bold text-gray-900">
                         {game.score_team ?? "-"} - {game.score_opponent ?? "-"}
                       </span>
+                      <svg
+                        className="h-4 w-4 text-gray-400"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={2}
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="m8.25 4.5 7.5 7.5-7.5 7.5"
+                        />
+                      </svg>
                     </div>
-                  </div>
+                  </Link>
                 );
               })
             )}
