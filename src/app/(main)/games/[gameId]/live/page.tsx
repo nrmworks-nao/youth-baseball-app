@@ -53,6 +53,7 @@ import type {
   LineupEntry,
   LiveGameState,
   RunnerAdvance,
+  InningHalf,
 } from "@/types/scorebook";
 import type { Game, GameResult } from "@/types";
 
@@ -1339,6 +1340,12 @@ export default function LiveScoreBookPage() {
     undoCrossesHalf && gameState && lastPlay
       ? Math.max(0, gameState.scoreOpponent - lastPlay.score_opponent_after)
       : 0;
+  // 取り消される相手得点は、取り消すプレー（自チームの攻撃）の次の半イニングに入力したもの
+  const discardedHalf: { inning: number; half: InningHalf } | null = lastPlay
+    ? lastPlay.inning_half === "top"
+      ? { inning: lastPlay.inning, half: "bottom" }
+      : { inning: lastPlay.inning + 1, half: "top" }
+    : null;
 
   const handleUndo = useCallback(() => {
     if (!gameState || allPlays.length === 0 || isSaving) return;
@@ -1902,9 +1909,10 @@ export default function LiveScoreBookPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>直前のプレーを取り消しますか？</AlertDialogTitle>
             <AlertDialogDescription>
-              {lastPlay
-                ? `${lastPlay.inning}回${INNING_HALF_LABEL[lastPlay.inning_half]}のプレーを取り消すと攻守交代前に戻り、` +
-                  `${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}に入力した` +
+              {lastPlay && discardedHalf
+                ? `${lastPlay.inning}回${INNING_HALF_LABEL[lastPlay.inning_half]}のプレーを取り消すと` +
+                  `${lastPlay.inning}回${INNING_HALF_LABEL[lastPlay.inning_half]}の状態に戻り、` +
+                  `${discardedHalf.inning}回${INNING_HALF_LABEL[discardedHalf.half]}に入力した` +
                   `相手の得点${undoDiscardsOpponentRuns}点も取り消されます。`
                 : ""}
             </AlertDialogDescription>
