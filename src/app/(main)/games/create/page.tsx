@@ -36,6 +36,7 @@ export default function GameCreatePage() {
   const [formData, setFormData] = useState({
     opponent_name: "",
     game_date: "",
+    start_time: "",
     venue: "",
     game_type: "practice" as GameType,
     result: "",
@@ -164,6 +165,7 @@ export default function GameCreatePage() {
         team_id: currentTeam.id,
         opponent_name: formData.opponent_name,
         game_date: formData.game_date,
+        start_time: formData.start_time || undefined,
         venue: formData.venue || undefined,
         game_type: formData.game_type,
         result: formData.result || undefined,
@@ -266,6 +268,15 @@ export default function GameCreatePage() {
               value={formData.game_date}
               onChange={(e) =>
                 setFormData({ ...formData, game_date: e.target.value })
+              }
+            />
+            <Input
+              id="game-start-time"
+              label="試合開始時間"
+              type="time"
+              value={formData.start_time}
+              onChange={(e) =>
+                setFormData({ ...formData, start_time: e.target.value })
               }
             />
             <Input

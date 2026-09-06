@@ -82,6 +82,15 @@ export function formatJstTime(value: string | Date): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+/**
+ * DB の TIME 型文字列（"HH:MM:SS" または "HH:MM"）を "HH:MM" にする
+ * （games.start_time の表示・<input type="time"> の value 用）
+ */
+export function formatTimeHm(value: string | null | undefined): string {
+  if (!value) return "";
+  return value.slice(0, 5);
+}
+
 /** JST の日付を "M/D（曜）" 形式にする */
 export function formatJstDateShort(value: string | Date): string {
   const { month, day, weekday } = getJstParts(value);

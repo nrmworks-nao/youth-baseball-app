@@ -14,6 +14,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
 import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
+import { formatTimeHm } from "@/lib/utils/datetime";
 import type { Game, GameLineup, PlayerGameStats, GameType, GameResult, InningScore } from "@/types";
 
 const GAME_TYPE_LABEL: Record<GameType, string> = {
@@ -124,7 +125,10 @@ export default function GameDetailPage() {
               <Badge variant="game">
                 {GAME_TYPE_LABEL[game.game_type]}
               </Badge>
-              <span className="text-xs text-gray-500">{game.game_date}</span>
+              <span className="text-xs text-gray-500">
+                {game.game_date}
+                {game.start_time && ` ${formatTimeHm(game.start_time)}`}
+              </span>
               {resultConfig && (
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs font-bold ${resultConfig.bg} ${resultConfig.color}`}

@@ -23,6 +23,7 @@ import {
   upsertGameLineup,
 } from "@/lib/supabase/queries/games";
 import { POSITIONS } from "@/lib/constants/baseball";
+import { formatTimeHm } from "@/lib/utils/datetime";
 import type { Player, GameType, InningScore } from "@/types";
 
 interface InningScoreEntry {
@@ -49,6 +50,7 @@ export default function GameEditPage() {
   const [formData, setFormData] = useState({
     opponent_name: "",
     game_date: "",
+    start_time: "",
     venue: "",
     game_type: "practice" as GameType,
     result: "",
@@ -95,6 +97,7 @@ export default function GameEditPage() {
         setFormData({
           opponent_name: gameData.opponent_name,
           game_date: gameData.game_date,
+          start_time: formatTimeHm(gameData.start_time),
           venue: gameData.venue ?? "",
           game_type: gameData.game_type,
           result: gameData.result ?? "",
@@ -225,6 +228,8 @@ export default function GameEditPage() {
       await updateGame(gameId, {
         opponent_name: formData.opponent_name,
         game_date: formData.game_date,
+        // 未入力なら null で保存し、既存の開始時間をクリアできるようにする
+        start_time: formData.start_time || null,
         venue: formData.venue || undefined,
         game_type: formData.game_type,
         result: formData.result || undefined,
@@ -326,6 +331,15 @@ export default function GameEditPage() {
               value={formData.game_date}
               onChange={(e) =>
                 setFormData({ ...formData, game_date: e.target.value })
+              }
+            />
+            <Input
+              id="game-start-time"
+              label="試合開始時間"
+              type="time"
+              value={formData.start_time}
+              onChange={(e) =>
+                setFormData({ ...formData, start_time: e.target.value })
               }
             />
             <Input

@@ -43,6 +43,7 @@ export async function createGame(data: {
   team_id: string;
   opponent_name: string;
   game_date: string;
+  start_time?: string;
   venue?: string;
   game_type: string;
   result?: string;
@@ -70,6 +71,8 @@ export async function updateGame(
   data: Partial<{
     opponent_name: string;
     game_date: string;
+    /** null で開始時間をクリアする */
+    start_time: string | null;
     venue: string;
     game_type: string;
     result: string;

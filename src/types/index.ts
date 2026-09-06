@@ -311,6 +311,8 @@ export interface Game {
   event_id?: string;
   opponent_name: string;
   game_date: string;
+  /** 試合開始時間（任意）。DB の TIME 型を "HH:MM:SS" 文字列で受ける */
+  start_time?: string;
   venue?: string;
   game_type: GameType;
   result?: GameResult;
