@@ -60,6 +60,12 @@ function formatTimeOnly(dateStr: string) {
   return formatJstTime(dateStr);
 }
 
+/** 投稿日時を "M/D HH:MM" 形式にする（投稿詳細ページの formatDateTime と同等） */
+function formatPostDateTime(dateStr: string) {
+  const d = new Date(dateStr);
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+}
+
 function formatPostDate(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime();
   const minutes = Math.floor(diff / 60000);
@@ -339,7 +345,7 @@ export default function HomePage() {
                         {post.title}
                       </p>
                       <p className="mt-0.5 text-xs text-gray-500">
-                        {post.users?.display_name ?? "不明"} · {formatPostDate(post.created_at)}
+                        {post.users?.display_name ?? "不明"} · {formatPostDateTime(post.created_at)}（{formatPostDate(post.created_at)}）
                       </p>
                     </div>
                   </Link>
