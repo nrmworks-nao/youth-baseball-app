@@ -222,9 +222,10 @@ interface BSOIndicatorProps {
 /** B / S / O をランプ（ドット）で表示する。onClick を渡すとボタンとして動作する */
 function BSOIndicator({ balls, strikes, outs, onClick, disabled }: BSOIndicatorProps) {
   const rows: Array<{ label: string; count: number; total: number; onClass: string }> = [
-    { label: "B", count: balls, total: 4, onClass: "bg-green-500" },
-    { label: "S", count: strikes, total: 3, onClass: "bg-yellow-400" },
-    { label: "O", count: outs, total: 3, onClass: "bg-red-500" },
+    // 表示は各カウントの最大値まで（4ボール目・3ストライク目・3アウト目は表示前に打席・イニングが終わる）
+    { label: "B", count: balls, total: 3, onClass: "bg-green-500" },
+    { label: "S", count: strikes, total: 2, onClass: "bg-yellow-400" },
+    { label: "O", count: outs, total: 2, onClass: "bg-red-500" },
   ];
   const countLabel = `ボール${balls} ストライク${strikes} アウト${outs}`;
   const content = rows.map((row) => (
