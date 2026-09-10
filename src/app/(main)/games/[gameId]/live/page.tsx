@@ -214,35 +214,149 @@ interface BSOIndicatorProps {
   balls: number;
   strikes: number;
   outs: number;
+  /** 指定するとタップ可能になる（カウント修正モーダルを開く） */
+  onClick?: () => void;
+  disabled?: boolean;
 }
 
-/** B / S / O をランプ（ドット）で表示する */
-function BSOIndicator({ balls, strikes, outs }: BSOIndicatorProps) {
+/** B / S / O をランプ（ドット）で表示する。onClick を渡すとボタンとして動作する */
+function BSOIndicator({ balls, strikes, outs, onClick, disabled }: BSOIndicatorProps) {
   const rows: Array<{ label: string; count: number; total: number; onClass: string }> = [
     { label: "B", count: balls, total: 4, onClass: "bg-green-500" },
     { label: "S", count: strikes, total: 3, onClass: "bg-yellow-400" },
     { label: "O", count: outs, total: 3, onClass: "bg-red-500" },
   ];
+  const countLabel = `ボール${balls} ストライク${strikes} アウト${outs}`;
+  const content = rows.map((row) => (
+    <div key={row.label} className="flex items-center gap-1">
+      <span className="w-3 text-xs font-bold leading-none text-gray-400">{row.label}</span>
+      {Array.from({ length: row.total }, (_, i) => (
+        <span
+          key={i}
+          aria-hidden="true"
+          className={`inline-block h-3 w-3 rounded-full ${
+            i < row.count ? row.onClass : "bg-gray-600"
+          }`}
+        />
+      ))}
+    </div>
+  ));
+  const className = "flex flex-col gap-0.5 rounded-lg bg-gray-900 px-2 py-1.5";
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={`カウントを修正（${countLabel}）`}
+        title="タップしてカウントを修正"
+        className={`${className} text-left active:bg-gray-800 disabled:opacity-60`}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div role="status" aria-label={countLabel} className={className}>
+      {content}
+    </div>
+  );
+}
+
+// ============================================================
+// カウント修正モーダル
+// ============================================================
+
+interface CountEditModalProps {
+  balls: number;
+  strikes: number;
+  outs: number;
+  onApply: (balls: number, strikes: number) => void;
+  onCancel: () => void;
+}
+
+const MAX_BALLS = 3;
+const MAX_STRIKES = 2;
+
+/** ボール・ストライクを +/− で手動修正する（アウトは打席結果に連動するため表示のみ） */
+function CountEditModal({ balls, strikes, outs, onApply, onCancel }: CountEditModalProps) {
+  const [editBalls, setEditBalls] = useState(Math.min(Math.max(balls, 0), MAX_BALLS));
+  const [editStrikes, setEditStrikes] = useState(Math.min(Math.max(strikes, 0), MAX_STRIKES));
+
+  const stepperClass =
+    "flex h-11 w-11 items-center justify-center rounded-full border border-gray-300 bg-white text-xl font-bold text-gray-700 disabled:opacity-40";
+
+  const renderStepper = (
+    label: string,
+    value: number,
+    max: number,
+    setValue: (v: number) => void
+  ) => (
+    <div className="flex items-center justify-between">
+      <span className="text-sm font-medium text-gray-700">{label}</span>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className={stepperClass}
+          onClick={() => setValue(Math.max(0, value - 1))}
+          disabled={value <= 0}
+          aria-label={`${label}を1減らす`}
+        >
+          −
+        </button>
+        <span className="w-6 text-center text-2xl font-bold text-gray-900" aria-live="polite">
+          {value}
+        </span>
+        <button
+          type="button"
+          className={stepperClass}
+          onClick={() => setValue(Math.min(max, value + 1))}
+          disabled={value >= max}
+          aria-label={`${label}を1増やす`}
+        >
+          ＋
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      role="status"
-      aria-label={`ボール${balls} ストライク${strikes} アウト${outs}`}
-      className="flex flex-col gap-0.5 rounded-lg bg-gray-900 px-2 py-1.5"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="カウント修正"
     >
-      {rows.map((row) => (
-        <div key={row.label} className="flex items-center gap-1">
-          <span className="w-3 text-xs font-bold leading-none text-gray-400">{row.label}</span>
-          {Array.from({ length: row.total }, (_, i) => (
-            <span
-              key={i}
-              aria-hidden="true"
-              className={`inline-block h-3 w-3 rounded-full ${
-                i < row.count ? row.onClass : "bg-gray-600"
-              }`}
-            />
-          ))}
+      <div className="w-full max-w-sm rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+        <h3 className="text-base font-bold text-gray-900">カウント修正</h3>
+        <p className="mt-1 text-xs text-gray-500">
+          誤って記録した投球カウントを修正します（0〜{MAX_BALLS}ボール、0〜{MAX_STRIKES}ストライク）
+        </p>
+        <div className="mt-4 space-y-4">
+          {renderStepper("ボール", editBalls, MAX_BALLS, setEditBalls)}
+          {renderStepper("ストライク", editStrikes, MAX_STRIKES, setEditStrikes)}
+          <div className="flex items-center justify-between border-t border-gray-100 pt-3">
+            <span className="text-sm font-medium text-gray-700">アウト</span>
+            <span className="text-sm text-gray-500">
+              <span className="mr-1 text-2xl font-bold text-gray-900">{outs}</span>
+              （変更不可）
+            </span>
+          </div>
         </div>
-      ))}
+        <div className="mt-5 flex gap-3">
+          <Button variant="outline" className="min-h-[44px] flex-1" onClick={onCancel}>
+            キャンセル
+          </Button>
+          <Button
+            className="min-h-[44px] flex-1"
+            onClick={() => onApply(editBalls, editStrikes)}
+            disabled={editBalls === balls && editStrikes === strikes}
+          >
+            適用
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -864,6 +978,8 @@ export default function LiveScoreBookPage() {
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   // 半イニングをまたぐ取消（相手の得点も取り消される）の確認ダイアログ
   const [showUndoConfirm, setShowUndoConfirm] = useState(false);
+  // カウント修正モーダル（BSO インジケータのタップで開く）
+  const [showCountModal, setShowCountModal] = useState(false);
   // 得点登録済みの試合の開始に失敗したときの案内（確認パネル内に表示）
   const [startError, setStartError] = useState<string | null>(null);
   // 初期ロードは試合ごとに1回だけ行う（チーム情報の再取得で進行中の状態を巻き戻さない）。
@@ -1359,6 +1475,22 @@ export default function LiveScoreBookPage() {
     [pendingResult, pendingFielding, confirmPlay]
   );
 
+  // ---- 投球カウントの手動修正（BSO インジケータのタップ → モーダル → 適用） ----
+  // 打席の投球数（pitchesThisAtBat）もカウントの増減分だけ合わせて補正する
+  const handleCountApply = useCallback((balls: number, strikes: number) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const delta = balls + strikes - (prev.balls + prev.strikes);
+      return {
+        ...prev,
+        balls,
+        strikes,
+        pitchesThisAtBat: Math.max(0, prev.pitchesThisAtBat + delta),
+      };
+    });
+    setShowCountModal(false);
+  }, []);
+
   // ---- 投球カウントボタン ----
   const handlePitch = useCallback(
     async (pitchResult: PitchResult) => {
@@ -1645,11 +1777,13 @@ export default function LiveScoreBookPage() {
           >
             {teamBatting ? "攻撃中" : "守備中"}
           </span>
-          {/* BSO カウント（電光掲示板スタイル。攻守共通） */}
+          {/* BSO カウント（電光掲示板スタイル。攻守共通。タップでカウント修正） */}
           <BSOIndicator
             balls={gameState.balls}
             strikes={gameState.strikes}
             outs={gameState.outs}
+            onClick={() => setShowCountModal(true)}
+            disabled={isSaving}
           />
           {/* ダイヤモンド（相手の走者は追跡しないため自チームの攻撃中のみ） */}
           {teamBatting && (
@@ -2117,6 +2251,17 @@ export default function LiveScoreBookPage() {
             if (!val) setShareToken(undefined);
           }}
           onClose={() => setShowShareModal(false)}
+        />
+      )}
+
+      {/* カウント修正モーダル */}
+      {showCountModal && (
+        <CountEditModal
+          balls={gameState.balls}
+          strikes={gameState.strikes}
+          outs={gameState.outs}
+          onApply={handleCountApply}
+          onCancel={() => setShowCountModal(false)}
         />
       )}
 
