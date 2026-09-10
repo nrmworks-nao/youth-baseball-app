@@ -95,6 +95,8 @@ export default function GameCreatePage() {
 
   const handleInningsChange = (count: number) => {
     setInnings(count);
+    // 保存時は formData.total_innings を送るため、表示用の innings と同期する
+    setFormData((prev) => ({ ...prev, total_innings: count }));
     setInningScores(
       Array.from({ length: count }, (_, i) => ({
         inning: i + 1,

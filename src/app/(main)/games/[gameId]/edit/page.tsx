@@ -57,6 +57,7 @@ export default function GameEditPage() {
     score_team: "",
     score_opponent: "",
     notes: "",
+    total_innings: 7,
     is_home: false,
   });
   const [innings, setInnings] = useState(7);
@@ -105,10 +106,12 @@ export default function GameEditPage() {
           score_team: gameData.score_team != null ? String(gameData.score_team) : "",
           score_opponent: gameData.score_opponent != null ? String(gameData.score_opponent) : "",
           notes: gameData.notes ?? "",
+          total_innings: gameData.total_innings ?? 7,
           is_home: gameData.is_home ?? false,
         });
 
         // イニングスコアの初期値をセット
+        // （イニング別得点があればその数、なければ規定イニング数からイニング数を復元する）
         if (gameData.inning_scores && gameData.inning_scores.length > 0) {
           const inningCount = gameData.inning_scores.length;
           setInnings(inningCount);
@@ -117,6 +120,15 @@ export default function GameEditPage() {
               inning: is.inning,
               score_team: String(is.score_team),
               score_opponent: String(is.score_opponent),
+            }))
+          );
+        } else if (gameData.total_innings) {
+          setInnings(gameData.total_innings);
+          setInningScores(
+            Array.from({ length: gameData.total_innings }, (_, i) => ({
+              inning: i + 1,
+              score_team: "",
+              score_opponent: "",
             }))
           );
         }
@@ -169,6 +181,8 @@ export default function GameEditPage() {
 
   const handleInningsChange = (count: number) => {
     setInnings(count);
+    // 保存時は formData.total_innings を送るため、表示用の innings と同期する
+    setFormData((prev) => ({ ...prev, total_innings: count }));
     setInningScores(
       Array.from({ length: count }, (_, i) => ({
         inning: i + 1,
@@ -239,6 +253,7 @@ export default function GameEditPage() {
         score_opponent: parseInt(formData.score_opponent) || 0,
         inning_scores: parsedInningScores,
         notes: formData.notes || undefined,
+        total_innings: formData.total_innings,
         is_home: formData.is_home,
       });
 
