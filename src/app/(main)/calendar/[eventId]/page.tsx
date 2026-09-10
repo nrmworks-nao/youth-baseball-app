@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { sendNotification } from "@/lib/notifications/send";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,8 +18,12 @@ import {
   updateEvent,
   deleteEvent,
   getEventAttendanceSummary,
+  getEventAttachments,
+  uploadEventAttachment,
+  deleteEventAttachment,
   type EventAttendanceSummary,
 } from "@/lib/supabase/queries/events";
+import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
@@ -37,7 +42,8 @@ import {
   isDayOff,
 } from "@/lib/utils/event-types";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
-import type { Event, EventType } from "@/types";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
+import type { Event, EventAttachment, EventType } from "@/types";
 
 function formatDateTime(dateStr: string) {
   return `${formatJstDateLong(dateStr)}${formatJstTime(dateStr)}`;
@@ -67,10 +73,15 @@ function formatRRuleLabel(rruleStr: string): string {
 
 function EditEventModal({
   event,
+  attachments,
+  onAttachmentsChange,
   onClose,
   onUpdated,
 }: {
   event: Event;
+  /** 添付画像一覧（親の state。追加・削除は即時反映する） */
+  attachments: EventAttachment[];
+  onAttachmentsChange: (attachments: EventAttachment[]) => void;
   onClose: () => void;
   onUpdated: () => void;
 }) {
@@ -128,6 +139,55 @@ function EditEventModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // 添付画像（選択したらすぐアップロードし、削除も即時反映する）
+  const [isUploading, setIsUploading] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    // 同じファイルを再選択しても onChange が発火するよう値をリセットする
+    e.target.value = "";
+    if (!files || files.length === 0) return;
+
+    setIsUploading(true);
+    setAttachmentError(null);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("ログインが必要です");
+
+      let next = attachments;
+      for (const file of Array.from(files)) {
+        const uploaded = await uploadEventAttachment(
+          file,
+          event.id,
+          event.team_id,
+          user.id,
+          next.length
+        );
+        next = [...next, uploaded];
+        onAttachmentsChange(next);
+      }
+    } catch (err) {
+      setAttachmentError(getErrorMessage(err));
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleAttachmentDelete = async (attachment: EventAttachment) => {
+    setDeletingAttachmentId(attachment.id);
+    setAttachmentError(null);
+    try {
+      await deleteEventAttachment(attachment.id, attachment.image_url);
+      onAttachmentsChange(attachments.filter((a) => a.id !== attachment.id));
+    } catch (err) {
+      setAttachmentError(getErrorMessage(err));
+    } finally {
+      setDeletingAttachmentId(null);
+    }
+  };
 
   // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
   const dayOff = isDayOff(eventType);
@@ -522,6 +582,76 @@ function EditEventModal({
             />
           </div>
 
+          {/* 添付画像（追加・削除は保存を待たず即時反映） */}
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700">添付画像（任意）</label>
+            {attachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachments.map((attachment, i) => {
+                  const isDeleting = deletingAttachmentId === attachment.id;
+                  return (
+                    <div key={attachment.id} className="relative">
+                      <Image
+                        src={attachment.image_url}
+                        alt={`添付画像${i + 1}`}
+                        width={80}
+                        height={80}
+                        unoptimized
+                        className={cn(
+                          "h-20 w-20 rounded-lg object-cover",
+                          isDeleting && "opacity-50"
+                        )}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`添付画像${i + 1}を削除`}
+                        className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-xs text-white shadow disabled:opacity-50"
+                        onClick={() => handleAttachmentDelete(attachment)}
+                        disabled={isDeleting || isUploading}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <label
+              className={cn(
+                "flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-gray-300 py-3 text-sm text-gray-400 transition-colors hover:border-gray-400 hover:text-gray-500",
+                isUploading && "cursor-wait"
+              )}
+            >
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handleAttachmentUpload}
+                disabled={isUploading}
+              />
+              {isUploading ? (
+                <>
+                  <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
+                  </svg>
+                  アップロード中...
+                </>
+              ) : (
+                <>
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                  </svg>
+                  画像を追加
+                </>
+              )}
+            </label>
+            {attachmentError && (
+              <p className="mt-1 text-sm text-red-600">{attachmentError}</p>
+            )}
+          </div>
+
           {submitError && (
             <p className="text-sm text-red-600">{submitError}</p>
           )}
@@ -552,7 +682,10 @@ export default function EventDetailPage() {
   const { canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [event, setEvent] = useState<Event | null>(null);
+  const [attachments, setAttachments] = useState<EventAttachment[]>([]);
   const [attendanceSummary, setAttendanceSummary] = useState<EventAttendanceSummary | null>(null);
+  // 添付画像の拡大表示（null = 閉じている）
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -574,6 +707,13 @@ export default function EventDetailPage() {
     try {
       const eventData = await getEvent(eventId);
       setEvent(eventData);
+
+      // 添付画像（失敗しても詳細表示は継続）
+      try {
+        setAttachments(await getEventAttachments(eventId));
+      } catch {
+        setAttachments([]);
+      }
 
       // 出欠集計（練習なしは出欠自体がないため取得しない。失敗しても詳細表示は継続）
       if (!isDayOff(eventData.event_type)) {
@@ -752,6 +892,30 @@ export default function EventDetailPage() {
           {event.description && (
             <p className="text-sm text-gray-900">{event.description}</p>
           )}
+
+          {/* 添付画像（タップで拡大） */}
+          {attachments.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {attachments.map((attachment, i) => (
+                <button
+                  key={attachment.id}
+                  type="button"
+                  aria-label={`添付画像${i + 1}を拡大表示`}
+                  onClick={() => setLightboxIndex(i)}
+                  className="relative aspect-square overflow-hidden rounded-lg bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+                >
+                  <Image
+                    src={attachment.image_url}
+                    alt=""
+                    fill
+                    unoptimized
+                    sizes="(max-width: 640px) 33vw, 200px"
+                    className="cursor-zoom-in object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -884,8 +1048,19 @@ export default function EventDetailPage() {
       {showEditModal && event && (
         <EditEventModal
           event={event}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
           onClose={() => setShowEditModal(false)}
           onUpdated={handleEventUpdated}
+        />
+      )}
+
+      {/* 添付画像の拡大表示 */}
+      {lightboxIndex !== null && attachments.length > 0 && (
+        <ImageLightbox
+          images={attachments.map((a) => a.image_url)}
+          initialIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
         />
       )}
 

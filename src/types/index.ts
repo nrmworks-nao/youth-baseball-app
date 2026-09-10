@@ -176,6 +176,17 @@ export interface Event {
   updated_at: string;
 }
 
+/** イベント添付画像（event_attachments テーブル） */
+export interface EventAttachment {
+  id: string;
+  event_id: string;
+  team_id: string;
+  image_url: string;
+  sort_order: number;
+  uploaded_by: string;
+  created_at: string;
+}
+
 // 出欠ステータス
 export type AttendanceStatus = "attending" | "absent" | "undecided";
 

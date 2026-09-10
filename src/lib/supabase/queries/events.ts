@@ -1,6 +1,10 @@
 import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
-import type { Event, EventAttendance, EventType } from "@/types";
+import { stripExif } from "@/lib/utils/image-resize";
+import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
+
+/** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
+const EVENT_ATTACHMENTS_BUCKET = "event-attachments";
 
 /** RRULE 構文バリデーション */
 function validateRRule(rrule: string): void {
@@ -129,13 +133,151 @@ export async function updateEvent(
   return event as Event;
 }
 
-/** イベント削除 */
+/**
+ * イベント削除
+ *
+ * event_attachments の行は ON DELETE CASCADE で削除される。
+ * Storage 上の添付画像ファイルは行削除の成功後にベストエフォートで削除する
+ * （storage.remove は RLS 拒否をエラーなしでスキップする仕様のため、
+ * 画像削除の失敗ではイベント削除自体を失敗扱いにしない）。
+ */
 export async function deleteEvent(eventId: string) {
+  // CASCADE で行が消える前に添付画像のパスを控えておく（取得失敗時は掃除をスキップ）
+  let attachmentPaths: string[] = [];
+  try {
+    const attachments = await getEventAttachments(eventId);
+    attachmentPaths = attachments
+      .map((a) => eventAttachmentPathFromUrl(a.image_url))
+      .filter((p): p is string => p !== null);
+  } catch {
+    attachmentPaths = [];
+  }
+
   const { error } = await supabase
     .from("events")
     .delete()
     .eq("id", eventId);
   if (error) throw error;
+
+  if (attachmentPaths.length > 0) {
+    const { error: storageError } = await supabase.storage
+      .from(EVENT_ATTACHMENTS_BUCKET)
+      .remove(attachmentPaths);
+    if (storageError) {
+      console.error("イベント添付画像の削除に失敗しました:", storageError);
+    }
+  }
+}
+
+// ============================================================
+// イベント添付画像
+// ============================================================
+
+/**
+ * 添付画像の public URL から Storage 上のパスを取り出す。
+ * event-attachments 以外のURLや形式外のURLは null を返して削除対象から外す。
+ */
+function eventAttachmentPathFromUrl(url: string): string | null {
+  const marker = `/storage/v1/object/public/${EVENT_ATTACHMENTS_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const path = url.slice(idx + marker.length).split("?")[0];
+  if (!path) return null;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+}
+
+/** イベント添付画像一覧取得（sort_order 昇順） */
+export async function getEventAttachments(eventId: string) {
+  const { data, error } = await supabase
+    .from("event_attachments")
+    .select("*")
+    .eq("event_id", eventId)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as EventAttachment[];
+}
+
+/**
+ * イベント添付画像をアップロードして event_attachments に登録する
+ *
+ * public バケットのため、EXIF メタデータ（位置情報等）を Canvas 再描画で除去してから
+ * アップロードする（posts/create と同じ方針。stripExif は JPEG に変換して返す。
+ * HEIC/HEIF のみ変換不可でそのまま）。
+ * パス: {teamId}/{eventId}/{ランダムID}.{拡張子}
+ */
+export async function uploadEventAttachment(
+  file: File,
+  eventId: string,
+  teamId: string,
+  userId: string,
+  sortOrder = 0
+) {
+  const processed = await stripExif(file);
+  const converted = processed !== file;
+  const ext = converted ? "jpg" : file.name.split(".").pop()?.toLowerCase() || "jpg";
+  const path = `${teamId}/${eventId}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(EVENT_ATTACHMENTS_BUCKET)
+    .upload(path, processed, {
+      contentType: converted ? "image/jpeg" : file.type,
+    });
+  if (uploadError) throw uploadError;
+
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(EVENT_ATTACHMENTS_BUCKET).getPublicUrl(path);
+
+  const { data, error } = await supabase
+    .from("event_attachments")
+    .insert({
+      event_id: eventId,
+      team_id: teamId,
+      image_url: publicUrl,
+      sort_order: sortOrder,
+      uploaded_by: userId,
+    })
+    .select()
+    .single();
+  if (error) {
+    // 行登録に失敗した場合はアップロード済みファイルを掃除する（ベストエフォート）
+    await supabase.storage.from(EVENT_ATTACHMENTS_BUCKET).remove([path]);
+    throw error;
+  }
+  return data as EventAttachment;
+}
+
+/**
+ * イベント添付画像を削除する
+ *
+ * event_attachments の行削除に成功した後、Storage のファイルをベストエフォートで削除する。
+ * RLS で0行削除（権限なし・削除済み）の場合はエラーにする。
+ */
+export async function deleteEventAttachment(attachmentId: string, imageUrl: string) {
+  const { data: deleted, error } = await supabase
+    .from("event_attachments")
+    .delete()
+    .eq("id", attachmentId)
+    .select("id");
+  if (error) throw error;
+  if (!deleted || deleted.length === 0) {
+    throw new Error("画像を削除できませんでした（権限がないか、既に削除されています）");
+  }
+
+  const path = eventAttachmentPathFromUrl(imageUrl);
+  if (path) {
+    const { error: storageError } = await supabase.storage
+      .from(EVENT_ATTACHMENTS_BUCKET)
+      .remove([path]);
+    if (storageError) {
+      console.error("イベント添付画像の削除に失敗しました:", storageError);
+    }
+  }
 }
 
 /** 出欠登録（選手）
