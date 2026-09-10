@@ -85,6 +85,23 @@ function EventTypeBadge({ type }: { type: string }) {
   return <Badge>{label}</Badge>;
 }
 
+/** データ取得中に表示するスケルトン行（空メッセージのフラッシュ防止） */
+function SkeletonRows({ count = 2 }: { count?: number }) {
+  return (
+    <>
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="flex items-start gap-3 rounded-lg p-2" aria-hidden="true">
+          <div className="h-10 w-10 rounded-lg bg-gray-100 animate-pulse" />
+          <div className="flex-1 space-y-2">
+            <div className="h-4 w-2/3 rounded bg-gray-100 animate-pulse" />
+            <div className="h-3 w-1/3 rounded bg-gray-100 animate-pulse" />
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export default function HomePage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canManageScorebook } = usePermission(
@@ -108,6 +125,7 @@ export default function HomePage() {
   const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
   const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
   const [myChildGoals, setMyChildGoals] = useState<MyChildGoal[]>([]);
+  const [dataLoaded, setDataLoaded] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
@@ -136,6 +154,8 @@ export default function HomePage() {
       setMyChildGoals(myGoals);
     } catch {
       // ホーム画面ではエラーを静かに処理
+    } finally {
+      setDataLoaded(true);
     }
   }, [currentTeam]);
 
@@ -223,7 +243,9 @@ export default function HomePage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {upcomingEvents.length === 0 ? (
+            {!dataLoaded ? (
+              <SkeletonRows />
+            ) : upcomingEvents.length === 0 ? (
               <p className="py-4 text-center text-sm text-gray-400">
                 予定はありません
               </p>
@@ -303,7 +325,9 @@ export default function HomePage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {latestPosts.length === 0 ? (
+            {!dataLoaded ? (
+              <SkeletonRows />
+            ) : latestPosts.length === 0 ? (
               <p className="py-4 text-center text-sm text-gray-400">
                 連絡はありません
               </p>
@@ -368,7 +392,9 @@ export default function HomePage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {recentGames.length === 0 ? (
+            {!dataLoaded ? (
+              <SkeletonRows />
+            ) : recentGames.length === 0 ? (
               <p className="py-4 text-center text-sm text-gray-400">
                 試合結果はありません
               </p>
