@@ -980,6 +980,17 @@ export default function LiveScoreBookPage() {
   const [showUndoConfirm, setShowUndoConfirm] = useState(false);
   // カウント修正モーダル（BSO インジケータのタップで開く）
   const [showCountModal, setShowCountModal] = useState(false);
+  // 3ストライク・4ボールで自動確定する三振・四球の確認待ち（確定前はDBに保存しない）
+  const [pendingAutoResult, setPendingAutoResult] = useState<{
+    result: PlayResult;
+    label: string;
+    /** attack: 自チームの打席（confirmPlay）、defense: 相手打席（confirmOpponentPlay） */
+    mode: "attack" | "defense";
+    /** 「カウントを戻す」で復元する投球前のカウント */
+    countBefore: { balls: number; strikes: number; pitchesThisAtBat: number };
+  } | null>(null);
+  // 確認ダイアログでボタンを押して決定済みか（Radix が閉じる際の onOpenChange で二重にカウントを戻さないため）
+  const autoResultDecidedRef = useRef(false);
   // 得点登録済みの試合の開始に失敗したときの案内（確認パネル内に表示）
   const [startError, setStartError] = useState<string | null>(null);
   // 初期ロードは試合ごとに1回だけ行う（チーム情報の再取得で進行中の状態を巻き戻さない）。
@@ -1345,26 +1356,40 @@ export default function LiveScoreBookPage() {
   );
 
   // ---- 守備時: 投球カウント（4ボール → 四球、3ストライク → 三振 を自動確定） ----
+  // 3ストライク・4ボールでは即確定せず、確認ダイアログを出す（最後の1球の誤記録を戻せるようにする）
   const handleDefensePitch = useCallback(
-    async (pitchResult: PitchResult) => {
-      if (!gameState || isSaving || gameState.outs >= 3) return;
+    (pitchResult: PitchResult) => {
+      if (!gameState || isSaving || pendingAutoResult || gameState.outs >= 3) return;
       const newState = recordPitch(gameState, pitchResult);
+      const countBefore = {
+        balls: gameState.balls,
+        strikes: gameState.strikes,
+        pitchesThisAtBat: gameState.pitchesThisAtBat,
+      };
 
       if (newState.strikes >= 3) {
-        await confirmOpponentPlay(
-          { ...newState, strikes: 2 },
-          pitchResult === "swinging_strike" ? "strikeout_swinging" : "strikeout_looking",
-          0
-        );
+        const result: PlayResult =
+          pitchResult === "swinging_strike" ? "strikeout_swinging" : "strikeout_looking";
+        autoResultDecidedRef.current = false;
+        setPendingAutoResult({
+          result,
+          label: result === "strikeout_swinging" ? "三振（空振り）" : "三振（見逃し）",
+          mode: "defense",
+          countBefore,
+        });
+        // 表示上は2ストライクのまま（最後の1球は投球数に含めた状態で確認待ち）
+        setGameState({ ...newState, strikes: 2 });
         return;
       }
       if (newState.balls >= 4) {
-        await confirmOpponentPlay({ ...newState, balls: 3 }, "walk", 0);
+        autoResultDecidedRef.current = false;
+        setPendingAutoResult({ result: "walk", label: "四球", mode: "defense", countBefore });
+        setGameState({ ...newState, balls: 3 });
         return;
       }
       setGameState(newState);
     },
-    [gameState, isSaving, confirmOpponentPlay]
+    [gameState, isSaving, pendingAutoResult]
   );
 
   // ---- 守備時: 相手打席結果ボタン ----
@@ -1492,41 +1517,79 @@ export default function LiveScoreBookPage() {
   }, []);
 
   // ---- 投球カウントボタン ----
+  // 3ストライク・4ボールでは即確定せず、確認ダイアログを出す（最後の1球の誤記録を戻せるようにする）
   const handlePitch = useCallback(
-    async (pitchResult: PitchResult) => {
-      if (!gameState || isSaving) return;
+    (pitchResult: PitchResult) => {
+      if (!gameState || isSaving || pendingAutoResult) return;
 
       const newState = recordPitch(gameState, pitchResult);
+      const countBefore = {
+        balls: gameState.balls,
+        strikes: gameState.strikes,
+        pitchesThisAtBat: gameState.pitchesThisAtBat,
+      };
 
-      // バントファウル → 三振
-      if (pitchResult === "bunt_foul" && newState.strikes >= 3) {
-        setGameState({ ...newState, strikes: 2 });
-        await handlePlayResult("strikeout_looking");
-        return;
-      }
-
-      // ストライク自動三振
+      // 3ストライク → 三振（バントファウル・見逃し・空振り）
       if (newState.strikes >= 3) {
+        const result: PlayResult =
+          pitchResult === "swinging_strike" ? "strikeout_swinging" : "strikeout_looking";
+        const label =
+          pitchResult === "bunt_foul"
+            ? "三振（バントファウル）"
+            : result === "strikeout_swinging"
+              ? "三振（空振り）"
+              : "三振（見逃し）";
+        autoResultDecidedRef.current = false;
+        setPendingAutoResult({ result, label, mode: "attack", countBefore });
+        // 表示上は2ストライクのまま（最後の1球は投球数に含めた状態で確認待ち）
         setGameState({ ...newState, strikes: 2 });
-        if (pitchResult === "swinging_strike") {
-          await handlePlayResult("strikeout_swinging");
-        } else {
-          await handlePlayResult("strikeout_looking");
-        }
         return;
       }
 
-      // ボール自動四球
+      // 4ボール → 四球
       if (newState.balls >= 4) {
+        autoResultDecidedRef.current = false;
+        setPendingAutoResult({ result: "walk", label: "四球", mode: "attack", countBefore });
         setGameState({ ...newState, balls: 3 });
-        await handlePlayResult("walk");
         return;
       }
 
       setGameState(newState);
     },
-    [gameState, isSaving, handlePlayResult]
+    [gameState, isSaving, pendingAutoResult]
   );
+
+  // ---- 自動確定（三振・四球）の確認 ----
+  // 「記録する」: 最後の1球は投球時に投球数へ含めているので、pitch_count はそのまま渡す（+1 しない）
+  const handleAutoResultConfirm = useCallback(async () => {
+    if (!pendingAutoResult || !gameState) return;
+    autoResultDecidedRef.current = true;
+    const { result, mode } = pendingAutoResult;
+    setPendingAutoResult(null);
+    if (mode === "defense") {
+      await confirmOpponentPlay(gameState, result, 0);
+    } else {
+      await confirmPlay(result, { pitch_count: gameState.pitchesThisAtBat });
+    }
+  }, [pendingAutoResult, gameState, confirmOpponentPlay, confirmPlay]);
+
+  // 「カウントを戻す」: 最後の1球を記録する前のカウント・投球数に戻す
+  const handleAutoResultCancel = useCallback(() => {
+    if (!pendingAutoResult) return;
+    autoResultDecidedRef.current = true;
+    const { countBefore } = pendingAutoResult;
+    setGameState((prev) =>
+      prev
+        ? {
+            ...prev,
+            balls: countBefore.balls,
+            strikes: countBefore.strikes,
+            pitchesThisAtBat: countBefore.pitchesThisAtBat,
+          }
+        : prev
+    );
+    setPendingAutoResult(null);
+  }, [pendingAutoResult]);
 
   // ---- 盗塁ハンドラ ----
   const handleStolenBase = useCallback(
@@ -1740,6 +1803,8 @@ export default function LiveScoreBookPage() {
   if (!gameState) return <Loading className="min-h-screen" />;
 
   const opponent = gameData?.opponent_name ?? "相手";
+  // 保存中、または三振・四球の確認ダイアログ表示中は他の操作を受け付けない
+  const inputLocked = isSaving || pendingAutoResult !== null;
   // 先攻（is_home=false）は表、後攻（is_home=true）は裏が自チームの攻撃
   const teamBatting = isTeamBatting(gameState.currentHalf, gameState.isHome);
   const halfRuns = getCurrentHalfRuns(gameState);
@@ -1783,7 +1848,7 @@ export default function LiveScoreBookPage() {
             strikes={gameState.strikes}
             outs={gameState.outs}
             onClick={() => setShowCountModal(true)}
-            disabled={isSaving}
+            disabled={inputLocked}
           />
           {/* ダイヤモンド（相手の走者は追跡しないため自チームの攻撃中のみ） */}
           {teamBatting && (
@@ -1844,7 +1909,7 @@ export default function LiveScoreBookPage() {
                   key={btn.key}
                   type="button"
                   onClick={() => handleDefensePitch(btn.key)}
-                  disabled={isSaving || gameState.outs >= 3}
+                  disabled={inputLocked || gameState.outs >= 3}
                   className={`min-h-[44px] flex-1 rounded-lg border px-1 text-center text-xs font-medium leading-tight disabled:opacity-50 ${btn.color}`}
                 >
                   {btn.label}
@@ -1868,7 +1933,7 @@ export default function LiveScoreBookPage() {
                   key={btn.key}
                   type="button"
                   onClick={() => handleDefenseResult(btn.key)}
-                  disabled={isSaving || gameState.outs >= 3}
+                  disabled={inputLocked || gameState.outs >= 3}
                   className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
                 >
                   {btn.label}
@@ -1893,7 +1958,7 @@ export default function LiveScoreBookPage() {
                   key={btn.key}
                   type="button"
                   onClick={() => handleDefenseResult(btn.key)}
-                  disabled={isSaving || gameState.outs >= 3}
+                  disabled={inputLocked || gameState.outs >= 3}
                   className="min-h-[44px] rounded-lg bg-green-100 px-1 text-sm font-medium text-green-800 disabled:opacity-50 active:bg-green-200"
                 >
                   {btn.label}
@@ -1912,7 +1977,7 @@ export default function LiveScoreBookPage() {
               <button
                 type="button"
                 onClick={() => handleOpponentRun(-1)}
-                disabled={isSaving || halfRuns.opponent === 0}
+                disabled={inputLocked || halfRuns.opponent === 0}
                 aria-label="相手の得点を1点減らす"
                 className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border border-gray-300 bg-white text-xl font-bold text-gray-700 disabled:opacity-40"
               >
@@ -1925,7 +1990,7 @@ export default function LiveScoreBookPage() {
               <button
                 type="button"
                 onClick={() => handleOpponentRun(1)}
-                disabled={isSaving}
+                disabled={inputLocked}
                 aria-label="相手の得点を1点増やす"
                 className="flex min-h-[48px] min-w-[72px] items-center justify-center rounded-full bg-orange-600 px-3 text-base font-bold text-white disabled:opacity-40 active:bg-orange-700"
               >
@@ -1937,7 +2002,7 @@ export default function LiveScoreBookPage() {
           {/* 攻守交代（打席を記録しない場合の手動終了。3アウト目を記録した場合は自動で進む） */}
           <Button
             onClick={handleEndOpponentHalf}
-            disabled={isSaving}
+            disabled={inputLocked}
             className={`min-h-[48px] w-full text-white ${
               willEndGame ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"
             }`}
@@ -2007,7 +2072,7 @@ export default function LiveScoreBookPage() {
                 <button
                   key={btn.key}
                   onClick={() => handlePitch(btn.key)}
-                  disabled={isSaving}
+                  disabled={inputLocked}
                   className={`min-h-[44px] flex-1 rounded-lg border px-1 text-center text-xs font-medium leading-tight whitespace-pre-wrap disabled:opacity-50 ${btn.color}`}
                 >
                   {btn.label}
@@ -2031,7 +2096,7 @@ export default function LiveScoreBookPage() {
                 <button
                   key={btn.key}
                   onClick={() => handlePlayResult(btn.key)}
-                  disabled={isSaving}
+                  disabled={inputLocked}
                   className="min-h-[44px] rounded-lg bg-green-100 text-sm font-medium text-green-800 disabled:opacity-50 active:bg-green-200"
                 >
                   {btn.label}
@@ -2057,7 +2122,7 @@ export default function LiveScoreBookPage() {
                 <button
                   key={btn.key}
                   onClick={() => handlePlayResult(btn.key)}
-                  disabled={isSaving}
+                  disabled={inputLocked}
                   className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
                 >
                   {btn.label}
@@ -2080,7 +2145,7 @@ export default function LiveScoreBookPage() {
                 <button
                   key={btn.key}
                   onClick={() => handlePlayResult(btn.key)}
-                  disabled={isSaving}
+                  disabled={inputLocked}
                   className="min-h-[44px] rounded-lg bg-blue-50 text-sm font-medium text-blue-700 disabled:opacity-50 active:bg-blue-100"
                 >
                   {btn.label}
@@ -2106,7 +2171,7 @@ export default function LiveScoreBookPage() {
                 <button
                   key={btn.key}
                   onClick={() => handlePlayResult(btn.key)}
-                  disabled={isSaving}
+                  disabled={inputLocked}
                   className="min-h-[44px] rounded-lg bg-gray-100 text-sm font-medium text-gray-700 disabled:opacity-50 active:bg-gray-200"
                 >
                   {btn.label}
@@ -2149,7 +2214,7 @@ export default function LiveScoreBookPage() {
           {/* 交代（守備時は投手交代・守備交代、攻撃時は代打・代走も。常に有効） */}
           <button
             onClick={() => setShowSubModal(true)}
-            disabled={isSaving}
+            disabled={inputLocked}
             className="min-h-[44px] rounded-lg bg-blue-600 text-sm font-bold text-white disabled:opacity-40"
           >
             {teamBatting ? "交代" : "投手交代"}
@@ -2158,7 +2223,7 @@ export default function LiveScoreBookPage() {
           {/* 取消（直前のプレー記録（自チーム打席・相手打席）を取り消す。3アウト目を取り消すと攻守交代前に戻る） */}
           <button
             onClick={handleUndo}
-            disabled={isSaving || allPlays.length === 0}
+            disabled={inputLocked || allPlays.length === 0}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
             取消
@@ -2166,7 +2231,7 @@ export default function LiveScoreBookPage() {
 
           <button
             onClick={() => setShowMenuModal(true)}
-            disabled={isSaving}
+            disabled={inputLocked}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
             メニュー
@@ -2264,6 +2329,30 @@ export default function LiveScoreBookPage() {
           onCancel={() => setShowCountModal(false)}
         />
       )}
+
+      {/* 3ストライク・4ボールの自動確定（三振・四球）の確認 */}
+      <AlertDialog
+        open={pendingAutoResult !== null}
+        onOpenChange={(open) => {
+          // ESC・背景タップで閉じた場合はカウントを戻す（ボタンで決定済みなら何もしない）
+          if (!open && !autoResultDecidedRef.current) handleAutoResultCancel();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{pendingAutoResult?.label}を記録しますか？</AlertDialogTitle>
+            <AlertDialogDescription>
+              最後の投球が誤りなら「カウントを戻す」で投球前のカウントに戻せます。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleAutoResultCancel}>カウントを戻す</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleAutoResultConfirm()}>
+              記録する
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* 最終回の相手の攻撃終了（試合終了）の確認 */}
       <AlertDialog
