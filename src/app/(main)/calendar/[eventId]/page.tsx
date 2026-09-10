@@ -146,10 +146,12 @@ function EditEventModal({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+    // e.target.files はライブな FileList のため、value をリセットする前に配列へコピーする
+    // （先にリセットすると FileList が空になり、選択したファイルが失われる）
+    const files = Array.from(e.target.files ?? []);
     // 同じファイルを再選択しても onChange が発火するよう値をリセットする
     e.target.value = "";
-    if (!files || files.length === 0) return;
+    if (files.length === 0) return;
 
     setIsUploading(true);
     setAttachmentError(null);
@@ -158,7 +160,7 @@ function EditEventModal({
       if (!user) throw new Error("ログインが必要です");
 
       let next = attachments;
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const uploaded = await uploadEventAttachment(
           file,
           event.id,
