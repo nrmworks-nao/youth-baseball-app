@@ -149,7 +149,8 @@ export default function ScoresheetPage() {
         setGame(gameData);
         setLineups(lineupData);
         setStats(statsData);
-        setPlays(playsData);
+        // 相手打席（守備時の記録）は自チームのスコアシートに載せない
+        setPlays(playsData.filter((p) => !p.is_opponent_play));
         if (gameData?.team_id) {
           try {
             const team = await getTeam(gameData.team_id);

@@ -81,6 +81,8 @@ interface PublicGameData {
     result_detail: string | null;
     balls: number;
     strikes: number;
+    /** 相手チームの打席（守備時の記録）。列が未適用の環境では undefined */
+    is_opponent_play?: boolean | null;
   }>;
   showPlayerNames?: boolean;
 }
@@ -175,7 +177,9 @@ export default async function PublicGameResultPage({
 
   if (!data) notFound();
 
-  const { game, team, lineups, stats, plays, showPlayerNames } = data;
+  const { game, team, lineups, stats, showPlayerNames } = data;
+  // 相手打席（守備時の記録）は自チームの打撃表示に含めない
+  const plays = data.plays.filter((p) => !p.is_opponent_play);
   const teamName = team?.name ?? "自チーム";
   const inningScores = game.inning_scores;
 

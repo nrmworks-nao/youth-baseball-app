@@ -65,6 +65,12 @@ export interface PlayByPlay {
   fielding_sequence?: string;
   error_by?: string;
   notes?: string;
+  /**
+   * 相手チームの打席（自チーム守備時の記録）。
+   * true の行は batter_id に自チーム投手が入る（players FK 制約のためのプレースホルダ）ため、
+   * 打撃成績・スコアシートでは除外し、投手成績ではこの行のみを対象にする
+   */
+  is_opponent_play?: boolean;
   created_at?: string;
   // JOINデータ
   batter?: { id: string; name: string; number: number };
@@ -120,7 +126,10 @@ export interface LiveGameState {
   currentBatterIndex: number;
   currentBattingOrder: LineupEntry[];
   currentPitcherId: string;
+  /** 自チーム投手の投球数（守備時に記録した相手打席の pitch_count の合計） */
   pitchCountInGame: number;
+  /** 現在の打席で記録した投球数（打席結果の確定時に pitch_count へ反映してリセット） */
+  pitchesThisAtBat: number;
   totalInnings: number;
   isHome: boolean;
   playNumber: number;

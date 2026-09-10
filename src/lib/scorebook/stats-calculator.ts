@@ -109,6 +109,8 @@ export function calculateBattingStats(
   let hit_by_pitch = 0;
 
   for (const play of plays) {
+    // 相手打席（守備時の記録）は batter_id が自チーム投手のプレースホルダなので打撃成績から除外する
+    if (play.is_opponent_play) continue;
     const isBatter = play.batter_id === playerId;
 
     if (isBatter) {
@@ -220,6 +222,10 @@ export function calculateBattingStats(
 
 /**
  * 投手別の投球統計を集計する
+ *
+ * 対象は守備時に記録した相手打席（is_opponent_play = true）のみ。
+ * 自チーム攻撃時のプレーにも pitcher_id（当時の自チーム投手）が入っているが、
+ * それは相手投手が投げた打席なので投手成績には含めない。
  */
 export function calculatePitchingStats(
   plays: PlayByPlay[],
@@ -241,6 +247,7 @@ export function calculatePitchingStats(
   let strikeouts_pitched = 0;
 
   for (const play of plays) {
+    if (!play.is_opponent_play) continue;
     if (play.pitcher_id !== pitcherId) continue;
 
     // 投球数
@@ -263,8 +270,9 @@ export function calculatePitchingStats(
         break;
     }
 
-    // 自責点（error_by が null の場合に発生した得点）
-    if (!play.error_by) {
+    // 失点（rbis には「+1点」操作で紐づけた相手の得点が入る）。
+    // エラーで出塁した打席・失策が記録された打席の得点は自責点に含めない（簡易判定）
+    if (!play.error_by && play.play_result !== "error") {
       earned_runs += play.rbis;
     }
 

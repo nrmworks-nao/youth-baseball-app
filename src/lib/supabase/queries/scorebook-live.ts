@@ -41,6 +41,8 @@ interface PlayByPlayRow {
   runners_after: RunnerState | null;
   score_team_after: number | null;
   score_opponent_after: number | null;
+  /** 相手チームの打席（20260910000002 で追加。列がない環境では undefined） */
+  is_opponent_play?: boolean | null;
   created_at: string;
   batter?: { id: string; name: string; number: number } | null;
   pitcher?: { id: string; name: string; number: number } | null;
@@ -72,6 +74,7 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
     pitch_count: row.pitch_count,
     fielding_sequence: row.fielding_sequence ?? row.result_detail ?? undefined,
     error_by: row.error_by ?? undefined,
+    is_opponent_play: row.is_opponent_play ?? false,
     created_at: row.created_at,
     batter: row.batter ?? undefined,
     pitcher: row.pitcher ?? undefined,
@@ -129,6 +132,8 @@ function playByPlayToRow(
     runners_after: play.runners_after,
     score_team_after: play.score_team_after,
     score_opponent_after: play.score_opponent_after,
+    // 自チームの打席では列を送らない（is_opponent_play 列が未適用の環境でも保存できるようにする）
+    ...(play.is_opponent_play ? { is_opponent_play: true } : {}),
   };
 }
 
@@ -159,6 +164,22 @@ export async function getPlayByPlays(gameId: string): Promise<PlayByPlay[]> {
     .order("play_number", { ascending: true });
   if (error) throw error;
   return (data as PlayByPlayRow[]).map(rowToPlayByPlay);
+}
+
+/**
+ * 相手打席行の得点（rbi）と直後の相手スコアを更新する
+ * （守備時の「+1点 / −1点」操作を、同じ半イニングの直近の相手打席に紐づけて投手の失点として残す）
+ */
+export async function updatePlayByPlayRuns(
+  playId: string,
+  rbis: number,
+  scoreOpponentAfter: number
+) {
+  const { error } = await supabase
+    .from("game_play_by_play")
+    .update({ rbi: rbis, score_opponent_after: scoreOpponentAfter })
+    .eq("id", playId);
+  if (error) throw error;
 }
 
 /** Undo用に最後のプレーを削除 */

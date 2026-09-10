@@ -146,6 +146,7 @@ export function createInitialState(
     currentBattingOrder: sortedLineup,
     currentPitcherId: startingPitcher?.player_id ?? "",
     pitchCountInGame: 0,
+    pitchesThisAtBat: 0,
     totalInnings,
     isHome,
     playNumber: 1,
@@ -158,35 +159,43 @@ export function createInitialState(
 
 /**
  * 投球を記録しカウントを更新する
- * 打席結果の確定は recordAtBatResult で行う
+ * 打席結果の確定は recordAtBatResult / recordOpponentAtBat で行う。
+ * 3ストライク・4ボールになった場合の三振・四球の確定は呼び出し側（UI）が行う
+ * （strikes が 3、balls が 4 になった状態を返す）。
  */
 export function recordPitch(
   state: LiveGameState,
   pitchResult: PitchResult
 ): LiveGameState {
   let { balls, strikes } = state;
+  let pitchesThisAtBat = state.pitchesThisAtBat;
 
   switch (pitchResult) {
     case "ball":
       balls = balls + 1;
+      pitchesThisAtBat += 1;
       break;
     case "called_strike":
     case "swinging_strike":
-      if (strikes < 2) strikes = strikes + 1;
+      strikes = strikes + 1;
+      pitchesThisAtBat += 1;
       break;
     case "foul":
+      // 2ストライク後のファウルはカウントが増えない
       if (strikes < 2) strikes = strikes + 1;
+      pitchesThisAtBat += 1;
       break;
     case "bunt_foul":
       // バントファウルは 2ストライクでも三振になるためカウントする
       strikes = strikes + 1;
+      pitchesThisAtBat += 1;
       break;
     case "in_play":
       // in_play は recordAtBatResult で処理するためカウント変化なし
       break;
   }
 
-  return { ...state, balls, strikes };
+  return { ...state, balls, strikes, pitchesThisAtBat };
 }
 
 // ============================================================
@@ -523,8 +532,9 @@ export function recordAtBatResult(
       : (detail.runner_advances ?? []).filter((a) => a.toBase === 4).length ||
         scored;
 
-  // 投球数
-  const pitchCount = state.pitchCountInGame + (detail.pitch_count ?? 1);
+  // この打席の投球数（記録済みの投球 + 打席結果となった最後の1球）。
+  // 自チームの攻撃中は相手投手の投球なので、自チーム投手の投球数（pitchCountInGame）には加えない
+  const pitchCount = detail.pitch_count ?? state.pitchesThisAtBat + 1;
 
   // スコア
   const newScoreTeam = state.scoreTeam + rbis;
@@ -549,7 +559,7 @@ export function recordAtBatResult(
     score_team_after: newScoreTeam,
     score_opponent_after: state.scoreOpponent,
     rbis,
-    pitch_count: detail.pitch_count ?? 1,
+    pitch_count: pitchCount,
     fielding_sequence: detail.fielding_sequence,
     error_by: detail.error_by,
   };
@@ -564,9 +574,67 @@ export function recordAtBatResult(
     strikes: 0,
     runners: finalRunners,
     scoreTeam: newScoreTeam,
-    pitchCountInGame: pitchCount,
+    pitchesThisAtBat: 0,
     playNumber: state.playNumber + 1,
     currentBatterIndex: newBatterIndex,
+  };
+
+  return { newState, play };
+}
+
+// ============================================================
+// recordOpponentAtBat
+// ============================================================
+
+/**
+ * 相手打席の結果を記録し、新しい状態と DB 保存用 PlayByPlay を返す（自チーム守備時の簡易記録）
+ *
+ * - 相手選手は登録されていないため batter_id には自チーム投手を入れ、is_opponent_play で区別する
+ * - 相手の走者は追跡しない（走者状況は空のまま）。相手の得点は「+1点」操作で別途記録する
+ * - extraPitches: 打席結果となった最後の1球が投球ボタンで記録されていない場合は 1
+ *   （結果ボタンを直接押した場合）。4ボール・3ストライクから自動確定する場合は 0
+ */
+export function recordOpponentAtBat(
+  state: LiveGameState,
+  result: PlayResult,
+  extraPitches: 0 | 1
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
+  const outsAdded = calcOutsAdded(result, []);
+  const newOuts = state.outs + outsAdded;
+  const pitchCount = state.pitchesThisAtBat + extraPitches;
+
+  const play: Omit<PlayByPlay, "id" | "created_at"> = {
+    game_id: state.gameId,
+    team_id: state.teamId,
+    inning: state.currentInning,
+    inning_half: state.currentHalf,
+    play_number: state.playNumber,
+    batter_id: state.currentPitcherId,
+    pitcher_id: state.currentPitcherId,
+    batting_order: 0,
+    play_result: result,
+    balls_before: state.balls,
+    strikes_before: state.strikes,
+    outs_before: state.outs,
+    runners_before: { ...EMPTY_RUNNERS },
+    runners_after: { ...EMPTY_RUNNERS },
+    outs_after: newOuts,
+    score_team_after: state.scoreTeam,
+    score_opponent_after: state.scoreOpponent,
+    rbis: 0,
+    pitch_count: pitchCount,
+    is_opponent_play: true,
+  };
+
+  const newState: LiveGameState = {
+    ...state,
+    outs: newOuts,
+    balls: 0,
+    strikes: 0,
+    runners: { ...EMPTY_RUNNERS },
+    pitchCountInGame: state.pitchCountInGame + pitchCount,
+    pitchesThisAtBat: 0,
+    playNumber: state.playNumber + 1,
   };
 
   return { newState, play };
@@ -770,6 +838,7 @@ export function advanceInning(state: LiveGameState): LiveGameState {
     outs: 0,
     balls: 0,
     strikes: 0,
+    pitchesThisAtBat: 0,
     runners: { ...EMPTY_RUNNERS },
     inningScores: newInningScores,
     // currentBatterIndex は維持（続きの打順から）
@@ -820,11 +889,12 @@ export function undoLastPlay(
 ): LiveGameState {
   const active = getActiveLineup(state);
 
-  // 取り消すプレーの打者に戻す（盗塁系は打席継続中なので打者は変わらない）
+  // 取り消すプレーの打者に戻す（盗塁系は打席継続中なので打者は変わらない。
+  // 相手打席の取り消しでは自チームの打順は動かない）
   const atBatContinues =
     lastPlay.play_result === "stolen_base" || lastPlay.play_result === "caught_stealing";
   let prevBatterIndex = state.currentBatterIndex;
-  if (!atBatContinues && active.length > 0) {
+  if (!atBatContinues && !lastPlay.is_opponent_play && active.length > 0) {
     const batterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
     prevBatterIndex =
       batterIndex >= 0
@@ -839,6 +909,12 @@ export function undoLastPlay(
     (s) => halfIndex(s.inning, s.half) < playHalfIndex
   );
 
+  // 相手打席の rbis には「+1点」操作で紐づけた相手の得点が入っているため、取り消しで一緒に戻す。
+  // 自チームの打席では score_opponent_after がその時点の相手スコア（相手の得点は含まれない）
+  const scoreOpponent = lastPlay.is_opponent_play
+    ? lastPlay.score_opponent_after - lastPlay.rbis
+    : lastPlay.score_opponent_after;
+
   return {
     ...state,
     currentInning: lastPlay.inning,
@@ -848,9 +924,14 @@ export function undoLastPlay(
     balls: lastPlay.balls_before,
     strikes: lastPlay.strikes_before,
     scoreTeam: lastPlay.score_team_after - lastPlay.rbis,
-    scoreOpponent: lastPlay.score_opponent_after,
+    scoreOpponent,
     inningScores,
     currentBatterIndex: prevBatterIndex,
+    // 相手打席の投球数は自チーム投手の投球数から差し引く
+    pitchCountInGame: lastPlay.is_opponent_play
+      ? Math.max(0, state.pitchCountInGame - lastPlay.pitch_count)
+      : state.pitchCountInGame,
+    pitchesThisAtBat: 0,
     playNumber: Math.max(1, state.playNumber - 1),
   };
 }
@@ -975,14 +1056,17 @@ export function rebuildStateFromPlays(
     lastPlay?.score_opponent_after ?? 0
   );
 
-  // 打者インデックス: 最後に打席を完了した打者の次。盗塁系は打席継続中なので進めない
+  // 打者インデックス: 最後に打席を完了した自チーム打者の次。盗塁系は打席継続中なので進めない。
+  // 相手打席（batter_id は自チーム投手のプレースホルダ）は打順の判定に使わない
   const active = state.currentBattingOrder.filter((e) => e.is_active);
   let currentBatterIndex = state.currentBatterIndex;
-  if (lastPlay && active.length > 0) {
-    const lastBatterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
+  const lastTeamPlay = [...plays].reverse().find((p) => !p.is_opponent_play) ?? null;
+  if (lastTeamPlay && active.length > 0) {
+    const lastBatterIndex = active.findIndex((e) => e.player_id === lastTeamPlay.batter_id);
     if (lastBatterIndex >= 0) {
       const atBatContinues =
-        lastPlay.play_result === "stolen_base" || lastPlay.play_result === "caught_stealing";
+        lastTeamPlay.play_result === "stolen_base" ||
+        lastTeamPlay.play_result === "caught_stealing";
       currentBatterIndex = atBatContinues
         ? lastBatterIndex
         : (lastBatterIndex + 1) % active.length;
@@ -1002,7 +1086,11 @@ export function rebuildStateFromPlays(
     inningScores,
     currentBatterIndex,
     currentPitcherId: lastPlay?.pitcher_id ?? state.currentPitcherId,
-    pitchCountInGame: plays.reduce((sum, p) => sum + p.pitch_count, 0),
+    // 自チーム投手の投球数は守備時に記録した相手打席のみを合計する
+    pitchCountInGame: plays
+      .filter((p) => p.is_opponent_play)
+      .reduce((sum, p) => sum + p.pitch_count, 0),
+    pitchesThisAtBat: 0,
     playNumber: (lastPlay?.play_number ?? 0) + 1,
   };
 }
