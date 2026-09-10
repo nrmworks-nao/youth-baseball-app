@@ -204,6 +204,47 @@ interface DiamondProps {
   runners: LiveGameState["runners"];
 }
 
+// ============================================================
+// BSO インジケータ（電光掲示板スタイルのドット表示）
+// ============================================================
+
+interface BSOIndicatorProps {
+  balls: number;
+  strikes: number;
+  outs: number;
+}
+
+/** B / S / O をランプ（ドット）で表示する */
+function BSOIndicator({ balls, strikes, outs }: BSOIndicatorProps) {
+  const rows: Array<{ label: string; count: number; total: number; onClass: string }> = [
+    { label: "B", count: balls, total: 4, onClass: "bg-green-500" },
+    { label: "S", count: strikes, total: 3, onClass: "bg-yellow-400" },
+    { label: "O", count: outs, total: 3, onClass: "bg-red-500" },
+  ];
+  return (
+    <div
+      role="status"
+      aria-label={`ボール${balls} ストライク${strikes} アウト${outs}`}
+      className="flex flex-col gap-0.5 rounded-lg bg-gray-900 px-2 py-1.5"
+    >
+      {rows.map((row) => (
+        <div key={row.label} className="flex items-center gap-1">
+          <span className="w-3 text-xs font-bold leading-none text-gray-400">{row.label}</span>
+          {Array.from({ length: row.total }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden="true"
+              className={`inline-block h-3 w-3 rounded-full ${
+                i < row.count ? row.onClass : "bg-gray-600"
+              }`}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Diamond({ runners }: DiamondProps) {
   const hasFirst = !!runners.first;
   const hasSecond = !!runners.second;
@@ -1398,19 +1439,6 @@ export default function LiveScoreBookPage() {
     return batingOrderMap.get(id)?.player_name ?? "走者";
   };
 
-  // ---- アウト表示 ----
-  const renderOuts = (outs: number) => {
-    return Array.from({ length: 3 }, (_, i) => (
-      <span
-        key={i}
-        className={`inline-block h-5 w-5 rounded-full border-2 ${
-          i < outs ? "border-red-500 bg-red-500" : "border-gray-400 bg-transparent"
-        }`}
-        aria-label={i < outs ? "アウト" : "未"}
-      />
-    ));
-  };
-
   // ---- ローディング / エラー / 権限チェック ----
   if (isLoading) return <Loading className="min-h-screen" />;
   if (!canManageScorebook()) {
@@ -1499,15 +1527,12 @@ export default function LiveScoreBookPage() {
           </span>
           {teamBatting && (
             <>
-              {/* アウト */}
-              <div className="flex items-center gap-1">
-                {renderOuts(gameState.outs)}
-                <span className="ml-1 text-xs text-gray-500">{gameState.outs}アウト</span>
-              </div>
-              {/* カウント */}
-              <span className="text-xs text-gray-600">
-                B:{gameState.balls} S:{gameState.strikes}
-              </span>
+              {/* BSO カウント（電光掲示板スタイル） */}
+              <BSOIndicator
+                balls={gameState.balls}
+                strikes={gameState.strikes}
+                outs={gameState.outs}
+              />
               {/* ダイヤモンド */}
               <div className="ml-auto">
                 <Diamond runners={gameState.runners} />
