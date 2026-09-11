@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -55,7 +55,15 @@ interface AttendanceRow {
 
 export default function AttendancePage() {
   const params = useParams();
+  const router = useRouter();
   const eventId = params.eventId as string;
+  // 登録完了後の自動遷移タイマー（画面を離れたら解除し、遷移が二重に走らないようにする）
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
   const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
 
   const [event, setEvent] = useState<Event | null>(null);
@@ -196,6 +204,11 @@ export default function AttendancePage() {
       await Promise.all(promises);
       setSubmitMessage("回答を登録しました");
       fetchData();
+      // メッセージを一瞬見せてからイベント詳細へ戻る（「イベント詳細に戻る」リンクで先に戻ってもよい）
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
+        router.push(`/calendar/${eventId}`);
+      }, 1000);
     } catch (err) {
       alert(getErrorMessage(err));
     } finally {
