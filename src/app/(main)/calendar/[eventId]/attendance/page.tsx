@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -57,13 +57,6 @@ export default function AttendancePage() {
   const params = useParams();
   const router = useRouter();
   const eventId = params.eventId as string;
-  // 登録完了後の自動遷移タイマー（画面を離れたら解除し、遷移が二重に走らないようにする）
-  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
-    };
-  }, []);
   const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
 
   const [event, setEvent] = useState<Event | null>(null);
@@ -84,7 +77,6 @@ export default function AttendancePage() {
 
   // 送信状態
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -167,7 +159,6 @@ export default function AttendancePage() {
   const handleSubmitAll = async () => {
     if (!userId || !currentTeam || isRsvpClosed) return;
     setIsSubmitting(true);
-    setSubmitMessage(null);
     try {
       const promises: Promise<unknown>[] = [];
 
@@ -202,13 +193,9 @@ export default function AttendancePage() {
       }
 
       await Promise.all(promises);
-      setSubmitMessage("回答を登録しました");
-      fetchData();
-      // メッセージを一瞬見せてからイベント詳細へ戻る（「イベント詳細に戻る」リンクで先に戻ってもよい）
-      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
-      redirectTimerRef.current = setTimeout(() => {
-        router.push(`/calendar/${eventId}`);
-      }, 1000);
+      // 再取得・メッセージ表示による再レンダリング（ちらつき）を避け、即座にイベント詳細へ戻る
+      // （更新後の出欠状況は遷移先で確認できる）
+      router.push(`/calendar/${eventId}`);
     } catch (err) {
       alert(getErrorMessage(err));
     } finally {
@@ -368,11 +355,6 @@ export default function AttendancePage() {
               >
                 {isSubmitting ? "登録中..." : "回答を登録"}
               </Button>
-              {submitMessage && (
-                <p className="text-center text-sm font-medium text-green-600">
-                  {submitMessage}
-                </p>
-              )}
             </div>
           )}
         </CardContent>
