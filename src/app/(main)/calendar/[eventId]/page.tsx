@@ -892,7 +892,7 @@ export default function EventDetailPage() {
           </div>
 
           {event.description && (
-            <p className="text-sm text-gray-900">{event.description}</p>
+            <p className="whitespace-pre-wrap text-sm text-gray-900">{event.description}</p>
           )}
 
           {/* 添付画像（タップで拡大） */}
