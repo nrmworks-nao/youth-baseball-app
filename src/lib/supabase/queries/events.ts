@@ -383,6 +383,36 @@ export async function upsertUserAttendance(data: {
   }
 }
 
+/** responded_at を比較用のミリ秒に変換する（未設定・不正値は 0） */
+function respondedAtMs(value: string | null | undefined): number {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/**
+ * 同じ選手（player_id）の回答行が複数ある場合、最新の行（responded_at が最も新しいもの）だけを残す。
+ *
+ * 選手1人につき1行が原則だが、保護者が2人以上いる選手で回答が別行になった場合に
+ * 参加人数が二重にカウントされないよう、集計・一覧の直前で必ず通す。
+ * 保護者自身の行（player_id なし）はそのまま残す。
+ */
+function dedupePlayerRows<T extends { player_id: string | null; responded_at?: string | null }>(
+  rows: T[]
+): T[] {
+  const latestByPlayer = new Map<string, T>();
+  for (const row of rows) {
+    if (row.player_id === null) continue;
+    const prev = latestByPlayer.get(row.player_id);
+    if (!prev || respondedAtMs(row.responded_at) > respondedAtMs(prev.responded_at)) {
+      latestByPlayer.set(row.player_id, row);
+    }
+  }
+  return rows.filter(
+    (row) => row.player_id === null || latestByPlayer.get(row.player_id) === row
+  );
+}
+
 /** イベントの出欠一覧取得（分割クエリ：リレーション構文回避） */
 export async function getAttendances(eventId: string) {
   // 1. event_attendances を取得（リレーションなし）
@@ -397,13 +427,18 @@ export async function getAttendances(eventId: string) {
   type AttendanceRow = {
     player_id: string | null;
     user_id: string | null;
+    // 重複排除の比較にだけ使う（画面側の行型と互換を保つため任意）
+    responded_at?: string | null;
     [key: string]: unknown;
   };
 
   type PlayerRow = { id: string; name: string; number: number | null; card_photo_url: string | null };
   type UserRow = { id: string; display_name: string; avatar_url: string | null };
 
-  const typedAttendances = attendances as AttendanceRow[];
+  // 同じ選手の行が複数ある場合は最新の1件だけを一覧に出す
+  const typedAttendances: AttendanceRow[] = dedupePlayerRows<AttendanceRow>(
+    attendances as AttendanceRow[]
+  );
 
   // 2. 関連する players を取得
   const playerIds = [...new Set(typedAttendances.map((a) => a.player_id).filter((id): id is string => id !== null))];
@@ -457,12 +492,18 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
   if (!data) return {};
 
   const counts: Record<string, { players: number; parents: number }> = {};
+  // 同じ選手の回答行が複数あっても1人として数える（保護者が2人以上いる選手の二重カウント防止）
+  const seenPlayers = new Set<string>();
   for (const row of data) {
     if (!counts[row.event_id]) {
       counts[row.event_id] = { players: 0, parents: 0 };
     }
     if (row.player_id) {
-      counts[row.event_id].players++;
+      const key = `${row.event_id}:${row.player_id}`;
+      if (!seenPlayers.has(key)) {
+        seenPlayers.add(key);
+        counts[row.event_id].players++;
+      }
     } else {
       counts[row.event_id].parents++;
     }
@@ -503,7 +544,7 @@ export async function getEventAttendanceSummary(
   const [attRes, playersRes, membersRes] = await Promise.all([
     supabase
       .from("event_attendances")
-      .select("player_id, user_id, status, can_help_setup")
+      .select("player_id, user_id, status, can_help_setup, responded_at")
       .eq("event_id", eventId),
     supabase
       .from("players")
@@ -518,12 +559,16 @@ export async function getEventAttendanceSummary(
   ]);
   if (attRes.error) throw attRes.error;
 
-  const rows = (attRes.data ?? []) as {
-    player_id: string | null;
-    user_id: string | null;
-    status: string;
-    can_help_setup: boolean | null;
-  }[];
+  // 同じ選手の行が複数ある場合は最新の回答だけを採用する
+  const rows = dedupePlayerRows(
+    (attRes.data ?? []) as {
+      player_id: string | null;
+      user_id: string | null;
+      status: string;
+      can_help_setup: boolean | null;
+      responded_at: string | null;
+    }[]
+  );
 
   const emptyCounts = (): AttendanceGroupCounts => ({
     attending: 0,
