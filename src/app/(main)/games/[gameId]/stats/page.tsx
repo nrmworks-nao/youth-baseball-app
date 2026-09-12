@@ -10,11 +10,15 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import {
+  getGame,
   getGameLineups,
   getGameStats,
+  updateGame,
   upsertPlayerGameStats,
 } from "@/lib/supabase/queries/games";
 import { autoDetectBestPlays } from "@/lib/supabase/queries/kids";
+import { getErrorMessage } from "@/lib/supabase/error-handler";
+import type { Game, GameResult } from "@/types";
 
 type StatsTab = "batting" | "pitching" | "fielding";
 
@@ -87,7 +91,11 @@ export default function GameStatsPage() {
   const gameId = params.gameId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const [game, setGame] = useState<Game | null>(null);
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
+  // 試合のスコア（成績と合わせて games.score_team / score_opponent / result を更新する）
+  const [scoreTeam, setScoreTeam] = useState("");
+  const [scoreOpponent, setScoreOpponent] = useState("");
   const [activeTab, setActiveTab] = useState<StatsTab>("batting");
   const [selectedPlayer, setSelectedPlayer] = useState<string>("");
   const [battingStats, setBattingStats] = useState<Record<string, BattingInput>>({});
@@ -104,16 +112,34 @@ export default function GameStatsPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const [lineups, existingStats] = await Promise.all([
+        const [gameData, lineups, existingStats] = await Promise.all([
+          getGame(gameId),
           getGameLineups(gameId),
           getGameStats(gameId),
         ]);
+        setGame(gameData);
+        setScoreTeam(gameData.score_team != null ? String(gameData.score_team) : "");
+        setScoreOpponent(gameData.score_opponent != null ? String(gameData.score_opponent) : "");
 
-        // ラインナップから選手情報を取得
-        const playerList: PlayerInfo[] = lineups.map((l) => {
-          const pd = (l as unknown as { players: { id: string; name: string; number: number } }).players;
-          return { id: pd.id, name: pd.name, number: pd.number };
-        });
+        // ラインナップから選手情報を取得（この試合の背番号があればそちらを表示）
+        const playerList: PlayerInfo[] = [];
+        const seen = new Set<string>();
+        for (const l of lineups) {
+          const pd = l.players;
+          if (!pd || seen.has(l.player_id)) continue;
+          seen.add(l.player_id);
+          playerList.push({ id: pd.id, name: pd.name, number: l.game_number ?? pd.number });
+        }
+        // ラインナップ外でも成績が登録済みの選手（AI解析での登録など）は編集対象に含める
+        for (const st of existingStats) {
+          if (seen.has(st.player_id)) continue;
+          seen.add(st.player_id);
+          playerList.push({
+            id: st.player_id,
+            name: st.players?.name ?? "不明",
+            number: st.players?.number ?? 0,
+          });
+        }
         setPlayers(playerList);
         if (playerList.length > 0) setSelectedPlayer(playerList[0].id);
 
@@ -239,6 +265,26 @@ export default function GameStatsPage() {
         console.error("ベストプレー自動検出に失敗しました:", detectError);
       }
 
+      // 試合のスコア・勝敗を更新（両方入力されているときのみ。成績の保存とは切り離してエラーを扱う）
+      const st = scoreTeam === "" ? null : parseInt(scoreTeam, 10);
+      const so = scoreOpponent === "" ? null : parseInt(scoreOpponent, 10);
+      if (st != null && so != null && !isNaN(st) && !isNaN(so)) {
+        const result: GameResult = st > so ? "win" : st < so ? "lose" : "draw";
+        try {
+          const updated = await updateGame(gameId, {
+            score_team: st,
+            score_opponent: so,
+            result,
+          });
+          setGame(updated);
+        } catch (scoreError) {
+          setError(
+            `成績は保存しましたが、スコアの更新に失敗しました: ${getErrorMessage(scoreError)}`
+          );
+          return;
+        }
+      }
+
       setSaveMessage("成績を保存しました");
       setTimeout(() => setSaveMessage(null), 3000);
     } catch {
@@ -246,6 +292,22 @@ export default function GameStatsPage() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  // 成績からスコアを再計算する（自チーム: 打点合計、相手: 投手の自責点合計）。
+  // エラー・暴投などによる得点は打点・自責点に含まれないため、手動で補正できるよう入力欄に反映するだけにする
+  const totalRbis = players.reduce(
+    (sum, p) => sum + (parseInt(battingStats[p.id]?.rbis || "0", 10) || 0),
+    0
+  );
+  const totalEarnedRuns = players.reduce(
+    (sum, p) =>
+      sum + (isPitcher[p.id] ? parseInt(pitchingStats[p.id]?.earned_runs || "0", 10) || 0 : 0),
+    0
+  );
+  const applyScoreFromStats = () => {
+    setScoreTeam(String(totalRbis));
+    setScoreOpponent(String(totalEarnedRuns));
   };
 
   const tabs: { key: StatsTab; label: string }[] = [
@@ -265,7 +327,7 @@ export default function GameStatsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
             </svg>
           </Link>
-          <h2 className="text-base font-bold text-gray-900">成績入力</h2>
+          <h2 className="text-base font-bold text-gray-900">成績入力・編集</h2>
         </div>
         <div className="p-4 text-center text-sm text-gray-400">
           出場メンバーが登録されていません。試合登録画面でラインナップを設定してください。
@@ -295,7 +357,7 @@ export default function GameStatsPage() {
             />
           </svg>
         </Link>
-        <h2 className="text-base font-bold text-gray-900">成績入力</h2>
+        <h2 className="text-base font-bold text-gray-900">成績入力・編集</h2>
       </div>
 
       {/* タブ */}
@@ -326,6 +388,63 @@ export default function GameStatsPage() {
             {error}
           </div>
         )}
+
+        {/* スコア（保存時に試合の得点・勝敗も更新する） */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">スコア</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="score-team" className="mb-1 block text-xs font-medium text-gray-500">
+                  自チーム得点
+                </label>
+                <input
+                  id="score-team"
+                  type="number"
+                  min="0"
+                  inputMode="numeric"
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                  value={scoreTeam}
+                  onChange={(e) => setScoreTeam(e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label htmlFor="score-opponent" className="mb-1 block text-xs font-medium text-gray-500">
+                  {game?.opponent_name ? `${game.opponent_name} 得点` : "相手得点"}
+                </label>
+                <input
+                  id="score-opponent"
+                  type="number"
+                  min="0"
+                  inputMode="numeric"
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                  value={scoreOpponent}
+                  onChange={(e) => setScoreOpponent(e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] text-gray-400">
+                打点合計 {totalRbis} / 自責点合計 {totalEarnedRuns}
+              </p>
+              <button
+                type="button"
+                onClick={applyScoreFromStats}
+                className="min-h-[44px] rounded-md border border-gray-300 px-3 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              >
+                成績から再計算
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-gray-400">
+              再計算は打点合計を自チーム得点、投手の自責点合計を相手得点に入れます。
+              エラーや暴投による得点は含まれないため、必要に応じて手で直してください。
+            </p>
+          </CardContent>
+        </Card>
 
         {/* 選手選択 */}
         <select

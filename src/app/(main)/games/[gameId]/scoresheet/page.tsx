@@ -239,6 +239,12 @@ export default function ScoresheetPage() {
           </svg>
         </Link>
         <h2 className="flex-1 text-base font-bold text-gray-900">スコアシート</h2>
+        <Link
+          href={`/games/${gameId}/scorebook`}
+          className="flex min-h-[44px] items-center justify-center rounded-md border border-gray-300 px-3 py-1 text-xs text-gray-600 hover:bg-gray-50"
+        >
+          <span aria-hidden="true">📷</span>写真
+        </Link>
         <button
           type="button"
           onClick={() => window.print()}
@@ -252,6 +258,9 @@ export default function ScoresheetPage() {
         {/* 試合タイトル */}
         <div className="text-center">
           <p className="text-xs text-gray-500">{game.game_date}</p>
+          {game.tournament_name && (
+            <p className="mt-0.5 text-xs font-medium text-gray-600">{game.tournament_name}</p>
+          )}
           <p className="mt-0.5 text-sm font-bold text-gray-800">
             {teamName} vs {game.opponent_name}
           </p>

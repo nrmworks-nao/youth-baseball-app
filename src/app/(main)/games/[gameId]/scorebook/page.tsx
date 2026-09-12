@@ -569,7 +569,7 @@ export default function ScorebookPage() {
       </div>
 
       <div className="space-y-4 p-4">
-        {/* アップロードエリア */}
+        {/* アップロードエリア（試合の状態・成績登録の有無に関わらず常に表示。上限枚数のみで制限する） */}
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
@@ -611,6 +611,9 @@ export default function ScorebookPage() {
               </span>
               <span className="mt-1 text-xs text-gray-400">
                 JPEG / PNG / HEIC（最大10MB）
+              </span>
+              <span className="mt-1 text-[11px] text-gray-400">
+                スコア登録後も追加できます
               </span>
             </div>
             <input
@@ -814,6 +817,21 @@ export default function ScorebookPage() {
               </p>
             )}
 
+            {/* 登録成功通知（成績確定後は解析結果をクリアするため、解析結果ブロックの外で表示する） */}
+            {saveSuccessCount !== null && (
+              <div role="status" className="rounded-lg bg-green-50 p-3 text-xs text-green-700">
+                {saveSuccessCount}人の成績を登録しました。スコアブック写真は登録後も追加・削除できます。
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-full"
+                  onClick={() => setSaveSuccessCount(null)}
+                >
+                  閉じる
+                </Button>
+              </div>
+            )}
+
             {/* エラー表示 */}
             {analysisError && (
               <div className="rounded-lg bg-red-50 p-3 text-xs text-red-600">
@@ -890,16 +908,6 @@ export default function ScorebookPage() {
                         マッチング済みのみ登録
                       </Button>
                     </div>
-                  </div>
-                )}
-
-                {/* 登録成功通知 */}
-                {saveSuccessCount !== null && (
-                  <div className="rounded-lg bg-green-50 p-3 text-xs text-green-700">
-                    {saveSuccessCount}人の成績を登録しました
-                    <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => setSaveSuccessCount(null)}>
-                      閉じる
-                    </Button>
                   </div>
                 )}
 
