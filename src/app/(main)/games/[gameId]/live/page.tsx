@@ -107,17 +107,17 @@ const BASE_LABELS: Record<number, string> = {
   3: "3塁",
 };
 
-// 守備位置番号
+// 守備位置番号（守備経過モーダルのボタン表示。kana は野球に詳しくない保護者向けの補足）
 const FIELDING_POSITIONS = [
-  { num: 1, label: "投" },
-  { num: 2, label: "捕" },
-  { num: 3, label: "一" },
-  { num: 4, label: "二" },
-  { num: 5, label: "三" },
-  { num: 6, label: "遊" },
-  { num: 7, label: "左" },
-  { num: 8, label: "中" },
-  { num: 9, label: "右" },
+  { num: 1, label: "投手", kana: "ピッチャー" },
+  { num: 2, label: "捕手", kana: "キャッチャー" },
+  { num: 3, label: "一塁", kana: "ファースト" },
+  { num: 4, label: "二塁", kana: "セカンド" },
+  { num: 5, label: "三塁", kana: "サード" },
+  { num: 6, label: "遊撃", kana: "ショート" },
+  { num: 7, label: "左翼", kana: "レフト" },
+  { num: 8, label: "中堅", kana: "センター" },
+  { num: 9, label: "右翼", kana: "ライト" },
 ];
 
 // ============================================================
@@ -592,9 +592,14 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/50" role="dialog" aria-modal="true" aria-label="守備経過入力">
       <div className="w-full rounded-t-2xl bg-white p-4 pb-8">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-bold text-gray-900">守備経過: {resultLabel}</h3>
-          <button onClick={onCancel} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-gray-500" aria-label="閉じる">
+        <div className="mb-4 flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-gray-900">守備経過: {resultLabel}</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              ボールを触った野手を順番にタップしてください。わからなければ「スキップ」できます。
+            </p>
+          </div>
+          <button onClick={onCancel} className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-gray-500" aria-label="閉じる">
             ✕
           </button>
         </div>
@@ -614,21 +619,32 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
           )}
         </div>
 
-        {/* 守備ポジションボタン */}
+        {/* 守備ポジションボタン（番号＋位置名、下段にカタカナの補足） */}
         <div className="grid grid-cols-3 gap-2">
           {FIELDING_POSITIONS.map((pos) => (
             <button
               key={pos.num}
               onClick={() => handlePositionClick(pos.num)}
-              className="min-h-[44px] rounded-lg bg-gray-100 text-sm font-medium text-gray-700 transition-colors active:bg-green-100"
+              className="min-h-[52px] rounded-lg bg-gray-100 px-1 py-1 text-gray-700 transition-colors active:bg-green-100"
             >
-              {pos.num} ({pos.label})
+              <span className="text-sm font-medium">
+                {pos.num} {pos.label}
+              </span>
+              <span className="block text-[10px] leading-tight text-gray-400">{pos.kana}</span>
             </button>
           ))}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        {/* スキップは守備経過なし（空文字）で確定する */}
+        <div className="mt-4 grid grid-cols-3 gap-2">
           <Button variant="outline" onClick={onCancel}>キャンセル</Button>
+          <Button
+            variant="outline"
+            onClick={() => onConfirm("")}
+            className="text-gray-500"
+          >
+            スキップ
+          </Button>
           <Button
             onClick={handleConfirm}
             disabled={sequence.length === 0}
@@ -1801,8 +1817,8 @@ export default function LiveScoreBookPage() {
         // 守備経過を記録した上で走者モーダルを表示
         setShowRunnerModal(true);
       } else if (pendingResult) {
-        // 走者なし → そのまま確定
-        confirmPlay(pendingResult, { fielding_sequence: fieldingSeq });
+        // 走者なし → そのまま確定（スキップの空文字は守備記録なしとして保存する）
+        confirmPlay(pendingResult, { fielding_sequence: fieldingSeq || undefined });
       }
     },
     [gameState, pendingResult, confirmPlay]
