@@ -47,20 +47,15 @@ export const canManageMembersRole = (
 /**
  * 投稿（連絡）の作成権限
  *
- * usePermission.canPostAnnouncements（canPost）/ RLS の posts_insert
- * （20260403000001: director / vice_president / coach / publicity / is_admin）/
- * post-images の storage INSERT ポリシー（20260831000002）と条件を一致させること。
+ * 在籍中のチームメンバー全員（一般保護者 parent を含む）。
+ * usePermission.canPostAnnouncements（canPost）/ RLS の posts_insert /
+ * post-images の storage INSERT ポリシー（いずれも 20260912000003 で全ロールに拡大）と条件を一致させること。
  * RLS より広い集合を UI で許可すると、ボタンは見えるのに送信で RLS エラーになる。
  */
 export const canPostRole = (
   permissionGroup: string | null,
   isAdmin: boolean
-): boolean =>
-  isAdmin ||
-  permissionGroup === "director" ||
-  permissionGroup === "vice_president" ||
-  permissionGroup === "coach" ||
-  permissionGroup === "publicity";
+): boolean => !!permissionGroup || isAdmin;
 
 /**
  * 投稿（連絡）の編集・削除権限

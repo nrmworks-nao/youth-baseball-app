@@ -36,12 +36,22 @@ export function usePermission(
     return canManageMembersRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
 
-  // イベント作成権限
+  // イベント作成・編集・削除権限: 一般保護者（parent）以外の全ロール + サイト管理者
+  // （RLS の events_insert / update / delete・event_attachments・event-attachments バケット
+  //   （20260912000003）と一致させる）
   const canCreateEvents = useCallback((): boolean => {
-    return hasPermission(["director", "captain", "vice_president", "coach"]);
+    return hasPermission([
+      "director",
+      "president",
+      "vice_president",
+      "captain",
+      "coach",
+      "treasurer",
+      "publicity",
+    ]);
   }, [hasPermission]);
 
-  // 投稿権限（条件は roles.ts に集約。RLS の posts_insert と一致させる）
+  // 投稿権限（条件は roles.ts に集約。RLS の posts_insert と一致させる。全ロール許可）
   const canPostAnnouncements = useCallback((): boolean => {
     return canPostRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
