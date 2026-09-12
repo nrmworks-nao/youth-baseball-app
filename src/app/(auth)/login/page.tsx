@@ -23,6 +23,60 @@ import { supabase } from "@/lib/supabase/client";
  */
 const LOGIN_WATCHDOG_TIMEOUT_MS = 20000;
 
+/**
+ * Middleware が付ける redirect パラメータのうち、アプリ内のパスだけを遷移先として使う
+ * （外部 URL や "//" 始まりはオープンリダイレクト防止のため無視する）
+ */
+function getSafeRedirectParam(): string | null {
+  const value = new URLSearchParams(window.location.search).get("redirect");
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
+  return value;
+}
+
+/** ログイン後の遷移先。サーバーがオンボーディングを指定した場合はそちらを優先する */
+function resolveLoginDestination(serverRedirectTo?: string | null): string {
+  if (serverRedirectTo === "/onboarding") return "/onboarding";
+  return getSafeRedirectParam() ?? serverRedirectTo ?? "/home";
+}
+
+/**
+ * 既にクライアント側（localStorage）のセッションがあれば、サーバーの認証 Cookie を張り直して遷移する。
+ *
+ * - 認証 Cookie だけが期限切れ（7日）で Middleware に戻された場合、Cookie を再設定せずに戻すと
+ *   Middleware → /login → /home のループになるため、必ず /api/auth/email で Cookie を再設定する
+ *   （同 API はトークンを検証して Cookie を設定し、チーム所属に応じた遷移先を返す）。
+ * - セッションが無い・無効（API が拒否）な場合はログインフォームを表示する。
+ * @returns 遷移する場合 true
+ */
+async function redirectIfSessionExists(): Promise<boolean> {
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+  if (error || !session) return false;
+
+  const res = await fetch("/api/auth/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+    }),
+  });
+  if (!res.ok) return false;
+  const result = (await res.json()) as { redirectTo?: string };
+  window.location.href = resolveLoginDestination(result.redirectTo);
+  return true;
+}
+
+/** ホーム画面に追加した PWA（standalone）で開いているか（iOS Safari は navigator.standalone） */
+function isStandaloneDisplayMode(): boolean {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
+
 interface DebugInfo {
   liffStatus: string;
   liffLoggedIn: string;
@@ -44,6 +98,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [isEmailLogging, setIsEmailLogging] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
+  // ホーム画面アプリ（standalone PWA）で開いている場合は LINE ログインの注意書きを出す
+  const [isStandalone, setIsStandalone] = useState(false);
 
   const [debug, setDebug] = useState<DebugInfo>({
     liffStatus: "初期化中",
@@ -86,8 +142,32 @@ export default function LoginPage() {
       }));
     }, LOGIN_WATCHDOG_TIMEOUT_MS);
 
+    setIsStandalone(isStandaloneDisplayMode());
+
+    // 遷移中はローディング表示のままにする（finally でフォームを一瞬表示しないため）
+    let redirecting = false;
+
     const init = async () => {
       try {
+        // 既にログイン済み（クライアントセッションあり）なら、LIFF を初期化せずに戻す。
+        // Cookie が無い・クライアントセッションが無い状態からの復帰口がないとループの出口が無くなる
+        if (!justLoggedOut) {
+          try {
+            if (await redirectIfSessionExists()) {
+              redirecting = true;
+              setDebug((prev) => ({
+                ...prev,
+                liffStatus: "既存セッションで遷移",
+                supabaseSession: "セッションあり",
+              }));
+              return;
+            }
+          } catch (err) {
+            // セッション確認に失敗した場合は通常のログインフォーム（LIFF 自動ログイン含む）へ
+            console.error("既存セッションの確認に失敗しました:", err);
+          }
+        }
+
         await initializeLiff();
         setIsLiffReady(true);
 
@@ -147,7 +227,7 @@ export default function LoginPage() {
         }));
         // LIFF初期化失敗でもメール認証は使えるようにする
       } finally {
-        setIsLoading(false);
+        if (!redirecting) setIsLoading(false);
       }
     };
     init().finally(() => clearTimeout(watchdogId));
@@ -164,7 +244,7 @@ export default function LoginPage() {
         error: "",
       }));
 
-      window.location.href = result.redirectTo;
+      window.location.href = resolveLoginDestination(result.redirectTo);
     } else {
       setIsLoggingIn(false);
       setIsLoading(false);
@@ -248,7 +328,7 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.href = result.redirectTo || "/home";
+      window.location.href = resolveLoginDestination(result.redirectTo);
     } catch {
       setEmailError("ログインに失敗しました。再度お試しください。");
     } finally {
@@ -344,6 +424,14 @@ export default function LoginPage() {
             )}
             LINEでログイン
           </Button>
+
+          {/* iOS のホーム画面アプリでは LINE 認証のコールバックが Safari 側で開かれ、
+              アプリ側にセッションが戻らないことがあるため、初回はメール・パスワードを案内する */}
+          {isStandalone && (
+            <p className="text-xs text-orange-600">
+              ホーム画面アプリからの初回ログインは、メール・パスワードをご利用ください。
+            </p>
+          )}
 
           {error && (
             <p className="text-center text-sm text-red-600">{error}</p>

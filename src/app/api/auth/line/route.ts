@@ -229,6 +229,9 @@ export async function POST(req: Request) {
       session: {
         access_token: session.access_token,
         refresh_token: session.refresh_token,
+        // クライアントが setSession を完了できなかった場合に、通信なしで
+        // supabase-js の保存形式のセッションを組み立てるために返す（liff.ts の persistSessionToStorage）
+        user: session.user,
       },
       userId: authUserId,
       redirectTo,

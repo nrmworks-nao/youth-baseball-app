@@ -4,10 +4,15 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { ROLE_OPTIONS } from "@/lib/utils/roles";
 
 type Step = "team" | "role";
+
+/** セッション復元の試行回数と間隔（リロード直後・バックグラウンド復帰直後のタイミング対策） */
+const SESSION_CHECK_MAX_ATTEMPTS = 3;
+const SESSION_CHECK_RETRY_DELAY_MS = 1000;
 
 export default function OnboardingPage() {
   const [step, setStep] = useState<Step>("team");
@@ -22,7 +27,24 @@ export default function OnboardingPage() {
   const [permissionGroup, setPermissionGroup] = useState("director");
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    let cancelled = false;
+    let retryCount = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // セッションの復元は複数回試してから判断する。
+    // Middleware（認証 Cookie あり）を通過してここに来ても、リロード直後やバックグラウンド復帰直後は
+    // クライアントセッションの復元・トークン更新が間に合わず getSession() が null を返すことがあり、
+    // 即座に /login へ飛ばすと iOS PWA でログイン画面へ戻され続けるループの一因になっていた
+    const checkSession = async () => {
+      let session: Session | null = null;
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!error) session = data.session;
+      } catch {
+        // 通信失敗などは再試行で吸収する
+      }
+      if (cancelled) return;
+
       if (session?.user) {
         setUserId(session.user.id);
 
@@ -33,15 +55,28 @@ export default function OnboardingPage() {
           .eq("user_id", session.user.id)
           .eq("is_active", true)
           .limit(1);
+        if (cancelled) return;
 
         if (existingMemberships && existingMemberships.length > 0) {
           window.location.href = "/home";
-          return;
         }
-      } else {
-        window.location.href = "/login";
+        return;
       }
-    });
+
+      retryCount += 1;
+      if (retryCount < SESSION_CHECK_MAX_ATTEMPTS) {
+        retryTimer = setTimeout(checkSession, SESSION_CHECK_RETRY_DELAY_MS);
+        return;
+      }
+      // 再試行しても復元できない → 本当に未ログイン
+      window.location.href = "/login";
+    };
+
+    checkSession();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   const handleCreateTeam = async () => {

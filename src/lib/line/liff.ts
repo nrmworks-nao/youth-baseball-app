@@ -1,6 +1,7 @@
 "use client";
 
 import liff from "@line/liff";
+import type { Session, User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
 
 const LIFF_ID = process.env.NEXT_PUBLIC_LIFF_ID || "";
@@ -147,6 +148,94 @@ const AUTH_FETCH_TIMEOUT_MS = 15000;
 /** クライアント側 setSession の待ち時間上限（ms）。詳細は呼び出し箇所のコメント参照 */
 const SET_SESSION_TIMEOUT_MS = 4000;
 
+/** アクセストークンの有効期限が JWT から読めない場合の既定値（Supabase の既定 1 時間） */
+const DEFAULT_ACCESS_TOKEN_LIFETIME_SEC = 3600;
+
+/** /api/auth/line が返すセッション（user は保存フォールバック用。旧レスポンスでは無い） */
+interface AuthSessionPayload {
+  access_token: string;
+  refresh_token: string;
+  user?: User | null;
+}
+
+/** JWT のペイロード（base64url）をデコードする。失敗時は null */
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(window.atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * supabase-js がセッションを保存する localStorage のキー（sb-<project-ref>-auth-token）
+ * クライアントが実際に使っている storageKey を優先し、取れなければ URL から組み立てる
+ */
+function getSupabaseStorageKey(): string | null {
+  const key = (getSupabase().auth as unknown as { storageKey?: unknown }).storageKey;
+  if (typeof key === "string" && key) return key;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return null;
+  try {
+    return `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * setSession が完了しなかった場合の保険として、セッションを supabase-js の保存形式で
+ * localStorage に直接書き込む。次のページ読み込み時に supabase-js がこれを復元する。
+ *
+ * 背景: setSession はセッションを保存する前にユーザー取得の通信を行うため、通信が遅い端末や
+ * Navigator LockManager の競合で時間内に終わらないことがある。その状態で遷移すると
+ * 「認証 Cookie はあるがクライアントセッションが無い」状態になり、iOS PWA で
+ * /home → /onboarding → /login → 自動ログイン → … とループしていた。
+ * @returns 書き込めたら true
+ */
+function persistSessionToStorage(session: AuthSessionPayload): boolean {
+  if (typeof window === "undefined") return false;
+  const storageKey = getSupabaseStorageKey();
+  if (!storageKey) return false;
+
+  const payload = decodeJwtPayload(session.access_token);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt =
+    typeof payload?.exp === "number" ? payload.exp : nowSec + DEFAULT_ACCESS_TOKEN_LIFETIME_SEC;
+
+  // user は API が返した値を使う。無ければ JWT のクレームから最小限を組み立てる
+  // （user が無いセッションを保存すると getSession() の user が null になり未ログイン扱いされるため）
+  const user: User = session.user ?? {
+    id: typeof payload?.sub === "string" ? payload.sub : "",
+    aud: typeof payload?.aud === "string" ? payload.aud : "authenticated",
+    role: typeof payload?.role === "string" ? payload.role : undefined,
+    email: typeof payload?.email === "string" ? payload.email : undefined,
+    app_metadata: (payload?.app_metadata as User["app_metadata"] | undefined) ?? {},
+    user_metadata: (payload?.user_metadata as User["user_metadata"] | undefined) ?? {},
+    created_at: "",
+  };
+  if (!user.id) return false;
+
+  const stored: Session = {
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    token_type: "bearer",
+    expires_in: Math.max(0, expiresAt - nowSec),
+    expires_at: expiresAt,
+    user,
+  };
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(stored));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * サーバーに認証データを送信してSupabaseセッションを確立
  */
@@ -185,26 +274,35 @@ async function authenticateWithServer(authData: {
     // LINEアプリ内ブラウザで setSession が応答しなくなる事象
     // （Navigator LockManager のロック競合）が報告されているため、
     // 一定時間で見切って画面遷移を優先する。認証Cookie（httpOnly）は
-    // 直前のレスポンスで設定済みなのでサーバー側の認証は成立しており、
-    // クライアントセッションは次回ロード時の自動ログインで確立される。
-    if (data.session) {
+    // 直前のレスポンスで設定済みなのでサーバー側の認証は成立している。
+    // 見切った場合はクライアントセッションが localStorage に保存されないまま
+    // 遷移してしまい、次の画面で未ログイン扱いになってログイン画面へ戻される
+    // （iOS PWA のログインループ）ため、保存形式のセッションを直接書き込んでから遷移する。
+    const sessionPayload = data.session as AuthSessionPayload | undefined;
+    if (sessionPayload) {
       const supabase = getSupabase();
       try {
-        await Promise.race([
+        const result = await Promise.race([
           supabase.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
+            access_token: sessionPayload.access_token,
+            refresh_token: sessionPayload.refresh_token,
           }),
-          new Promise((_, reject) =>
+          new Promise<never>((_, reject) =>
             setTimeout(
               () => reject(new Error("setSession がタイムアウトしました")),
               SET_SESSION_TIMEOUT_MS
             )
           ),
         ]);
+        // setSession は通信エラー（ユーザー取得の失敗）を例外ではなく error で返す。
+        // この場合もセッションは保存されていないので、同じ保険にかける
+        if (result.error) throw result.error;
       } catch (sessionError) {
+        const persisted = persistSessionToStorage(sessionPayload);
         console.error(
-          "クライアントセッションの設定を見送って遷移します:",
+          persisted
+            ? "setSession が完了しなかったため、セッションを直接保存して遷移します:"
+            : "クライアントセッションの設定を見送って遷移します:",
           sessionError
         );
       }
