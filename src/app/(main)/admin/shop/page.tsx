@@ -84,6 +84,8 @@ export default function AdminShopPage() {
   // 画像選択時の形式エラー（error はページ全体の表示を差し替えるため別管理）
   const [imageSelectError, setImageSelectError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // 商品の保存失敗（フォーム内に表示。全画面エラーにすると入力内容が失われる）
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // 編集中の商品IDを追跡（非同期fetch結果が古い場合に上書きを防ぐ）
   const editSessionRef = useRef<string | null>(null);
@@ -133,6 +135,7 @@ export default function AdminShopPage() {
     setExistingImages([]);
     setNewImageFiles([]);
     setImageSelectError(null);
+    setSaveError(null);
     setEditingProductId(null);
     editSessionRef.current = null;
   };
@@ -140,6 +143,7 @@ export default function AdminShopPage() {
   const handleSaveProduct = async () => {
     if (!productName.trim()) return;
     setIsSaving(true);
+    setSaveError(null);
     try {
       const data = {
         name: productName.trim(),
@@ -186,7 +190,8 @@ export default function AdminShopPage() {
       setShowProductForm(false);
       await fetchData();
     } catch (err) {
-      setError(getErrorMessage(err));
+      // 保存に失敗してもフォームは開いたまま、入力内容を保持してエラーを表示する
+      setSaveError(getErrorMessage(err));
     } finally {
       setIsSaving(false);
     }
@@ -546,6 +551,11 @@ export default function AdminShopPage() {
                       </Button>
                     </div>
                   </div>
+                  {saveError && (
+                    <p role="alert" className="text-sm text-red-600">
+                      {saveError}
+                    </p>
+                  )}
                   <Button className="w-full" onClick={handleSaveProduct} disabled={isSaving || !productName.trim()}>
                     {isSaving ? "保存中..." : editingProductId ? "更新" : "登録"}
                   </Button>
