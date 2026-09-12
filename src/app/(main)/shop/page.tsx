@@ -102,9 +102,9 @@ export default function ShopPage() {
                 <Link key={pin.id} href={`/shop/${pin.product_id}`}>
                   <Card className="overflow-hidden p-3 transition-colors hover:bg-gray-50">
                     <div className="flex gap-3">
-                      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 overflow-hidden">
+                      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-lg bg-gray-50 overflow-hidden">
                         {image ? (
-                          <Image src={image.url} alt={product?.name ?? ""} width={64} height={64} unoptimized={image.isExternal} className="h-full w-full max-w-full object-cover" />
+                          <Image src={image.url} alt={product?.name ?? ""} width={64} height={64} unoptimized={image.isExternal} className="h-full w-full max-w-full object-contain p-1" />
                         ) : (
                           <svg className="h-8 w-8 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
@@ -180,9 +180,9 @@ export default function ShopPage() {
                 <Card className="overflow-hidden transition-colors hover:bg-gray-50">
                   {/* スマホ: 横並びリスト表示 */}
                   <div className="flex gap-3 p-2 sm:hidden">
-                    <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100">
+                    <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-gray-50">
                       {image ? (
-                        <Image src={image.url} alt={product.name} width={96} height={96} unoptimized={image.isExternal} className="h-full w-full object-cover" />
+                        <Image src={image.url} alt={product.name} width={96} height={96} unoptimized={image.isExternal} className="h-full w-full object-contain p-1" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center">
                           <svg className="h-8 w-8 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
@@ -208,9 +208,9 @@ export default function ShopPage() {
                   </div>
                   {/* PC: 従来のカード型縦並び表示 */}
                   <div className="hidden sm:block">
-                    <div className="flex h-28 items-center justify-center bg-gray-100 overflow-hidden">
+                    <div className="relative flex h-40 w-full items-center justify-center overflow-hidden rounded-t-lg bg-gray-50">
                       {image ? (
-                        <Image src={image.url} alt={product.name} width={400} height={112} unoptimized={image.isExternal} className="h-full w-full max-w-full object-cover" />
+                        <Image src={image.url} alt={product.name} width={400} height={160} unoptimized={image.isExternal} className="h-full w-full max-w-full object-contain p-2" />
                       ) : (
                         <svg className="h-10 w-10 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
