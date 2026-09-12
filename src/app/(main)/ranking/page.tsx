@@ -463,6 +463,16 @@ export default function RankingPage() {
             </Card>
           </>
         )}
+
+        {/* 選択中の指標の説明（データの有無にかかわらず表示） */}
+        {config.description && (
+          <div className="rounded-lg bg-gray-50 p-3">
+            <p className="text-xs text-gray-500">
+              <span className="font-medium text-gray-700">{config.label}</span>
+              ：{config.description}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
