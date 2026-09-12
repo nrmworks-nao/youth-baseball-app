@@ -16,6 +16,7 @@ import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
+import { getUnplayedFinalHalf, isUnplayedCell } from "@/lib/utils/inning-scores";
 import {
   getGameTypeLabel,
   getGameTypeVariant,
@@ -81,6 +82,10 @@ export default function GameDetailPage() {
   if (!game) return <ErrorDisplay message="試合が見つかりません" />;
 
   const resultConfig = game.result ? GAME_RESULT_CONFIG[game.result] : null;
+
+  // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
+  const unplayedHalf = getUnplayedFinalHalf(game.inning_scores ?? [], game);
+  const homeSide = game.is_home ? "team" : "opponent";
 
   // lineups から先発/途中出場を分離
   const starters = lineups.filter((l) => l.is_starter).sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
@@ -225,16 +230,22 @@ export default function GameDetailPage() {
                           : game.score_team ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_team, 0)}
                       </td>
                     </tr>
-                    {/* 後攻（下段） */}
+                    {/* 後攻（下段）。実施されなかった最終回裏は「×」 */}
                     <tr>
                       <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium text-gray-700">
                         {game.is_home ? "自チーム" : game.opponent_name}
                       </th>
-                      {game.inning_scores.map((is: InningScore) => (
-                        <td key={is.inning} className="px-1 py-1.5 text-gray-900">
-                          {game.is_home ? is.score_team : is.score_opponent}
-                        </td>
-                      ))}
+                      {game.inning_scores.map((is: InningScore) =>
+                        isUnplayedCell(unplayedHalf, is.inning, homeSide) ? (
+                          <td key={is.inning} className="px-1 py-1.5 text-gray-400">
+                            ×
+                          </td>
+                        ) : (
+                          <td key={is.inning} className="px-1 py-1.5 text-gray-900">
+                            {game.is_home ? is.score_team : is.score_opponent}
+                          </td>
+                        )
+                      )}
                       <td className="px-2 py-1.5 font-bold text-gray-900">
                         {game.is_home
                           ? game.score_team ?? game.inning_scores.reduce((sum: number, is: InningScore) => sum + is.score_team, 0)

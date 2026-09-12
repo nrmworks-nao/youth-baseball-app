@@ -3,7 +3,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
-import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import {
+  normalizeInningScores,
+  getUnplayedFinalHalf,
+  isUnplayedCell,
+} from "@/lib/utils/inning-scores";
 import type { InningScore } from "@/types";
 
 // ============================================================
@@ -207,6 +211,8 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   // 相手打席（守備時の記録）は batter_id が自チーム投手のプレースホルダなので表示しない
   const plays = data.plays.filter((p) => !p.is_opponent_play);
   const inningScores = game.inning_scores;
+  // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
+  const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
   const recentPlays = plays.slice(-5).reverse();
   const currentBatter = getCurrentBatter(plays, lineups);
   const lastPlay = plays[plays.length - 1];
@@ -261,22 +267,34 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                   <tbody>
                     <tr className="border-b border-gray-100">
                       <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">自</th>
-                      {inningScores.map((s) => (
-                        <td key={s.inning} className="px-1 py-1">
-                          {s.score_team}
-                        </td>
-                      ))}
+                      {inningScores.map((s) =>
+                        isUnplayedCell(unplayedHalf, s.inning, "team") ? (
+                          <td key={s.inning} className="px-1 py-1 text-gray-400">
+                            ×
+                          </td>
+                        ) : (
+                          <td key={s.inning} className="px-1 py-1">
+                            {s.score_team}
+                          </td>
+                        )
+                      )}
                       <td className="px-1 py-1 font-bold">
                         {game.score_team ?? inningScores.reduce((sum, s) => sum + s.score_team, 0)}
                       </td>
                     </tr>
                     <tr>
                       <th scope="row" className="px-2 py-1 text-left font-medium text-gray-700">相</th>
-                      {inningScores.map((s) => (
-                        <td key={s.inning} className="px-1 py-1">
-                          {s.score_opponent}
-                        </td>
-                      ))}
+                      {inningScores.map((s) =>
+                        isUnplayedCell(unplayedHalf, s.inning, "opponent") ? (
+                          <td key={s.inning} className="px-1 py-1 text-gray-400">
+                            ×
+                          </td>
+                        ) : (
+                          <td key={s.inning} className="px-1 py-1">
+                            {s.score_opponent}
+                          </td>
+                        )
+                      )}
                       <td className="px-1 py-1 font-bold">
                         {game.score_opponent ?? inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}
                       </td>

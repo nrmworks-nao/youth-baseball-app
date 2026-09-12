@@ -1,5 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import {
+  normalizeInningScores,
+  getUnplayedFinalHalf,
+  isUnplayedCell,
+} from "@/lib/utils/inning-scores";
 import type { Game } from "@/types";
 
 interface InningScoreBoardProps {
@@ -18,6 +22,8 @@ export default function InningScoreBoard({
   // 取得境界（queries/games.ts）で正規化済みだが、
   // 未正規化の経路から渡されても画面が落ちないよう防御的に正規化する
   const inningScores = normalizeInningScores(game.inning_scores);
+  // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
+  const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
 
   return (
     <Card>
@@ -72,11 +78,17 @@ export default function InningScoreBoard({
                 >
                   {teamName}
                 </th>
-                {inningScores.map((s) => (
-                  <td key={s.inning} className="px-1 py-1.5 text-gray-900">
-                    {s.score_team}
-                  </td>
-                ))}
+                {inningScores.map((s) =>
+                  isUnplayedCell(unplayedHalf, s.inning, "team") ? (
+                    <td key={s.inning} className="px-1 py-1.5 text-gray-400">
+                      ×
+                    </td>
+                  ) : (
+                    <td key={s.inning} className="px-1 py-1.5 text-gray-900">
+                      {s.score_team}
+                    </td>
+                  )
+                )}
                 <td className="px-1 py-1.5 font-bold text-gray-900">
                   {game.score_team ??
                     inningScores.reduce((sum, s) => sum + s.score_team, 0)}
@@ -91,11 +103,17 @@ export default function InningScoreBoard({
                 >
                   {game.opponent_name}
                 </th>
-                {inningScores.map((s) => (
-                  <td key={s.inning} className="px-1 py-1.5 text-gray-900">
-                    {s.score_opponent}
-                  </td>
-                ))}
+                {inningScores.map((s) =>
+                  isUnplayedCell(unplayedHalf, s.inning, "opponent") ? (
+                    <td key={s.inning} className="px-1 py-1.5 text-gray-400">
+                      ×
+                    </td>
+                  ) : (
+                    <td key={s.inning} className="px-1 py-1.5 text-gray-900">
+                      {s.score_opponent}
+                    </td>
+                  )
+                )}
                 <td className="px-1 py-1.5 font-bold text-gray-900">
                   {game.score_opponent ??
                     inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}

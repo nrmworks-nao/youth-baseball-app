@@ -74,3 +74,56 @@ export function normalizeInningScores(value: unknown): InningScore[] {
 
   return [];
 }
+
+/** スコア表の行（自チーム / 相手チーム） */
+export type InningScoreSide = "team" | "opponent";
+
+/** 実施されなかった最終回裏（後攻がリードしたまま表が終わり、裏の攻撃が行われなかった） */
+export interface UnplayedFinalHalf {
+  inning: number;
+  /** 「×」を表示する側（後攻チーム） */
+  side: InningScoreSide;
+}
+
+/**
+ * 試合終了後のスコア表で「実施されなかった最終回裏」を求める。
+ *
+ * 後攻チームが最終回の表を終えた時点でリードしていれば裏の攻撃は行われない
+ * （規定回での勝ち・コールドゲーム・時間切れのいずれも同じ）。野球のスコアボードの慣例に合わせ、
+ * 該当セルは 0 ではなく「×」と表示する（isUnplayedCell で判定する）。
+ *
+ * 判定: status が completed、かつ inning_scores の最終回で後攻の得点が 0、
+ *       かつ後攻がその時点（= 最終回までの合計）でリードしている場合。該当しなければ null。
+ * 後攻は is_home が true なら自チーム、false / 未設定なら相手チーム。
+ */
+export function getUnplayedFinalHalf(
+  inningScores: InningScore[],
+  game: { status?: string | null; is_home?: boolean | null }
+): UnplayedFinalHalf | null {
+  if (game.status !== "completed" || inningScores.length === 0) return null;
+
+  const lastInning = Math.max(...inningScores.map((s) => s.inning));
+  const last = inningScores.find((s) => s.inning === lastInning);
+  if (!last) return null;
+
+  const isHome = game.is_home ?? false;
+  const homeLastScore = isHome ? last.score_team : last.score_opponent;
+  if (homeLastScore !== 0) return null;
+
+  const teamTotal = inningScores.reduce((sum, s) => sum + s.score_team, 0);
+  const opponentTotal = inningScores.reduce((sum, s) => sum + s.score_opponent, 0);
+  const homeTotal = isHome ? teamTotal : opponentTotal;
+  const visitorTotal = isHome ? opponentTotal : teamTotal;
+  if (homeTotal <= visitorTotal) return null;
+
+  return { inning: lastInning, side: isHome ? "team" : "opponent" };
+}
+
+/** スコア表のセルが「実施されなかった最終回裏」に当たるか */
+export function isUnplayedCell(
+  unplayed: UnplayedFinalHalf | null,
+  inning: number,
+  side: InningScoreSide
+): boolean {
+  return unplayed !== null && unplayed.inning === inning && unplayed.side === side;
+}

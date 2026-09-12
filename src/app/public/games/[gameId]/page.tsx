@@ -10,7 +10,11 @@ import {
   calcBattingAverage,
   formatRate3,
 } from "@/lib/utils/baseball";
-import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import {
+  normalizeInningScores,
+  getUnplayedFinalHalf,
+  isUnplayedCell,
+} from "@/lib/utils/inning-scores";
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
 
 // ============================================================
@@ -56,6 +60,8 @@ interface PublicGameData {
     score_team: number | null;
     score_opponent: number | null;
     game_type: string;
+    status: string | null;
+    is_home: boolean | null;
     /** normalizeInningScores で正規化済み */
     inning_scores: InningScore[];
     total_innings: number | null;
@@ -182,6 +188,8 @@ export default async function PublicGameResultPage({
   const plays = data.plays.filter((p) => !p.is_opponent_play);
   const teamName = team?.name ?? "自チーム";
   const inningScores = game.inning_scores;
+  // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
+  const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
 
   // show_player_names 設定に応じて選手名を表示制御
   const displayName = (player: { name: string; number: number } | null): string => {
@@ -329,9 +337,13 @@ export default async function PublicGameResultPage({
                   <tbody>
                     <tr className="border-b border-gray-100">
                       <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-medium text-gray-700">{teamName}</th>
-                      {inningScores.map((s) => (
-                        <td key={s.inning} className="px-1 py-1">{s.score_team}</td>
-                      ))}
+                      {inningScores.map((s) =>
+                        isUnplayedCell(unplayedHalf, s.inning, "team") ? (
+                          <td key={s.inning} className="px-1 py-1 text-gray-400">×</td>
+                        ) : (
+                          <td key={s.inning} className="px-1 py-1">{s.score_team}</td>
+                        )
+                      )}
                       <td className="px-1 py-1 font-bold">
                         {game.score_team ?? inningScores.reduce((sum, s) => sum + s.score_team, 0)}
                       </td>
@@ -340,9 +352,13 @@ export default async function PublicGameResultPage({
                     </tr>
                     <tr>
                       <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-medium text-gray-700">{game.opponent_name}</th>
-                      {inningScores.map((s) => (
-                        <td key={s.inning} className="px-1 py-1">{s.score_opponent}</td>
-                      ))}
+                      {inningScores.map((s) =>
+                        isUnplayedCell(unplayedHalf, s.inning, "opponent") ? (
+                          <td key={s.inning} className="px-1 py-1 text-gray-400">×</td>
+                        ) : (
+                          <td key={s.inning} className="px-1 py-1">{s.score_opponent}</td>
+                        )
+                      )}
                       <td className="px-1 py-1 font-bold">
                         {game.score_opponent ?? inningScores.reduce((sum, s) => sum + s.score_opponent, 0)}
                       </td>
