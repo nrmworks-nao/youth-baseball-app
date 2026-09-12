@@ -234,10 +234,14 @@ function PlayerRow({ attendance, status }: { attendance: AttendanceRow; status: 
           size="sm"
           showNumber
         />
-        <div>
+        <div className="min-w-0">
           <span className="text-sm text-gray-700">{displayName}</span>
           {player?.number != null && (
             <span className="ml-1 text-xs text-gray-400">#{player.number}</span>
+          )}
+          {/* 出欠回答時のコメント（未入力なら非表示） */}
+          {attendance.note && (
+            <p className="mt-0.5 break-words text-xs text-gray-500">{attendance.note}</p>
           )}
         </div>
       </div>
@@ -256,12 +260,18 @@ function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: 
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600">
           {displayName.charAt(0)}
         </div>
-        <div className="flex items-center gap-1">
-          <span className="text-sm text-gray-700">{displayName}</span>
-          {attendance.can_help_setup && (
-            <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
-              🙋準備、運搬OK
-            </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-sm text-gray-700">{displayName}</span>
+            {attendance.can_help_setup && (
+              <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
+                🙋準備、運搬OK
+              </span>
+            )}
+          </div>
+          {/* 出欠回答時のコメント（未入力なら非表示） */}
+          {attendance.note && (
+            <p className="mt-0.5 break-words text-xs text-gray-500">{attendance.note}</p>
           )}
         </div>
       </div>
