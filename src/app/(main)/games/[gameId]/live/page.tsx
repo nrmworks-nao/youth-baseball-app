@@ -24,6 +24,7 @@ import {
   recordPitch,
   recordAtBatResult,
   recordStolenBases,
+  recordOpponentStolenBase,
   recordOpponentPitcherChange,
   deriveOpponentPitcher,
   recordSubstitution,
@@ -281,17 +282,22 @@ interface CountEditModalProps {
   balls: number;
   strikes: number;
   outs: number;
-  onApply: (balls: number, strikes: number) => void;
+  onApply: (balls: number, strikes: number, outs: number) => void;
   onCancel: () => void;
 }
 
 const MAX_BALLS = 3;
 const MAX_STRIKES = 2;
+const MAX_OUTS = 2;
 
-/** ボール・ストライクを +/− で手動修正する（アウトは打席結果に連動するため表示のみ） */
+/**
+ * ボール・ストライク・アウトを +/− で手動修正する
+ * アウトの変更は打席結果を遡って直すものではなく、現在のアウト数を直接上書きする手動補正
+ */
 function CountEditModal({ balls, strikes, outs, onApply, onCancel }: CountEditModalProps) {
   const [editBalls, setEditBalls] = useState(Math.min(Math.max(balls, 0), MAX_BALLS));
   const [editStrikes, setEditStrikes] = useState(Math.min(Math.max(strikes, 0), MAX_STRIKES));
+  const [editOuts, setEditOuts] = useState(Math.min(Math.max(outs, 0), MAX_OUTS));
 
   const stepperClass =
     "flex h-11 w-11 items-center justify-center rounded-full border border-gray-300 bg-white text-xl font-bold text-gray-700 disabled:opacity-40";
@@ -340,17 +346,17 @@ function CountEditModal({ balls, strikes, outs, onApply, onCancel }: CountEditMo
       <div className="w-full max-w-sm rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <h3 className="text-base font-bold text-gray-900">カウント修正</h3>
         <p className="mt-1 text-xs text-gray-500">
-          誤って記録した投球カウントを修正します（0〜{MAX_BALLS}ボール、0〜{MAX_STRIKES}ストライク）
+          誤って記録したカウントを修正します（0〜{MAX_BALLS}ボール、0〜{MAX_STRIKES}ストライク、0〜
+          {MAX_OUTS}アウト）
         </p>
         <div className="mt-4 space-y-4">
           {renderStepper("ボール", editBalls, MAX_BALLS, setEditBalls)}
           {renderStepper("ストライク", editStrikes, MAX_STRIKES, setEditStrikes)}
-          <div className="flex items-center justify-between border-t border-gray-100 pt-3">
-            <span className="text-sm font-medium text-gray-700">アウト</span>
-            <span className="text-sm text-gray-500">
-              <span className="mr-1 text-2xl font-bold text-gray-900">{outs}</span>
-              （変更不可）
-            </span>
+          <div className="border-t border-gray-100 pt-3">
+            {renderStepper("アウト", editOuts, MAX_OUTS, setEditOuts)}
+            <p className="mt-1 text-[11px] text-gray-400">
+              アウトの変更は現在のアウト数を直接上書きします（プレー記録は変わりません）
+            </p>
           </div>
         </div>
         <div className="mt-5 flex gap-3">
@@ -359,8 +365,8 @@ function CountEditModal({ balls, strikes, outs, onApply, onCancel }: CountEditMo
           </Button>
           <Button
             className="min-h-[44px] flex-1"
-            onClick={() => onApply(editBalls, editStrikes)}
-            disabled={editBalls === balls && editStrikes === strikes}
+            onClick={() => onApply(editBalls, editStrikes, editOuts)}
+            disabled={editBalls === balls && editStrikes === strikes && editOuts === outs}
           >
             適用
           </Button>
@@ -706,6 +712,12 @@ function SubstitutionModal({
           </button>
         </div>
 
+        {benchPlayers.length === 0 && (
+          <p role="alert" className="mb-3 rounded-lg bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
+            控え選手がいません。試合の編集画面で控え選手を登録すると交代できます。
+          </p>
+        )}
+
         {/* 交代タイプ */}
         <div className="mb-3">
           <label className="mb-1.5 block text-xs font-medium text-gray-600">交代タイプ</label>
@@ -946,6 +958,97 @@ function OpponentPitcherModal({ currentName, onConfirm, onCancel }: OpponentPitc
 }
 
 // ============================================================
+// OpponentStolenBaseModal（自チーム守備時: 相手走者の盗塁・盗塁阻止）
+// ============================================================
+
+interface OpponentStolenBaseModalProps {
+  /** true: 盗塁された、false: 盗塁阻止 を初期選択にする */
+  initialSuccess: boolean;
+  onConfirm: (base: 1 | 2 | 3, success: boolean) => void;
+  onCancel: () => void;
+}
+
+function OpponentStolenBaseModal({
+  initialSuccess,
+  onConfirm,
+  onCancel,
+}: OpponentStolenBaseModalProps) {
+  const [base, setBase] = useState<1 | 2 | 3 | null>(null);
+  const [success, setSuccess] = useState(initialSuccess);
+
+  const bases: Array<1 | 2 | 3> = [1, 2, 3];
+  const results: Array<{ value: boolean; label: string; activeClass: string }> = [
+    { value: true, label: "盗塁成功", activeClass: "bg-yellow-500 text-white" },
+    { value: false, label: "盗塁阻止（アウト）", activeClass: "bg-red-600 text-white" },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="相手の盗塁"
+    >
+      <div className="w-full max-w-sm rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+        <h3 className="text-base font-bold text-gray-900">相手の盗塁</h3>
+        <p className="mt-1 text-xs text-gray-500">
+          相手の走者は追跡していないため、走者がいた塁と結果だけを記録します
+        </p>
+
+        <p className="mt-4 mb-1.5 text-xs font-medium text-gray-600">どの塁の走者？</p>
+        <div role="radiogroup" aria-label="走者のいた塁" className="grid grid-cols-3 gap-1.5">
+          {bases.map((b) => (
+            <button
+              key={b}
+              type="button"
+              role="radio"
+              aria-checked={base === b}
+              onClick={() => setBase(b)}
+              className={`min-h-[44px] rounded-md text-sm font-medium transition-colors ${
+                base === b ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"
+              }`}
+            >
+              {BASE_LABELS[b]}
+            </button>
+          ))}
+        </div>
+
+        <p className="mt-4 mb-1.5 text-xs font-medium text-gray-600">結果</p>
+        <div role="radiogroup" aria-label="盗塁の結果" className="grid grid-cols-2 gap-1.5">
+          {results.map((r) => (
+            <button
+              key={String(r.value)}
+              type="button"
+              role="radio"
+              aria-checked={success === r.value}
+              onClick={() => setSuccess(r.value)}
+              className={`min-h-[44px] rounded-md px-1 text-sm font-medium transition-colors ${
+                success === r.value ? r.activeClass : "bg-gray-100 text-gray-700"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-5 flex gap-3">
+          <Button variant="outline" className="min-h-[44px] flex-1" onClick={onCancel}>
+            キャンセル
+          </Button>
+          <Button
+            className="min-h-[44px] flex-1"
+            onClick={() => base !== null && onConfirm(base, success)}
+            disabled={base === null}
+          >
+            記録
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
 // ShareModal
 // ============================================================
 
@@ -1057,6 +1160,7 @@ interface GameMenuModalProps {
   onViewScoresheet: () => void;
   onShare: () => void;
   onGameEnd: () => void;
+  onCalledGameEnd: () => void;
   onSuspend: () => void;
   onClose: () => void;
 }
@@ -1068,6 +1172,7 @@ function GameMenuModal({
   onViewScoresheet,
   onShare,
   onGameEnd,
+  onCalledGameEnd,
   onSuspend,
   onClose,
 }: GameMenuModalProps) {
@@ -1102,6 +1207,14 @@ function GameMenuModal({
             className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-bold text-red-700 disabled:opacity-50 active:bg-red-100"
           >
             試合終了
+          </button>
+          <button
+            onClick={onCalledGameEnd}
+            disabled={isSaving}
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 text-sm font-bold text-amber-800 disabled:opacity-50 active:bg-amber-100"
+          >
+            コールド終了
+            <span className="ml-auto text-xs font-normal text-amber-700">現在のスコアで確定</span>
           </button>
           <button
             onClick={onSuspend}
@@ -1139,6 +1252,10 @@ export default function LiveScoreBookPage() {
   const [showSubModal, setShowSubModal] = useState(false);
   const [showStolenBaseModal, setShowStolenBaseModal] = useState(false);
   const [showOpponentPitcherModal, setShowOpponentPitcherModal] = useState(false);
+  // 守備時の相手の盗塁モーダル（success: 「盗塁された」= true / 「盗塁阻止」= false を初期選択）
+  const [opponentStolenBase, setOpponentStolenBase] = useState<{ success: boolean } | null>(null);
+  // コールド終了の確認ダイアログ
+  const [showCalledGameConfirm, setShowCalledGameConfirm] = useState(false);
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [pendingResult, setPendingResult] = useState<PlayResult | null>(null);
@@ -1504,15 +1621,12 @@ export default function LiveScoreBookPage() {
     [gameState, allPlays, isSaving, persistLineScore]
   );
 
-  // ---- 守備時: 相手打席の確定 ----
-  // baseState: 記録の基準にする状態（4ボール・3ストライクからの自動確定では投球反映後の状態を渡す）
-  // extraPitches: 打席結果となった最後の1球が投球ボタンで記録されていなければ 1
-  const confirmOpponentPlay = useCallback(
-    async (baseState: LiveGameState, result: PlayResult, extraPitches: 0 | 1) => {
+  // ---- 守備時: 相手のプレー（打席結果・盗塁）の保存と3アウト処理 ----
+  const commitOpponentPlay = useCallback(
+    async (newState: LiveGameState, play: Omit<PlayByPlay, "id" | "created_at">) => {
       if (!gameData) return;
       setIsSaving(true);
       try {
-        const { newState, play } = recordOpponentAtBat(baseState, result, extraPitches);
         const savedPlay = await savePlayByPlay(play);
         const nextPlays = [...allPlays, savedPlay];
         setGameState(newState);
@@ -1538,6 +1652,28 @@ export default function LiveScoreBookPage() {
       }
     },
     [gameData, allPlays, persistLineScore]
+  );
+
+  // ---- 守備時: 相手打席の確定 ----
+  // baseState: 記録の基準にする状態（4ボール・3ストライクからの自動確定では投球反映後の状態を渡す）
+  // extraPitches: 打席結果となった最後の1球が投球ボタンで記録されていなければ 1
+  const confirmOpponentPlay = useCallback(
+    async (baseState: LiveGameState, result: PlayResult, extraPitches: 0 | 1) => {
+      const { newState, play } = recordOpponentAtBat(baseState, result, extraPitches);
+      await commitOpponentPlay(newState, play);
+    },
+    [commitOpponentPlay]
+  );
+
+  // ---- 守備時: 相手の盗塁・盗塁阻止（塁と結果だけを記録。盗塁阻止はアウト +1） ----
+  const handleOpponentStolenBase = useCallback(
+    async (base: 1 | 2 | 3, success: boolean) => {
+      setOpponentStolenBase(null);
+      if (!gameState || isSaving || gameState.outs >= 3) return;
+      const { newState, play } = recordOpponentStolenBase(gameState, base, success);
+      await commitOpponentPlay(newState, play);
+    },
+    [gameState, isSaving, commitOpponentPlay]
   );
 
   // ---- 守備時: 投球カウント（4ボール → 四球、3ストライク → 三振 を自動確定） ----
@@ -1687,7 +1823,8 @@ export default function LiveScoreBookPage() {
 
   // ---- 投球カウントの手動修正（BSO インジケータのタップ → モーダル → 適用） ----
   // 打席の投球数（pitchesThisAtBat）もカウントの増減分だけ合わせて補正する
-  const handleCountApply = useCallback((balls: number, strikes: number) => {
+  // アウトは手動補正として現在値を直接上書きする（プレー記録は遡って変更しない）
+  const handleCountApply = useCallback((balls: number, strikes: number, outs: number) => {
     setGameState((prev) => {
       if (!prev) return prev;
       const delta = balls + strikes - (prev.balls + prev.strikes);
@@ -1695,6 +1832,7 @@ export default function LiveScoreBookPage() {
         ...prev,
         balls,
         strikes,
+        outs,
         pitchesThisAtBat: Math.max(0, prev.pitchesThisAtBat + delta),
       };
     });
@@ -2210,6 +2348,29 @@ export default function LiveScoreBookPage() {
             </div>
           </div>
 
+          {/* 相手の盗塁（相手走者は追跡しないため、塁と結果だけを記録する） */}
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">相手の盗塁</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOpponentStolenBase({ success: true })}
+                disabled={inputLocked || gameState.outs >= 3}
+                className="min-h-[44px] rounded-lg bg-yellow-100 text-sm font-medium text-yellow-800 disabled:opacity-50 active:bg-yellow-200"
+              >
+                盗塁された
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpponentStolenBase({ success: false })}
+                disabled={inputLocked || gameState.outs >= 3}
+                className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
+              >
+                盗塁阻止
+              </button>
+            </div>
+          </div>
+
           {/* 相手の得点 */}
           <div className="rounded-xl border border-orange-200 bg-orange-50 p-3">
             <p className="text-xs font-medium text-orange-700">相手の得点</p>
@@ -2446,8 +2607,10 @@ export default function LiveScoreBookPage() {
         </div>
       )}
 
-      {/* ===== フッターアクション（固定） ===== */}
-      <div className="fixed bottom-0 left-0 right-0 z-10 border-t border-gray-200 bg-white px-3 py-2">
+      {/* ===== フッターアクション（固定） =====
+          モバイルでは共通レイアウトの下部タブ（高さ 4rem + セーフエリア、z-30）が画面最下部を占めるため、
+          その上に重ねる（z-10 のままだとタブに隠れて交代・取消・メニューが見えない）。PC（lg）ではタブが無い */}
+      <div className="fixed left-0 right-0 z-20 border-t border-gray-200 bg-white px-3 py-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0">
         <div className={`grid gap-2 ${teamBatting ? "grid-cols-4" : "grid-cols-3"}`}>
           {/* 盗塁（自チームの攻撃中のみ。走者を選んで盗塁・盗塁死を記録する） */}
           {teamBatting && (
@@ -2537,6 +2700,14 @@ export default function LiveScoreBookPage() {
         />
       )}
 
+      {opponentStolenBase && (
+        <OpponentStolenBaseModal
+          initialSuccess={opponentStolenBase.success}
+          onConfirm={(base, success) => void handleOpponentStolenBase(base, success)}
+          onCancel={() => setOpponentStolenBase(null)}
+        />
+      )}
+
       {showSubModal && currentTeam && (
         <SubstitutionModal
           lineup={gameState.currentBattingOrder}
@@ -2566,6 +2737,10 @@ export default function LiveScoreBookPage() {
           onGameEnd={async () => {
             setShowMenuModal(false);
             await handleGameEnd(gameState);
+          }}
+          onCalledGameEnd={() => {
+            setShowMenuModal(false);
+            setShowCalledGameConfirm(true);
           }}
           onSuspend={() => {
             setShowMenuModal(false);
@@ -2618,6 +2793,37 @@ export default function LiveScoreBookPage() {
             <AlertDialogCancel onClick={handleAutoResultCancel}>カウントを戻す</AlertDialogCancel>
             <AlertDialogAction onClick={() => void handleAutoResultConfirm()}>
               記録する
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* コールド終了の確認（現在のスコアで結果を確定する。進行中の回の得点も得点欄に反映される） */}
+      <AlertDialog
+        open={showCalledGameConfirm}
+        onOpenChange={(open) => {
+          if (!open) setShowCalledGameConfirm(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>コールドゲームとして試合を終了しますか？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
+              までの結果 {gameState.scoreTeam}-{gameState.scoreOpponent} で確定し、成績を集計します。
+              この操作は取り消せません。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>キャンセル</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => {
+                setShowCalledGameConfirm(false);
+                void handleGameEnd(gameState);
+              }}
+            >
+              終了する
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -2690,7 +2896,7 @@ export default function LiveScoreBookPage() {
 
       {/* セーブ中インジケータ */}
       {isSaving && (
-        <div className="fixed bottom-20 right-4 z-20 rounded-full bg-green-600 px-3 py-1 text-xs text-white shadow-lg">
+        <div className="fixed right-4 z-20 rounded-full bg-green-600 px-3 py-1 text-xs text-white shadow-lg bottom-[calc(9rem+env(safe-area-inset-bottom))] lg:bottom-20">
           保存中...
         </div>
       )}

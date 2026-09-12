@@ -775,6 +775,51 @@ export function recordStolenBases(
   return { newState: current, plays };
 }
 
+/**
+ * 相手走者の盗塁・盗塁死を記録する（自チーム守備時）
+ *
+ * 相手の走者は追跡していない（runners は守備時は常に空）ため、塁と結果だけを
+ * is_opponent_play のプレーとして残す（result_detail に "N塁"）。
+ * 盗塁阻止はアウト +1 として投手成績のアウト数に含める。打席は継続中なのでカウント・投球数は維持する
+ */
+export function recordOpponentStolenBase(
+  state: LiveGameState,
+  base: 1 | 2 | 3,
+  success: boolean
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
+  const newOuts = success ? state.outs : state.outs + 1;
+  const play: Omit<PlayByPlay, "id" | "created_at"> = {
+    game_id: state.gameId,
+    team_id: state.teamId,
+    inning: state.currentInning,
+    inning_half: state.currentHalf,
+    play_number: state.playNumber,
+    // 相手選手は登録されていないため、他の相手打席と同じく自チーム投手をプレースホルダにする
+    batter_id: state.currentPitcherId,
+    pitcher_id: state.currentPitcherId,
+    batting_order: 0,
+    play_result: success ? "stolen_base" : "caught_stealing",
+    balls_before: state.balls,
+    strikes_before: state.strikes,
+    outs_before: state.outs,
+    runners_before: { ...EMPTY_RUNNERS },
+    runners_after: { ...EMPTY_RUNNERS },
+    outs_after: newOuts,
+    score_team_after: state.scoreTeam,
+    score_opponent_after: state.scoreOpponent,
+    rbis: 0,
+    pitch_count: 0,
+    notes: `${base}塁`,
+    is_opponent_play: true,
+  };
+  const newState: LiveGameState = {
+    ...state,
+    outs: newOuts,
+    playNumber: state.playNumber + 1,
+  };
+  return { newState, play };
+}
+
 // ============================================================
 // 相手投手（自チーム攻撃時）
 // ============================================================
@@ -1100,7 +1145,11 @@ export function undoLastPlay(
     opponentPitchCount: lastPlay.is_opponent_play
       ? state.opponentPitchCount
       : Math.max(0, state.opponentPitchCount - lastPlay.pitch_count),
-    pitchesThisAtBat: 0,
+    // 打席継続中のプレー（盗塁・相手投手交代）の取り消しでは同じ打席に戻るため、記録中の投球数を維持する。
+    // 打席結果の取り消しでは、結果となった最後の1球を除いた投球数（pitch_count - 1）に戻す
+    pitchesThisAtBat: atBatContinues
+      ? state.pitchesThisAtBat
+      : Math.max(0, lastPlay.pitch_count - 1),
     playNumber: Math.max(1, state.playNumber - 1),
   };
 }
