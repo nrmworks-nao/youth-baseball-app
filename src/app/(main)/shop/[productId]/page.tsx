@@ -15,6 +15,7 @@ import { getShopProduct, getTeamPinnedProducts, pinProduct, unpinProduct } from 
 import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isHtmlLink } from "@/lib/utils/affiliate-html";
+import { resolveProductImage, type ProductImageSource } from "@/lib/utils/shop-product-image";
 import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
 import { supabase } from "@/lib/supabase/client";
 import type { ShopProduct, TeamPinnedProduct } from "@/types";
@@ -41,25 +42,25 @@ export default function ProductDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   // ライトボックス
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<ProductImageSource | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   // Escキーでライトボックスを閉じる
   useEffect(() => {
-    if (!lightboxUrl) return;
+    if (!lightboxImage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxUrl(null);
+      if (e.key === "Escape") setLightboxImage(null);
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [lightboxUrl]);
+  }, [lightboxImage]);
 
   // ライトボックス表示時に閉じるボタンへフォーカス移動
   useEffect(() => {
-    if (lightboxUrl && closeButtonRef.current) {
+    if (lightboxImage && closeButtonRef.current) {
       closeButtonRef.current.focus();
     }
-  }, [lightboxUrl]);
+  }, [lightboxImage]);
 
   // おすすめコメント追加フォーム
   const [showPinForm, setShowPinForm] = useState(false);
@@ -150,33 +151,36 @@ export default function ProductDetailPage() {
 
   const images = product.images ?? [];
   const links = product.links ?? [];
+  // メイン画像: アップロード画像 → HTML リンク内の画像 → なし（一覧のサムネイルと同じ優先順位）
+  const mainImage = resolveProductImage(product);
   const categoryName = product.shop_categories?.name;
   const pinnerName = pinnedData?.pinner?.display_name ?? "メンバー";
 
   return (
     <div className="flex flex-col w-full max-w-full overflow-hidden">
       {/* ライトボックス */}
-      {lightboxUrl && (
+      {lightboxImage && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="商品画像の拡大表示"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
-          onClick={() => setLightboxUrl(null)}
+          onClick={() => setLightboxImage(null)}
         >
           <button
             ref={closeButtonRef}
-            onClick={() => setLightboxUrl(null)}
+            onClick={() => setLightboxImage(null)}
             aria-label="閉じる"
             className="absolute top-4 right-4 p-2 text-white"
           >
             <X className="h-8 w-8" />
           </button>
           <Image
-            src={lightboxUrl}
+            src={lightboxImage.url}
             alt={product.name}
             width={1200}
             height={900}
+            unoptimized={lightboxImage.isExternal}
             className="max-w-[90vw] max-h-[80vh] object-contain"
             onClick={(e) => e.stopPropagation()}
           />
@@ -194,6 +198,25 @@ export default function ProductDetailPage() {
       </div>
 
       <div className="space-y-4 px-4 py-4">
+        {/* メイン画像 */}
+        {mainImage && (
+          <button
+            type="button"
+            onClick={() => setLightboxImage(mainImage)}
+            aria-label="商品画像を拡大表示"
+            className="flex h-56 w-full items-center justify-center overflow-hidden rounded-lg bg-gray-100"
+          >
+            <Image
+              src={mainImage.url}
+              alt={product.name}
+              width={640}
+              height={640}
+              unoptimized={mainImage.isExternal}
+              className="h-full w-full object-contain"
+            />
+          </button>
+        )}
+
         {/* 商品情報 */}
         <div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -323,7 +346,7 @@ export default function ProductDetailPage() {
                   <button
                     key={img.id}
                     type="button"
-                    onClick={() => setLightboxUrl(img.image_url!)}
+                    onClick={() => setLightboxImage({ url: img.image_url!, isExternal: false })}
                     className="cursor-pointer"
                   >
                     <Image

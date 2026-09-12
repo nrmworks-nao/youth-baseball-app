@@ -67,11 +67,13 @@ function mapProductRelations(row: ProductRow): ShopProduct {
   } as ShopProduct;
 }
 
-/** 商品一覧取得（公開のみ） */
+/** 商品一覧取得（公開のみ。購入リンクはサムネイル用に HTML リンク内の画像を使うため含める） */
 export async function getShopProducts(categoryId?: string) {
   let query = supabase
     .from("shop_products")
-    .select("*, shop_categories(name, slug), shop_product_images(id, image_url, sort_order)")
+    .select(
+      "*, shop_categories(name, slug), shop_product_images(id, image_url, sort_order), shop_product_links(id, store_name, url, price, sort_order)"
+    )
     .eq("is_active", true)
     .order("created_at", { ascending: false });
   if (categoryId) {
@@ -271,7 +273,7 @@ export async function getTeamPinnedProducts(teamId: string) {
   const { data, error } = await supabase
     .from("team_pinned_products")
     .select(
-      "*, shop_products(*, shop_categories(name), shop_product_images(image_url, sort_order)), users!team_pinned_products_pinned_by_fkey(display_name)"
+      "*, shop_products(*, shop_categories(name), shop_product_images(image_url, sort_order), shop_product_links(id, store_name, url, price, sort_order)), users!team_pinned_products_pinned_by_fkey(display_name)"
     )
     .eq("team_id", teamId)
     .order("sort_order", { ascending: true });

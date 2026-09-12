@@ -45,3 +45,26 @@ export function sanitizeAffiliateHtml(html: string): string {
   container.appendChild(fragment);
   return container.innerHTML;
 }
+
+/** HTML 属性値に含まれる基本的な文字参照を戻す（&amp; など。URL のクエリ区切りに使われる） */
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+}
+
+/**
+ * アフィリエイト HTML から最初の <img> の src を取り出す（http(s) の URL のみ。なければ null）
+ *
+ * 商品画像を登録していない商品でも、楽天の商品リンク HTML に含まれる商品画像を
+ * 一覧のサムネイルや詳細のメイン画像に使えるようにする。
+ */
+export function extractFirstImageUrl(html: string): string | null {
+  const match = html.match(/<img[^>]+src\s*=\s*["']([^"']+)["']/i);
+  if (!match?.[1]) return null;
+  const url = decodeHtmlEntities(match[1].trim());
+  return /^https?:\/\//i.test(url) ? url : null;
+}
