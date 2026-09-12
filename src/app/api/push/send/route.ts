@@ -25,6 +25,8 @@ function isSafePath(value: string): boolean {
  *
  * body: { teamId, title, body?, url?, tag?, notificationType?, excludeUserId? }
  * teamId の在籍メンバーの購読（push_subscriptions）へ通知を送る。
+ * - 通知のタイトルには「チーム名: 」を前置する（複数チームに所属していても発信元がわかるように。
+ *   呼び出し側は「📝 新しい連絡」などの汎用タイトルのままでよい）
  * - 送信者（Authorization ヘッダのユーザー）本人と excludeUserId には送らない
  * - notificationType（post / event）を指定すると、個人の通知設定で該当カテゴリを
  *   オフにしているユーザーには送らない（LINE / アプリ内通知と同じ扱い）
@@ -93,10 +95,22 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, sent: 0, failed: 0, removed: 0, configured: false });
     }
 
+    // どのチームからの通知かわかるように、タイトルにチーム名を前置する
+    const { data: team, error: teamError } = await supabaseAdmin
+      .from("teams")
+      .select("name")
+      .eq("id", teamId)
+      .maybeSingle();
+    if (teamError) {
+      console.error("プッシュ通知: チーム名取得エラー:", teamError);
+    }
+    const teamName = (team?.name ?? "").trim() || "チーム";
+    const notificationTitle = `${teamName}: ${title.trim()}`;
+
     const result = await sendTeamPush(supabaseAdmin, {
       teamId,
       payload: {
-        title: title.trim().slice(0, TITLE_MAX_LENGTH),
+        title: notificationTitle.slice(0, TITLE_MAX_LENGTH),
         body: (message ?? "").trim().slice(0, BODY_MAX_LENGTH),
         url: url ?? "/home",
         ...(tag ? { tag } : {}),
