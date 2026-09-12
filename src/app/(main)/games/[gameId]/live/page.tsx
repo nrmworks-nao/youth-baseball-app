@@ -2579,27 +2579,36 @@ export default function LiveScoreBookPage() {
             </div>
           </div>
 
-          {/* その他 */}
+          {/* その他（野球に詳しくない保護者向けに、各ボタンの下へ意味の補足を表示する） */}
           <div>
             <p className="mb-1.5 text-xs font-medium text-gray-500">その他</p>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { key: "sacrifice_bunt" as PlayResult, label: "犠打" },
-                  { key: "sacrifice_fly" as PlayResult, label: "犠飛" },
-                  { key: "error" as PlayResult, label: "エラー" },
-                  { key: "fielders_choice" as PlayResult, label: "野選" },
-                  { key: "dropped_third" as PlayResult, label: "振り逃げ" },
-                  { key: "double_play" as PlayResult, label: "併殺打" },
-                ] as Array<{ key: PlayResult; label: string }>
+                  { key: "sacrifice_bunt" as PlayResult, label: "犠打", hint: "バントで走者を進める" },
+                  { key: "sacrifice_fly" as PlayResult, label: "犠飛", hint: "フライで走者がタッチアップ" },
+                  { key: "error" as PlayResult, label: "エラー", hint: "相手の失策で出塁" },
+                  {
+                    key: "fielders_choice" as PlayResult,
+                    label: "野選",
+                    hint: "野手が他の走者をアウトにする間に出塁",
+                  },
+                  {
+                    key: "dropped_third" as PlayResult,
+                    label: "振り逃げ",
+                    hint: "三振だがキャッチャーが捕れず出塁",
+                  },
+                  { key: "double_play" as PlayResult, label: "併殺打", hint: "一度に2人アウト" },
+                ] as Array<{ key: PlayResult; label: string; hint: string }>
               ).map((btn) => (
                 <button
                   key={btn.key}
                   onClick={() => handlePlayResult(btn.key)}
                   disabled={inputLocked}
-                  className="min-h-[44px] rounded-lg bg-gray-100 text-sm font-medium text-gray-700 disabled:opacity-50 active:bg-gray-200"
+                  className="min-h-[56px] rounded-lg bg-gray-100 px-1 py-1 text-gray-700 disabled:opacity-50 active:bg-gray-200"
                 >
-                  {btn.label}
+                  <span className="text-sm font-medium">{btn.label}</span>
+                  <span className="mt-0.5 block text-[10px] leading-tight text-gray-400">{btn.hint}</span>
                 </button>
               ))}
             </div>
@@ -2635,13 +2644,14 @@ export default function LiveScoreBookPage() {
             {teamBatting ? "交代" : "投手交代"}
           </button>
 
-          {/* 取消（直前のプレー記録（自チーム打席・相手打席）を取り消す。3アウト目を取り消すと攻守交代前に戻る） */}
+          {/* 入力取消（直前のプレー記録（自チーム打席・相手打席）を取り消す。3アウト目を取り消すと攻守交代前に戻る。
+              攻撃時・守備時で共通のボタン） */}
           <button
             onClick={handleUndo}
             disabled={inputLocked || allPlays.length === 0}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
-            取消
+            入力取消
           </button>
 
           <button
