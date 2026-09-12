@@ -1,0 +1,148 @@
+/**
+ * ホーム画面のライブスコアボード用ビューモデル（純粋関数。React に依存しない）
+ *
+ * ライブ入力画面の再開時と同じ状態復元（rebuildStateFromPlays）を通してから表示用に整形するため、
+ * 攻守の判定・現在の打者・投手・投球数・アウト数・イニング別得点はライブ入力画面と一致する。
+ *
+ * 既知の制約: 投球（ボール・ストライク）は打席結果の確定時にまとめて保存されるため、
+ * 進行中の打席のカウントは復元できず B / S は常に 0 になる（ライブ入力画面の再開時と同じ）。
+ */
+
+import type { GameLineup, InningScore } from "@/types";
+import type { InningHalf, PlayByPlay, Substitution } from "@/types/scorebook";
+import {
+  getCurrentBatter,
+  isTeamBatting,
+  rebuildStateFromPlays,
+  toInningScoreTable,
+  type LiveGameSource,
+} from "@/lib/scorebook/game-engine";
+import { getPlayResultDisplayLabel } from "@/lib/constants/baseball";
+
+/** 「直近のプレー」に表示する件数 */
+export const LIVE_RECENT_PLAYS_LIMIT = 3;
+
+export interface LiveScoreboardPlayer {
+  name: string;
+  /** 背番号（この試合の背番号 game_number があればそちら。不明なら null） */
+  number: number | null;
+}
+
+export interface LiveScoreboardPlay {
+  id: string;
+  inning: number;
+  half: InningHalf;
+  /** 打者名（相手投手交代など打者に紐づかないプレーは null） */
+  batterName: string | null;
+  /** 結果の表示ラベル */
+  label: string;
+  rbis: number;
+}
+
+export interface LiveScoreboard {
+  inning: number;
+  half: InningHalf;
+  /** 自チームが攻撃中か（先攻は表、後攻は裏。ライブ入力画面と同じ判定） */
+  teamBatting: boolean;
+  balls: number;
+  strikes: number;
+  outs: number;
+  scoreTeam: number;
+  scoreOpponent: number;
+  /** イニング別得点（進行中の半イニングを含む） */
+  inningScores: InningScore[];
+  /** 現在の打者（自チーム攻撃中のみ。ラインナップ未登録なら null） */
+  batter: LiveScoreboardPlayer | null;
+  /** 現在の自チーム投手（未設定なら null） */
+  pitcher: LiveScoreboardPlayer | null;
+  /** 自チーム投手の投球数（守備時に記録した相手打席の pitch_count の合計） */
+  pitchCount: number;
+  /** 直近の自チームのプレー（新しい順） */
+  recentPlays: LiveScoreboardPlay[];
+}
+
+/** ラインナップ（スタメン・ベンチ）から選手の表示情報を引く */
+function findLineupPlayer(lineups: GameLineup[], playerId: string): LiveScoreboardPlayer | null {
+  if (!playerId) return null;
+  const entry = lineups.find((l) => l.player_id === playerId);
+  if (!entry) return null;
+  return {
+    name: entry.players?.name ?? entry.player?.name ?? "不明",
+    // この試合の背番号（game_number）があればそちらを表示
+    number: entry.game_number ?? entry.players?.number ?? entry.player?.number ?? null,
+  };
+}
+
+function toRecentPlay(play: PlayByPlay, lineups: GameLineup[]): LiveScoreboardPlay {
+  const base = {
+    id: play.id ?? `play-${play.play_number}`,
+    inning: play.inning,
+    half: play.inning_half,
+  };
+  // 相手投手交代は打席途中の特殊プレー（batter_id はプレースホルダ）なので打者名を出さない
+  if (play.play_result === "opponent_pitcher_change") {
+    return {
+      ...base,
+      batterName: null,
+      label: play.notes ? `相手投手交代（${play.notes}）` : "相手投手交代",
+      rbis: 0,
+    };
+  }
+  const batterName =
+    play.batter?.name ?? findLineupPlayer(lineups, play.batter_id)?.name ?? "不明";
+  return {
+    ...base,
+    batterName,
+    label: getPlayResultDisplayLabel(play.play_result),
+    rbis: play.rbis,
+  };
+}
+
+/**
+ * 進行中の試合のプレー記録からライブスコアボードの表示内容を組み立てる
+ * @param game 進行中の試合（LiveGameSummary など LiveGameSource を満たす行）
+ * @param lineups game_lineups（スタメン・ベンチ。選手名・背番号の解決に使う）
+ * @param plays game_play_by_play（inning / play_number 昇順）
+ * @param subs game_substitutions（時系列順）
+ */
+export function buildLiveScoreboard(
+  game: LiveGameSource,
+  lineups: GameLineup[],
+  plays: PlayByPlay[],
+  subs: Substitution[]
+): LiveScoreboard {
+  const state = rebuildStateFromPlays(game, lineups, plays, subs);
+  const teamBatting = isTeamBatting(state.currentHalf, state.isHome);
+
+  // 現在の打者は自チームの攻撃中のみ（相手の打者は記録していない）
+  const batterEntry = teamBatting ? getCurrentBatter(state) : undefined;
+  const batter = batterEntry
+    ? (findLineupPlayer(lineups, batterEntry.player_id) ?? {
+        name: batterEntry.player_name,
+        number: batterEntry.player_number,
+      })
+    : null;
+
+  // 直近のプレーは自チームの打席のみ（相手打席は batter_id が投手のプレースホルダ）
+  const recentPlays = plays
+    .filter((p) => !p.is_opponent_play)
+    .slice(-LIVE_RECENT_PLAYS_LIMIT)
+    .reverse()
+    .map((p) => toRecentPlay(p, lineups));
+
+  return {
+    inning: state.currentInning,
+    half: state.currentHalf,
+    teamBatting,
+    balls: state.balls,
+    strikes: state.strikes,
+    outs: state.outs,
+    scoreTeam: state.scoreTeam,
+    scoreOpponent: state.scoreOpponent,
+    inningScores: toInningScoreTable(state),
+    batter,
+    pitcher: findLineupPlayer(lineups, state.currentPitcherId),
+    pitchCount: state.pitchCountInGame,
+    recentPlays,
+  };
+}

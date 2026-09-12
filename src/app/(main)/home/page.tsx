@@ -12,8 +12,13 @@ import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import {
   getInProgressGames,
   getRecentCompletedGames,
+  getGameLineups,
   type GameSummary,
+  type LiveGameSummary,
 } from "@/lib/supabase/queries/games";
+import { getPlayByPlays, getSubstitutions } from "@/lib/supabase/queries/scorebook-live";
+import { buildLiveScoreboard, type LiveScoreboard } from "@/lib/scorebook/live-scoreboard";
+import { LiveScoreboardCard } from "@/components/features/home/live-scoreboard-card";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import {
   getTeamChallenges,
@@ -21,7 +26,7 @@ import {
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
-import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
+import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
 import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
 import {
   getGameTypeLabel,
@@ -51,6 +56,38 @@ const PRIORITY_CONFIG: Record<
   important: { label: "重要", variant: "important" },
   urgent: { label: "緊急", variant: "urgent" },
 };
+
+/** ライブスコアボードの自動更新間隔（公開ライブ速報ページと同じ30秒） */
+const LIVE_REFRESH_INTERVAL_MS = 30000;
+
+/** 進行中の試合とそのライブスコアボードの表示内容 */
+interface LiveGameEntry {
+  game: LiveGameSummary;
+  /** プレー記録の取得・復元に失敗した場合は null（スコアのみ表示する） */
+  board: LiveScoreboard | null;
+}
+
+/**
+ * 進行中の各試合について、ライブ入力画面と同じ元データ（ラインナップ・プレー記録・選手交代）を
+ * 並列取得し、ライブスコアボードの表示内容を組み立てる
+ */
+async function loadLiveGameEntries(games: LiveGameSummary[]): Promise<LiveGameEntry[]> {
+  return Promise.all(
+    games.map(async (game) => {
+      try {
+        const [lineups, plays, subs] = await Promise.all([
+          getGameLineups(game.id),
+          getPlayByPlays(game.id),
+          getSubstitutions(game.id),
+        ]);
+        return { game, board: buildLiveScoreboard(game, lineups, plays, subs) };
+      } catch {
+        // 詳細の取得に失敗してもスコアだけは表示する
+        return { game, board: null };
+      }
+    })
+  );
+}
 
 function formatDate(dateStr: string) {
   return `${formatJstDateShort(dateStr)}${formatJstTime(dateStr)}`;
@@ -109,7 +146,7 @@ export default function HomePage() {
     currentMembership?.is_admin ?? false
   );
   const [latestPosts, setLatestPosts] = useState<LatestPost[]>([]);
-  const [inProgressGames, setInProgressGames] = useState<GameSummary[]>([]);
+  const [inProgressGames, setInProgressGames] = useState<LiveGameEntry[]>([]);
   const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [upcomingEvents, setUpcomingEvents] = useState<{
@@ -141,7 +178,8 @@ export default function HomePage() {
           getTeamPinnedProducts(currentTeam.id),
           getTeamChallenges(currentTeam.id),
           getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
-          getInProgressGames(currentTeam.id),
+          // 進行中の試合は取得後すぐに詳細（プレー記録など）も並列取得する
+          getInProgressGames(currentTeam.id).then(loadLiveGameEntries),
           getRecentCompletedGames(currentTeam.id, 3),
         ]);
       setLatestPosts(posts);
@@ -165,68 +203,31 @@ export default function HomePage() {
     }
   }, [teamLoading, currentTeam, fetchData]);
 
+  // 進行中の試合がある間は30秒ごとに再取得してスコアボードを自動更新する
+  // （バックグラウンドのタブでは更新しない。試合が終了すると次回の取得で一覧から外れ、更新も止まる）
+  const hasLiveGames = inProgressGames.length > 0;
+  useEffect(() => {
+    if (!hasLiveGames) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      void fetchData();
+    }, LIVE_REFRESH_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [hasLiveGames, fetchData]);
+
   return (
     <div className="space-y-6 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0 lg:p-6 2xl:grid-cols-3">
-      {/* 進行中の試合（ある場合のみ、グリッド全幅で目立たせる） */}
-      {inProgressGames.length > 0 && (
-        <Card className="border-green-300 lg:col-span-full">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <span
-                className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-green-500"
-                aria-hidden="true"
-              />
-              <CardTitle className="text-green-700">試合中</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {inProgressGames.map((game) => {
-                // ライブ入力はスコアブック管理権限が必要なため、権限がなければ試合詳細へ案内する
-                const canContinue = canManageScorebook();
-                return (
-                  <div
-                    key={game.id}
-                    className="rounded-lg border border-green-100 bg-green-50/50 p-3"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={getGameTypeVariant(game.game_type)}>
-                        {getGameTypeLabel(game.game_type)}
-                      </Badge>
-                      <span className="text-xs text-gray-500">
-                        {formatJstDateShort(game.game_date)}
-                        {game.start_time && ` ${formatTimeHm(game.start_time)}`}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate text-sm font-medium text-gray-900">
-                      {currentTeam?.name ?? "自チーム"} vs {game.opponent_name}
-                    </p>
-                    <div className="mt-1 flex items-center justify-center gap-3">
-                      <span className="text-3xl font-bold text-gray-900">
-                        {game.score_team ?? 0}
-                      </span>
-                      <span className="text-lg font-bold text-gray-400">-</span>
-                      <span className="text-3xl font-bold text-gray-900">
-                        {game.score_opponent ?? 0}
-                      </span>
-                    </div>
-                    <Link
-                      href={canContinue ? `/games/${game.id}/live` : `/games/${game.id}`}
-                      className={`mt-2 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-bold transition-colors ${
-                        canContinue
-                          ? "bg-green-600 text-white hover:bg-green-700"
-                          : "border border-green-600 bg-white text-green-700 hover:bg-green-50"
-                      }`}
-                    >
-                      {canContinue ? "試合を続ける" : "試合詳細を見る"}
-                    </Link>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* 進行中の試合（ある場合のみ、グリッド全幅で実況中継風のライブスコアボードを表示） */}
+      {inProgressGames.map((entry) => (
+        <LiveScoreboardCard
+          key={entry.game.id}
+          game={entry.game}
+          board={entry.board}
+          teamName={currentTeam?.name ?? "自チーム"}
+          // ライブ入力はスコアブック管理権限が必要なため、権限がなければ試合詳細へ案内する
+          canContinue={canManageScorebook()}
+        />
+      ))}
 
       {/* 直近の予定 */}
       <Card>

@@ -50,6 +50,40 @@ export const PLAY_RESULTS = {
 
 export type PlayResultKey = keyof typeof PLAY_RESULTS;
 
+/**
+ * 打席結果の速報表示用ラベル（PLAY_RESULTS.label より結果が伝わりやすい表現。
+ * 公開ライブ速報ページとホーム画面のライブスコアボードで共用する）
+ */
+export const PLAY_RESULT_DISPLAY_LABELS: Record<PlayResultKey, string> = {
+  single: "安打",
+  double: "二塁打",
+  triple: "三塁打",
+  homerun: "本塁打",
+  groundout: "ゴロアウト",
+  flyout: "フライアウト",
+  lineout: "ライナーアウト",
+  popout: "ポップアウト",
+  strikeout_swinging: "空振り三振",
+  strikeout_looking: "見逃し三振",
+  walk: "四球",
+  intentional_walk: "敬遠",
+  hit_by_pitch: "死球",
+  sacrifice_bunt: "犠打",
+  sacrifice_fly: "犠飛",
+  fielders_choice: "野選",
+  error: "エラー",
+  double_play: "併殺打",
+  dropped_third: "振り逃げ",
+  stolen_base: "盗塁",
+  caught_stealing: "盗塁死",
+  opponent_pitcher_change: "相手投手交代",
+};
+
+/** 打席結果コードを速報表示用ラベルにする（未知のコードはそのまま返す） */
+export function getPlayResultDisplayLabel(result: string): string {
+  return (PLAY_RESULT_DISPLAY_LABELS as Record<string, string | undefined>)[result] ?? result;
+}
+
 // 投球ボタン定義
 export const PITCH_BUTTONS = [
   { value: "ball" as const, label: "ボール", short: "B", color: "bg-blue-100 text-blue-700" },

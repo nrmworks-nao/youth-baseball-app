@@ -8,6 +8,7 @@ import {
   getUnplayedFinalHalf,
   isUnplayedCell,
 } from "@/lib/utils/inning-scores";
+import { getPlayResultDisplayLabel } from "@/lib/constants/baseball";
 import type { InningScore } from "@/types";
 
 // ============================================================
@@ -82,31 +83,6 @@ type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
 // ============================================================
 
 const INNING_HALF_LABEL: Record<string, string> = { top: "表", bottom: "裏" };
-
-const PLAY_RESULT_LABELS: Record<string, string> = {
-  single: "安打",
-  double: "二塁打",
-  triple: "三塁打",
-  homerun: "本塁打",
-  groundout: "ゴロアウト",
-  flyout: "フライアウト",
-  lineout: "ライナーアウト",
-  popout: "ポップアウト",
-  strikeout_swinging: "空振り三振",
-  strikeout_looking: "見逃し三振",
-  walk: "四球",
-  intentional_walk: "敬遠",
-  hit_by_pitch: "死球",
-  sacrifice_bunt: "犠打",
-  sacrifice_fly: "犠飛",
-  fielders_choice: "野選",
-  error: "エラー",
-  double_play: "併殺打",
-  dropped_third: "振り逃げ",
-  stolen_base: "盗塁",
-  caught_stealing: "盗塁死",
-  opponent_pitcher_change: "相手投手交代",
-};
 
 /** 打席が継続するプレー（盗塁・盗塁死は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
 const AT_BAT_CONTINUING_RESULTS = new Set([
@@ -331,7 +307,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                 {recentPlays.map((play, idx) => {
                   const lineup = lineups.find((l) => l.player_id === play.batter_id);
                   const name = lineup?.players?.name ?? "不明";
-                  const resultLabel = PLAY_RESULT_LABELS[play.play_result] ?? play.play_result;
+                  const resultLabel = getPlayResultDisplayLabel(play.play_result);
                   const halfLabel = INNING_HALF_LABEL[play.inning_half] ?? play.inning_half;
 
                   return (

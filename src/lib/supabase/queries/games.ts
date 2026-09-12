@@ -46,16 +46,36 @@ export type GameSummary = Pick<
 const GAME_SUMMARY_COLUMNS =
   "id, opponent_name, game_date, start_time, game_type, status, result, score_team, score_opponent, is_home";
 
-/** 進行中（status = in_progress）の試合一覧を取得する（ダッシュボード用） */
-export async function getInProgressGames(teamId: string): Promise<GameSummary[]> {
+/**
+ * ホーム画面のライブスコアボード用の進行中試合
+ * （GameSummary + ライブ入力の現在位置・イニング別得点。rebuildStateFromPlays の入力（LiveGameSource）を満たす）
+ */
+export type LiveGameSummary = GameSummary &
+  Pick<Game, "team_id" | "total_innings" | "live_inning" | "live_half"> & {
+    /** 取得境界で normalizeInningScores により正規化済み */
+    inning_scores: InningScore[];
+  };
+
+/** LiveGameSummary の取得列（型と一致させる。列を増減する場合は両方を更新する） */
+const LIVE_GAME_COLUMNS = `${GAME_SUMMARY_COLUMNS}, team_id, total_innings, live_inning, live_half, inning_scores`;
+
+/** 進行中（status = in_progress）の試合一覧を取得する（ホーム画面のライブスコアボード用） */
+export async function getInProgressGames(teamId: string): Promise<LiveGameSummary[]> {
   const { data, error } = await supabase
     .from("games")
-    .select(GAME_SUMMARY_COLUMNS)
+    .select(LIVE_GAME_COLUMNS)
     .eq("team_id", teamId)
     .eq("status", "in_progress")
     .order("game_date", { ascending: false });
   if (error) throw error;
-  return (data ?? []) as GameSummary[];
+  const rows = (data ?? []) as Array<
+    Omit<LiveGameSummary, "inning_scores"> & { inning_scores: unknown }
+  >;
+  // inning_scores は旧形式（オブジェクト）が混在するため取得境界で正規化する
+  return rows.map((row) => ({
+    ...row,
+    inning_scores: normalizeInningScores(row.inning_scores),
+  }));
 }
 
 /** 最新の完了試合（status = completed）を試合日の降順で取得する（ダッシュボード用） */

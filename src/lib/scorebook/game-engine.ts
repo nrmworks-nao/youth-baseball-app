@@ -97,7 +97,7 @@ function baseToKey(base: 1 | 2 | 3): keyof RunnerState {
 }
 
 /** 現在の打者を取得 */
-function getCurrentBatter(state: LiveGameState): LineupEntry | undefined {
+export function getCurrentBatter(state: LiveGameState): LineupEntry | undefined {
   const active = state.currentBattingOrder.filter((e) => e.is_active);
   if (active.length === 0) return undefined;
   return active[state.currentBatterIndex % active.length];
@@ -1159,10 +1159,19 @@ export function undoLastPlay(
 // ============================================================
 
 /**
+ * rebuildStateFromPlays が参照する games の列
+ * （試合詳細（Game）に加え、ホーム画面の進行中試合の要約（LiveGameSummary）からも復元できるよう最小限にする）
+ */
+export type LiveGameSource = Pick<
+  Game,
+  "id" | "team_id" | "total_innings" | "is_home" | "inning_scores" | "live_inning" | "live_half"
+>;
+
+/**
  * 既存のプレーリストから状態を再構築する（試合再開用）
  */
 export function rebuildStateFromPlays(
-  game: Game,
+  game: LiveGameSource,
   lineups: GameLineup[],
   plays: PlayByPlay[],
   subs: Substitution[]
