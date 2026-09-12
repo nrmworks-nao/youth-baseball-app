@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getPlayers } from "@/lib/supabase/queries/players";
-import { getStaffMembers } from "@/lib/supabase/queries/members";
+import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getRoleLabel } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
@@ -20,12 +20,12 @@ import type { Player, StaffMember, PermissionGroup } from "@/types";
 type Tab = "players" | "staff";
 type SortDirection = "asc" | "desc";
 
-// スタッフ役割フィルタ一覧
+// 保護者・スタッフ役割フィルタ一覧（一般の保護者も含める）
 const STAFF_ROLES: PermissionGroup[] = [
-  "director", "president", "vice_president", "captain", "coach", "treasurer", "publicity",
+  "director", "president", "vice_president", "captain", "coach", "treasurer", "publicity", "parent",
 ];
 
-// 役割ソート順
+// 役割ソート順（保護者は末尾）
 const ROLE_SORT_ORDER: Record<string, number> = {
   director: 0,
   president: 1,
@@ -34,6 +34,7 @@ const ROLE_SORT_ORDER: Record<string, number> = {
   coach: 4,
   treasurer: 5,
   publicity: 6,
+  parent: 7,
 };
 
 // ソートオプション
@@ -58,7 +59,7 @@ export default function MembersPage() {
   const [playerSort1Dir, setPlayerSort1Dir] = useState<SortDirection>("asc");
   const [playerSort2Dir, setPlayerSort2Dir] = useState<SortDirection>("asc");
 
-  // スタッフフィルタ・ソート
+  // 保護者・スタッフフィルタ・ソート
   const [filterRole, setFilterRole] = useState<string>("all");
   const [staffSort1, setStaffSort1] = useState<StaffSortKey>("role");
   const [staffSort2, setStaffSort2] = useState<StaffSortKey>("name");
@@ -78,14 +79,15 @@ export default function MembersPage() {
     setError(null);
     try {
       // 分割クエリパターン: players, team_members, users を個別取得してマージ
+      // 保護者・スタッフタブには一般の保護者（parent）も表示するため、アクティブメンバー全員を取得する
       const [playerList, staffList] = await Promise.all([
         getPlayers(currentTeam.id),
-        getStaffMembers(currentTeam.id),
+        getActiveMembers(currentTeam.id),
       ]);
 
       setPlayers(playerList.filter((p) => p.is_active));
 
-      // スタッフのuser_idを収集してusers情報を取得
+      // メンバーのuser_idを収集してusers情報を取得
       const userIds = staffList.map((m) => m.user_id);
       if (userIds.length > 0) {
         const { data: usersData } = await supabase
@@ -230,7 +232,7 @@ export default function MembersPage() {
               : "border-transparent text-gray-500 hover:text-gray-700"
           )}
         >
-          スタッフ ({staffMembers.length})
+          保護者・スタッフ ({staffMembers.length})
         </button>
       </div>
 
@@ -389,7 +391,7 @@ export default function MembersPage() {
         </>
       )}
 
-      {/* スタッフタブ */}
+      {/* 保護者・スタッフタブ */}
       {activeTab === "staff" && (
         <>
           {/* フィルタ・ソート */}
@@ -461,10 +463,10 @@ export default function MembersPage() {
             </div>
           </div>
 
-          {/* スタッフカード一覧 */}
+          {/* 保護者・スタッフカード一覧 */}
           {filteredStaff.length === 0 ? (
             <EmptyState
-              title="該当するスタッフがいません"
+              title="該当するメンバーがいません"
               description="条件を変更してみてください"
             />
           ) : (

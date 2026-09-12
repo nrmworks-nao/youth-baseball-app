@@ -216,6 +216,23 @@ export async function countAdmins(teamId: string): Promise<number> {
   return count ?? 0;
 }
 
+/**
+ * アクティブメンバー全員の取得（保護者・スタッフ一覧用）
+ *
+ * getTeamMembers と違い users をリレーションで結合しない（画面側で分割取得してマージする）。
+ * 保護者（parent）も含める点が getStaffMembers と異なる。
+ */
+export async function getActiveMembers(teamId: string) {
+  const { data, error } = await supabase
+    .from("team_members")
+    .select("id, team_id, user_id, permission_group, is_admin, is_active, experience, motivation, created_at")
+    .eq("team_id", teamId)
+    .eq("is_active", true)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data as TeamMember[];
+}
+
 /** parent以外のアクティブメンバー取得（スタッフ用） */
 export async function getStaffMembers(teamId: string) {
   const { data, error } = await supabase
