@@ -202,6 +202,10 @@ export interface EventAttendance {
   can_drive?: boolean;
   car_capacity?: number;
   can_help_setup?: boolean;
+  /** 保護者の役割チェック（参加回答時に担当可能な役割。20260912000002 で追加） */
+  can_score?: boolean;
+  can_first_aid?: boolean;
+  can_pitch_count?: boolean;
   responded_by?: string;
   responded_at?: string;
   created_at: string;

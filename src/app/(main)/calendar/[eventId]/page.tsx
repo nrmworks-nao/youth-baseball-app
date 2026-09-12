@@ -1011,8 +1011,26 @@ export default function EventDetailPage() {
                 <span className="text-gray-500">回答 {attendanceSummary.responded}人</span>
               )}
               {isSetupEvent && (
-                <span className="font-medium text-orange-600">
-                  🙋準備、運搬OK {attendanceSummary.canHelpSetup}人
+                <span className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+                  <span className="font-medium text-orange-600">
+                    🙋準備、運搬OK {attendanceSummary.canHelpSetup}人
+                  </span>
+                  {/* 役割チェックは担当可能な人がいるときだけ表示する */}
+                  {attendanceSummary.canScore > 0 && (
+                    <span className="font-medium text-blue-600">
+                      📋スコアラー {attendanceSummary.canScore}人
+                    </span>
+                  )}
+                  {attendanceSummary.canFirstAid > 0 && (
+                    <span className="font-medium text-red-600">
+                      🏥救護 {attendanceSummary.canFirstAid}人
+                    </span>
+                  )}
+                  {attendanceSummary.canPitchCount > 0 && (
+                    <span className="font-medium text-purple-600">
+                      🔢投球数 {attendanceSummary.canPitchCount}人
+                    </span>
+                  )}
                 </span>
               )}
             </div>

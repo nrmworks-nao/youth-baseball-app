@@ -39,6 +39,9 @@ interface AttendanceRow {
   status: string;
   note: string | null;
   can_help_setup: boolean | null;
+  can_score: boolean | null;
+  can_first_aid: boolean | null;
+  can_pitch_count: boolean | null;
   players: { name: string; number: number | null; card_photo_url?: string | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
@@ -266,6 +269,22 @@ function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: 
             {attendance.can_help_setup && (
               <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
                 🙋準備、運搬OK
+              </span>
+            )}
+            {/* 役割チェック（担当可能な役割だけバッジ表示） */}
+            {attendance.can_score && (
+              <span className="text-xs text-blue-600" title="スコアラー">
+                📋スコアラー
+              </span>
+            )}
+            {attendance.can_first_aid && (
+              <span className="text-xs text-red-600" title="救護係">
+                🏥救護
+              </span>
+            )}
+            {attendance.can_pitch_count && (
+              <span className="text-xs text-purple-600" title="投球数カウント">
+                🔢投球数
               </span>
             )}
           </div>

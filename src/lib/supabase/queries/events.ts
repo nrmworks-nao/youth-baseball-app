@@ -342,6 +342,10 @@ export async function upsertUserAttendance(data: {
   status: string;
   note?: string;
   can_help_setup?: boolean;
+  /** 保護者の役割チェック（スコアラー・救護係・投球数カウント） */
+  can_score?: boolean;
+  can_first_aid?: boolean;
+  can_pitch_count?: boolean;
 }) {
   const { data: existing, error: existingError } = await supabase
     .from("event_attendances")
@@ -360,6 +364,9 @@ export async function upsertUserAttendance(data: {
         status: data.status,
         note: data.note,
         can_help_setup: data.can_help_setup,
+        can_score: data.can_score,
+        can_first_aid: data.can_first_aid,
+        can_pitch_count: data.can_pitch_count,
         responded_by: data.user_id,
         responded_at: new Date().toISOString(),
       })
@@ -525,6 +532,10 @@ export interface EventAttendanceSummary {
   players: AttendanceGroupCounts;
   parents: AttendanceGroupCounts;
   canHelpSetup: number;
+  /** 役割チェック（「参加」回答者のうち各役割を担当可能な人数） */
+  canScore: number;
+  canFirstAid: number;
+  canPitchCount: number;
   responded: number;
   totalMembers: number;
   responseRate: number | null;
@@ -535,7 +546,7 @@ export interface EventAttendanceSummary {
  *
  * 選手（player_id あり）と保護者（player_id なし）を別々に集計する。
  * 母数は選手 = アクティブな players、保護者 = アクティブな team_members。
- * 未回答 = 各母数 - 各回答行数。準備OK は「参加」回答者のうち can_help_setup = true の人数。
+ * 未回答 = 各母数 - 各回答行数。準備OK・各役割は「参加」回答者のうち各フラグが true の人数。
  */
 export async function getEventAttendanceSummary(
   eventId: string,
@@ -544,7 +555,9 @@ export async function getEventAttendanceSummary(
   const [attRes, playersRes, membersRes] = await Promise.all([
     supabase
       .from("event_attendances")
-      .select("player_id, user_id, status, can_help_setup, responded_at")
+      .select(
+        "player_id, user_id, status, can_help_setup, can_score, can_first_aid, can_pitch_count, responded_at"
+      )
       .eq("event_id", eventId),
     supabase
       .from("players")
@@ -566,6 +579,9 @@ export async function getEventAttendanceSummary(
       user_id: string | null;
       status: string;
       can_help_setup: boolean | null;
+      can_score: boolean | null;
+      can_first_aid: boolean | null;
+      can_pitch_count: boolean | null;
       responded_at: string | null;
     }[]
   );
@@ -580,6 +596,9 @@ export async function getEventAttendanceSummary(
   const players = emptyCounts();
   const parents = emptyCounts();
   let canHelpSetup = 0;
+  let canScore = 0;
+  let canFirstAid = 0;
+  let canPitchCount = 0;
 
   for (const row of rows) {
     const group = row.player_id !== null ? players : parents;
@@ -587,6 +606,9 @@ export async function getEventAttendanceSummary(
     if (row.status === "present" || row.status === "attend") {
       group.attending++;
       if (row.can_help_setup) canHelpSetup++;
+      if (row.can_score) canScore++;
+      if (row.can_first_aid) canFirstAid++;
+      if (row.can_pitch_count) canPitchCount++;
     } else if (row.status === "absent") {
       group.absent++;
     } else {
@@ -610,6 +632,9 @@ export async function getEventAttendanceSummary(
     players,
     parents,
     canHelpSetup,
+    canScore,
+    canFirstAid,
+    canPitchCount,
     responded,
     totalMembers,
     responseRate,

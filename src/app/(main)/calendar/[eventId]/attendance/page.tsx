@@ -49,6 +49,9 @@ interface AttendanceRow {
   status: string;
   note: string | null;
   can_help_setup: boolean | null;
+  can_score: boolean | null;
+  can_first_aid: boolean | null;
+  can_pitch_count: boolean | null;
   players: { name: string; number: number | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
@@ -69,6 +72,10 @@ export default function AttendancePage() {
   const [myLocalStatus, setMyLocalStatus] = useState<UIAttendanceStatus | null>(null);
   const [myNote, setMyNote] = useState("");
   const [myCanHelpSetup, setMyCanHelpSetup] = useState(false);
+  // 保護者の役割チェック（試合系イベントで「参加」のときだけ選択可）
+  const [myCanScore, setMyCanScore] = useState(false);
+  const [myCanFirstAid, setMyCanFirstAid] = useState(false);
+  const [myCanPitchCount, setMyCanPitchCount] = useState(false);
 
   // 子供の出欠（ローカルstate）
   const [childLocalStatuses, setChildLocalStatuses] = useState<Record<string, UIAttendanceStatus | null>>({});
@@ -107,6 +114,9 @@ export default function AttendancePage() {
         setMyLocalStatus((STATUS_MAP_FROM_DB[myAttendance.status] || "undecided") as UIAttendanceStatus);
         setMyNote(myAttendance.note || "");
         setMyCanHelpSetup(myAttendance.can_help_setup || false);
+        setMyCanScore(myAttendance.can_score || false);
+        setMyCanFirstAid(myAttendance.can_first_aid || false);
+        setMyCanPitchCount(myAttendance.can_pitch_count || false);
       } else {
         setMyLocalStatus(null);
       }
@@ -154,6 +164,18 @@ export default function AttendancePage() {
     event != null && (event.event_type === "practice_game" || event.event_type === "game");
   // 出欠を「参加」にしたときのみ操作可能（不参加・未回答時はグレーアウト）
   const canToggleSetup = myLocalStatus === "attending" && !isRsvpClosed;
+  // 準備手伝いと役割チェックのチェックボックス（表示順）
+  const roleOptions: Array<{
+    key: string;
+    label: string;
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+  }> = [
+    { key: "setup", label: "🙋 準備、荷物の運搬可能", checked: myCanHelpSetup, onChange: setMyCanHelpSetup },
+    { key: "score", label: "📋 スコアラー", checked: myCanScore, onChange: setMyCanScore },
+    { key: "first_aid", label: "🏥 救護係", checked: myCanFirstAid, onChange: setMyCanFirstAid },
+    { key: "pitch_count", label: "🔢 投球数カウント", checked: myCanPitchCount, onChange: setMyCanPitchCount },
+  ];
 
   // まとめて回答を登録
   const handleSubmitAll = async () => {
@@ -171,8 +193,11 @@ export default function AttendancePage() {
             user_id: userId,
             status: STATUS_MAP_TO_DB[myLocalStatus],
             note: myNote.trim() || undefined,
-            // 参加以外に変えた場合は手伝いフラグを落とす（集計の不整合防止）
+            // 参加以外に変えた場合は手伝い・役割フラグを落とす（集計の不整合防止）
             can_help_setup: myLocalStatus === "attending" && myCanHelpSetup,
+            can_score: myLocalStatus === "attending" && myCanScore,
+            can_first_aid: myLocalStatus === "attending" && myCanFirstAid,
+            can_pitch_count: myLocalStatus === "attending" && myCanPitchCount,
           })
         );
       }
@@ -261,24 +286,27 @@ export default function AttendancePage() {
               ))}
             </div>
 
-            {/* 準備手伝い（練習試合・公式戦のみ） */}
+            {/* 準備手伝い・役割チェック（練習試合・公式戦のみ） */}
             {isSetupEvent && (
               <div className="space-y-1 rounded-lg bg-gray-50 p-3">
-                <label
-                  className={cn(
-                    "flex items-center gap-2 text-sm",
-                    canToggleSetup ? "text-gray-700" : "text-gray-400"
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    className="rounded border-gray-300"
-                    checked={myCanHelpSetup}
-                    onChange={(e) => setMyCanHelpSetup(e.target.checked)}
-                    disabled={!canToggleSetup}
-                  />
-                  🙋 準備、荷物の運搬可能
-                </label>
+                {roleOptions.map((opt) => (
+                  <label
+                    key={opt.key}
+                    className={cn(
+                      "flex min-h-[32px] items-center gap-2 text-sm",
+                      canToggleSetup ? "text-gray-700" : "text-gray-400"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="rounded border-gray-300"
+                      checked={opt.checked}
+                      onChange={(e) => opt.onChange(e.target.checked)}
+                      disabled={!canToggleSetup}
+                    />
+                    {opt.label}
+                  </label>
+                ))}
                 {!isRsvpClosed && !canToggleSetup && (
                   <p className="pl-6 text-xs text-gray-400">
                     出欠を「参加」にすると選択できます
