@@ -140,7 +140,7 @@ const SIDEBAR_ITEMS: {
     requiredPermissions: INTER_TEAM_PERMISSION_GROUPS,
   },
   { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
-  { href: "/settings", label: "設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
+  { href: "/settings", label: "チーム設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
 ];
 
