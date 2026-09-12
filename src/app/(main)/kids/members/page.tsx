@@ -13,7 +13,8 @@ type SortKey = "number" | "grade" | "name";
 type FilterPosition = "all" | string;
 
 export default function MembersPage() {
-  const [sortKey, setSortKey] = useState<SortKey>("number");
+  // デフォルトは学年の降順（同学年は名前の昇順）
+  const [sortKey, setSortKey] = useState<SortKey>("grade");
   const [filterPosition, setFilterPosition] = useState<FilterPosition>("all");
   const [filterGrade, setFilterGrade] = useState<number | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -62,7 +63,11 @@ export default function MembersPage() {
 
     members.sort((a, b) => {
       if (sortKey === "number") return (a.number ?? 0) - (b.number ?? 0);
-      if (sortKey === "grade") return (b.grade ?? 0) - (a.grade ?? 0);
+      if (sortKey === "grade") {
+        // 学年の降順 → 同学年は名前の昇順
+        const gradeDiff = (b.grade ?? 0) - (a.grade ?? 0);
+        if (gradeDiff !== 0) return gradeDiff;
+      }
       return a.name.localeCompare(b.name, "ja");
     });
 
