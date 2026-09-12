@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import DOMPurify from "dompurify";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -31,6 +30,8 @@ import {
   deleteProductImage,
 } from "@/lib/supabase/queries/shop";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { isHtmlLink } from "@/lib/utils/affiliate-html";
+import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
 import type { ShopCategory, ShopProduct, ShopProductImage } from "@/types";
 import {
   AlertDialog,
@@ -235,7 +236,7 @@ export default function AdminShopPage() {
       setProductLinkForms(links.map((l) => ({
         store_name: l.store_name,
         url: l.url,
-        mode: (l.url.trimStart().startsWith("<") ? "html" : "url") as LinkMode,
+        mode: (isHtmlLink(l.url) ? "html" : "url") as LinkMode,
       })));
       setExistingImages(images);
     } catch {
@@ -531,9 +532,9 @@ export default function AdminShopPage() {
                               {link.url.trim() && (
                                 <div>
                                   <p className="mb-1 text-xs font-medium text-gray-500">プレビュー:</p>
-                                  <div
+                                  <AffiliateHtmlBlock
+                                    html={link.url}
                                     className="rounded border border-gray-200 bg-white p-2"
-                                    dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(link.url) }}
                                   />
                                 </div>
                               )}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import DOMPurify from "dompurify";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -15,6 +14,8 @@ import { usePermission } from "@/hooks/usePermission";
 import { getShopProduct, getTeamPinnedProducts, pinProduct, unpinProduct } from "@/lib/supabase/queries/shop";
 import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { isHtmlLink } from "@/lib/utils/affiliate-html";
+import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
 import { supabase } from "@/lib/supabase/client";
 import type { ShopProduct, TeamPinnedProduct } from "@/types";
 
@@ -283,12 +284,9 @@ export default function ProductDetailPage() {
           <div className="space-y-2">
             <h3 className="text-sm font-medium text-gray-900">購入する</h3>
             {links.map((link) =>
-              link.url.trimStart().startsWith("<") ? (
-                <div
-                  key={link.id}
-                  className="flex justify-center overflow-x-auto max-w-full [&_table]:max-w-full [&_div]:max-w-full [&_img]:max-w-full [&_img]:h-auto [&_td]:break-words"
-                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(link.url) }}
-                />
+              isHtmlLink(link.url) ? (
+                // 楽天アフィリエイトなどの HTML ウィジェット（固定幅）を画面幅に収めて表示
+                <AffiliateHtmlBlock key={link.id} html={link.url} className="w-full" />
               ) : (
                 <a
                   key={link.id}
