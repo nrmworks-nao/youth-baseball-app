@@ -357,6 +357,11 @@ export function calculateFieldingStats(
   const fieldingNumber = getFieldingNumber(playerId, lineup);
 
   for (const play of plays) {
+    // 守備成績は自チーム守備時（相手の打席）のプレーからのみ集計する。
+    // 自チーム攻撃時の fielding_sequence は相手野手の守備番号なので、
+    // 同じ守備番号の自チーム選手に刺殺・補殺が付かないようにする
+    if (!play.is_opponent_play) continue;
+
     // 失策
     if (play.error_by === playerId) {
       errors += 1;
