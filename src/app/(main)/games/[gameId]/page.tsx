@@ -89,6 +89,14 @@ export default function GameDetailPage() {
   // 投手成績のある選手
   const pitcherStats = stats.filter((s) => s.innings_pitched > 0);
 
+  // この試合の背番号（game_lineups.game_number があればそちら、なければ登録背番号）
+  const gameNumberByPlayer = new Map<string, number>();
+  for (const l of lineups) {
+    if (l.game_number != null) gameNumberByPlayer.set(l.player_id, l.game_number);
+  }
+  const displayNumber = (playerId: string, fallback: number | null | undefined) =>
+    gameNumberByPlayer.get(playerId) ?? fallback ?? "-";
+
   return (
     <div className="flex flex-col">
       {/* ヘッダー */}
@@ -135,7 +143,12 @@ export default function GameDetailPage() {
               <Badge variant={getGameTypeVariant(game.game_type)}>
                 {getGameTypeLabel(game.game_type)}
               </Badge>
-              <span className="text-xs text-gray-500">
+              {game.tournament_name && (
+                <span className="min-w-0 truncate text-xs font-medium text-gray-700">
+                  {game.tournament_name}
+                </span>
+              )}
+              <span className="shrink-0 text-xs text-gray-500">
                 {game.game_date}
                 {game.start_time && ` ${formatTimeHm(game.start_time)}`}
               </span>
@@ -285,7 +298,7 @@ export default function GameDetailPage() {
                             {playerData?.name ?? "不明"}
                           </span>
                           <span className="ml-1 text-gray-400">
-                            #{playerData?.number ?? "-"}
+                            #{p.game_number ?? playerData?.number ?? "-"}
                           </span>
                         </td>
                       </tr>
@@ -322,7 +335,7 @@ export default function GameDetailPage() {
                         {playerData?.name ?? "不明"}
                       </span>
                       <span className="text-[10px] text-gray-400">
-                        #{playerData?.number ?? "-"}
+                        #{p.game_number ?? playerData?.number ?? "-"}
                       </span>
                     </div>
                   );
@@ -381,7 +394,9 @@ export default function GameDetailPage() {
                             <span className="font-medium text-gray-900">
                               {playerData?.name ?? "不明"}
                             </span>
-                            <span className="ml-1 text-gray-400">#{playerData?.number ?? "-"}</span>
+                            <span className="ml-1 text-gray-400">
+                              #{displayNumber(s.player_id, playerData?.number)}
+                            </span>
                           </td>
                           <td className="px-2 py-1.5 text-center">{s.at_bats}</td>
                           <td className="px-2 py-1.5 text-center font-medium">

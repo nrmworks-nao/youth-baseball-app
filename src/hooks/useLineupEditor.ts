@@ -9,7 +9,11 @@ export interface LineupEntry {
   player_id: string;
   position: string;
   is_starter: boolean;
+  /** この試合の背番号（選手選択時に players.number を初期値として入れ、手動で上書き可能） */
+  game_number?: number;
 }
+
+type LineupFieldValue = string | number | boolean | undefined;
 
 export function useLineupEditor(players: Player[]) {
   const [lineup, setLineup] = useState<LineupEntry[]>(
@@ -22,13 +26,24 @@ export function useLineupEditor(players: Player[]) {
   );
   const [substitutes, setSubstitutes] = useState<LineupEntry[]>([]);
 
+  // 選手を選び直したときは、その選手の登録背番号を試合用背番号の初期値にする
+  const withDefaultNumber = (
+    entry: LineupEntry,
+    field: keyof LineupEntry,
+    value: LineupFieldValue
+  ): LineupEntry => {
+    if (field !== "player_id") return { ...entry, [field]: value };
+    const player = players.find((p) => p.id === value);
+    return { ...entry, player_id: String(value ?? ""), game_number: player?.number ?? undefined };
+  };
+
   const updateLineup = (
     index: number,
     field: keyof LineupEntry,
-    value: string | number | boolean
+    value: LineupFieldValue
   ) => {
     setLineup((prev) =>
-      prev.map((l, i) => (i === index ? { ...l, [field]: value } : l))
+      prev.map((l, i) => (i === index ? withDefaultNumber(l, field, value) : l))
     );
   };
 
@@ -92,10 +107,10 @@ export function useLineupEditor(players: Player[]) {
   const updateSubstitute = (
     index: number,
     field: keyof LineupEntry,
-    value: string | number | boolean
+    value: LineupFieldValue
   ) => {
     setSubstitutes((prev) =>
-      prev.map((s, i) => (i === index ? { ...s, [field]: value } : s))
+      prev.map((s, i) => (i === index ? withDefaultNumber(s, field, value) : s))
     );
   };
 

@@ -113,9 +113,9 @@ export default function ScoresheetGrid({
                       {player.batting_order}.{" "}
                       <span className="text-xs">{displayName}</span>
                     </span>
-                    {playerInfo?.number != null && (
+                    {(player.game_number ?? playerInfo?.number) != null && (
                       <span className="text-[10px] text-gray-400">
-                        #{playerInfo.number}
+                        #{player.game_number ?? playerInfo?.number}
                       </span>
                     )}
                     {playerInfo?.position && (

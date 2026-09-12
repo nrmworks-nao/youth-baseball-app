@@ -95,6 +95,8 @@ export async function createGame(data: {
   start_time?: string;
   venue?: string;
   game_type: string;
+  /** 大会名（大会のときのみ。列未適用の環境で失敗しないよう、値があるときだけ渡す） */
+  tournament_name?: string;
   result?: string;
   score_team?: number;
   score_opponent?: number;
@@ -124,6 +126,8 @@ export async function updateGame(
     start_time: string | null;
     venue: string;
     game_type: string;
+    /** 大会名（null でクリア） */
+    tournament_name: string | null;
     result: string;
     score_team: number;
     score_opponent: number;
@@ -182,10 +186,15 @@ export async function upsertGameLineup(data: {
   batting_order?: number;
   position?: string;
   is_starter?: boolean;
+  /** この試合の背番号（未指定なら列を送らず NULL のまま = players.number を使う） */
+  game_number?: number;
 }) {
+  // game_number は列未適用の環境でも保存できるよう、値があるときだけ送る
+  const { game_number, ...rest } = data;
+  const row = game_number != null ? { ...rest, game_number } : rest;
   const { error } = await supabase
     .from("game_lineups")
-    .upsert(data, { onConflict: "game_id,player_id" });
+    .upsert(row, { onConflict: "game_id,player_id" });
   if (error) throw error;
 }
 

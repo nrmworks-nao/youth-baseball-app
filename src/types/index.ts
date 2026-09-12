@@ -329,6 +329,8 @@ export interface Game {
   live_half?: "top" | "bottom" | null;
   venue?: string;
   game_type: GameType;
+  /** 大会名（game_type が tournament のときのみ入力。20260912000001 で追加） */
+  tournament_name?: string | null;
   result?: GameResult;
   score_team?: number;
   score_opponent?: number;
@@ -372,6 +374,8 @@ export interface GameLineup {
   batting_order?: number;
   position?: string;
   is_starter: boolean;
+  /** この試合で着けた背番号（未設定なら players.number を使う。20260912000001 で追加） */
+  game_number?: number | null;
   created_at: string;
   // 結合データ（Supabase join: players!player_id(...)）
   player?: Player;

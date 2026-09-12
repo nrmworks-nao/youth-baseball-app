@@ -130,6 +130,11 @@ export default function GamesPage() {
                         {game.game_date}
                       </span>
                     </div>
+                    {game.tournament_name && (
+                      <div className="truncate text-xs font-medium text-gray-700">
+                        {game.tournament_name}
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-gray-900">
                         vs {game.opponent_name}

@@ -39,6 +39,7 @@ export default function GameCreatePage() {
     start_time: "",
     venue: "",
     game_type: "practice" as GameType,
+    tournament_name: "",
     result: "",
     score_team: "",
     score_opponent: "",
@@ -170,6 +171,11 @@ export default function GameCreatePage() {
         start_time: formData.start_time || undefined,
         venue: formData.venue || undefined,
         game_type: formData.game_type,
+        // 大会名は大会のときだけ保存（列未適用の環境でも他の種別の登録が失敗しないよう、値があるときのみ渡す）
+        tournament_name:
+          formData.game_type === "tournament" && formData.tournament_name.trim()
+            ? formData.tournament_name.trim()
+            : undefined,
         result: formData.result || undefined,
         score_team: parseInt(formData.score_team) || 0,
         score_opponent: parseInt(formData.score_opponent) || 0,
@@ -191,6 +197,7 @@ export default function GameCreatePage() {
           batting_order: entry.batting_order,
           position: entry.position || undefined,
           is_starter: true,
+          game_number: entry.game_number,
         });
       }
 
@@ -204,6 +211,7 @@ export default function GameCreatePage() {
           batting_order: undefined,
           position: entry.position || undefined,
           is_starter: false,
+          game_number: entry.game_number,
         });
       }
 
@@ -256,6 +264,32 @@ export default function GameCreatePage() {
             <CardTitle className="text-sm">基本情報</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            <Select
+              label="試合種別"
+              value={formData.game_type}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  game_type: e.target.value as GameType,
+                })
+              }
+              options={[
+                { value: "practice", label: "練習試合" },
+                { value: "tournament", label: "大会" },
+                { value: "league", label: "リーグ戦" },
+              ]}
+            />
+            {formData.game_type === "tournament" && (
+              <Input
+                id="game-tournament-name"
+                label="大会名"
+                placeholder="例: ノーブルホームカップ"
+                value={formData.tournament_name}
+                onChange={(e) =>
+                  setFormData({ ...formData, tournament_name: e.target.value })
+                }
+              />
+            )}
             <Input
               label="対戦チーム名"
               placeholder="例: 東京ジュニアーズ"
@@ -288,21 +322,6 @@ export default function GameCreatePage() {
               onChange={(e) =>
                 setFormData({ ...formData, venue: e.target.value })
               }
-            />
-            <Select
-              label="試合種別"
-              value={formData.game_type}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  game_type: e.target.value as GameType,
-                })
-              }
-              options={[
-                { value: "practice", label: "練習試合" },
-                { value: "tournament", label: "大会" },
-                { value: "league", label: "リーグ戦" },
-              ]}
             />
             {/* 先攻・後攻 */}
             <div>
@@ -493,6 +512,9 @@ export default function GameCreatePage() {
                   <th className="w-24 px-1 py-1.5 text-left font-medium text-gray-500">
                     守備位置
                   </th>
+                  <th className="w-16 px-1 py-1.5 text-center font-medium text-gray-500">
+                    背番号
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -538,6 +560,26 @@ export default function GameCreatePage() {
                             </option>
                           ))}
                         </select>
+                      </td>
+                      <td className="px-1 py-1.5">
+                        {/* この試合の背番号（選手選択時に登録背番号を自動入力。大会用に上書き可能） */}
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={999}
+                          aria-label={`${entry.batting_order}番の背番号`}
+                          placeholder="-"
+                          className="w-14 min-h-[44px] rounded border border-gray-200 px-1 py-1 text-center text-xs"
+                          value={entry.game_number ?? ""}
+                          onChange={(e) =>
+                            updateLineup(
+                              i,
+                              "game_number",
+                              e.target.value === "" ? undefined : Number(e.target.value)
+                            )
+                          }
+                        />
                       </td>
                     </tr>
                   );
@@ -599,6 +641,23 @@ export default function GameCreatePage() {
                         </option>
                       ))}
                     </select>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={999}
+                      aria-label="控え選手の背番号"
+                      placeholder="-"
+                      className="w-14 min-h-[44px] rounded border border-gray-200 px-1 py-1 text-center text-xs"
+                      value={sub.game_number ?? ""}
+                      onChange={(e) =>
+                        updateSubstitute(
+                          i,
+                          "game_number",
+                          e.target.value === "" ? undefined : Number(e.target.value)
+                        )
+                      }
+                    />
                     <button
                       onClick={() => handleRemoveSubstitute(i)}
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md bg-red-50 text-red-600 hover:bg-red-100"

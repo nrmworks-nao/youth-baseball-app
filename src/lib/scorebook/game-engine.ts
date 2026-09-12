@@ -953,7 +953,8 @@ export function rebuildStateFromPlays(
   const lineupEntries: LineupEntry[] = lineups.map((l) => ({
     player_id: l.player_id,
     player_name: l.players?.name ?? l.player?.name ?? "",
-    player_number: l.players?.number ?? l.player?.number ?? 0,
+    // この試合の背番号（game_lineups.game_number）があればそちらを使う
+    player_number: l.game_number ?? l.players?.number ?? l.player?.number ?? 0,
     position: l.position ?? l.players?.position ?? "",
     batting_order: l.batting_order ?? 0,
     is_active: l.is_starter,

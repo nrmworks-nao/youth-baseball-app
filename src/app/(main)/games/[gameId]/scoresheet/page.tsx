@@ -71,7 +71,7 @@ function accumulateBatting(
     map.set(l.player_id, {
       player_id: l.player_id,
       name: p.name,
-      number: p.number,
+      number: l.game_number ?? p.number,
       batting_order: l.batting_order ?? 99,
       at_bats: 0,
       hits: 0,
@@ -181,7 +181,10 @@ export default function ScoresheetPage() {
         .map((s) => ({
           player_id: s.player_id,
           name: s.players?.name ?? "不明",
-          number: s.players?.number ?? 0,
+          number:
+            lineups.find((l) => l.player_id === s.player_id)?.game_number ??
+            s.players?.number ??
+            0,
           batting_order:
             lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99,
           at_bats: s.at_bats,

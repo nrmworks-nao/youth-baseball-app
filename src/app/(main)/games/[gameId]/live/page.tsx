@@ -1063,7 +1063,8 @@ export default function LiveScoreBookPage() {
             .map((l) => ({
               id: l.player_id,
               name: l.players?.name ?? "不明",
-              number: l.players?.number ?? null,
+              // この試合の背番号（game_number）があればそちらを表示
+              number: l.game_number ?? l.players?.number ?? null,
               position: l.position ?? null,
             }))
         );
@@ -1071,7 +1072,8 @@ export default function LiveScoreBookPage() {
         const lineupEntries: LineupEntry[] = starters.map((l) => ({
           player_id: l.player_id,
           player_name: l.players?.name ?? "不明",
-          player_number: l.players?.number ?? 0,
+          // この試合の背番号（game_number）があればそちらを表示
+          player_number: l.game_number ?? l.players?.number ?? 0,
           position: l.position ?? "",
           batting_order: l.batting_order ?? 0,
           is_active: true,
