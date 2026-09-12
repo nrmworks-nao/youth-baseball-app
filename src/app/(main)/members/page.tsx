@@ -54,9 +54,10 @@ export default function MembersPage() {
   // 選手フィルタ・ソート
   const [filterPosition, setFilterPosition] = useState<string>("all");
   const [filterGrade, setFilterGrade] = useState<number | null>(null);
+  // 初期表示は学年の降順（上級生を先に）→ 名前の昇順
   const [playerSort1, setPlayerSort1] = useState<PlayerSortKey>("grade");
   const [playerSort2, setPlayerSort2] = useState<PlayerSortKey>("name");
-  const [playerSort1Dir, setPlayerSort1Dir] = useState<SortDirection>("asc");
+  const [playerSort1Dir, setPlayerSort1Dir] = useState<SortDirection>("desc");
   const [playerSort2Dir, setPlayerSort2Dir] = useState<SortDirection>("asc");
 
   // 保護者・スタッフフィルタ・ソート
