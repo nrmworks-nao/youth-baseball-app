@@ -15,6 +15,8 @@ import {
 } from "@/lib/line/liff";
 import type { LoginResult } from "@/lib/line/liff";
 import { supabase } from "@/lib/supabase/client";
+import { isStandaloneDisplayMode } from "@/lib/utils/pwa";
+import { AddToHomeScreenButton } from "@/components/features/auth/add-to-home-screen";
 
 /**
  * 自動ログイン処理全体のウォッチドッグ（ms）。
@@ -67,14 +69,6 @@ async function redirectIfSessionExists(): Promise<boolean> {
   const result = (await res.json()) as { redirectTo?: string };
   window.location.href = resolveLoginDestination(result.redirectTo);
   return true;
-}
-
-/** ホーム画面に追加した PWA（standalone）で開いているか（iOS Safari は navigator.standalone） */
-function isStandaloneDisplayMode(): boolean {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (navigator as unknown as { standalone?: boolean }).standalone === true
-  );
 }
 
 interface DebugInfo {
@@ -441,6 +435,9 @@ export default function LoginPage() {
             ログインすることで利用規約・プライバシーポリシーに同意したものとみなします
           </p>
         </div>
+
+        {/* ホーム画面に追加（standalone 起動時は表示されない。Android はインストール、iOS は手順ガイド） */}
+        <AddToHomeScreenButton />
 
         {/* デバッグ情報 */}
         {process.env.NODE_ENV === "development" && (
