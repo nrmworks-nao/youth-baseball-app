@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
@@ -13,12 +14,14 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useIsWideDesktop } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils/cn";
+import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/utils/member-profile";
 import {
   getPendingMembers,
   approveMember,
   rejectMember,
   getTeamMembers,
   updateMemberRole,
+  updateUserDisplayName,
   updateMemberAdmin,
   deactivateMember,
   countAdmins,
@@ -1432,14 +1435,29 @@ function MemberEditForm({
   const [permissionGroup, setPermissionGroup] = useState(
     member.permission_group
   );
+  const [displayName, setDisplayName] = useState(member.users?.display_name || "");
   const [isSaving, setIsSaving] = useState(false);
   // 保護者紐づけ操作（続柄変更・解除・追加）が処理中の間は保存・キャンセルを無効化する
   const [linksBusy, setLinksBusy] = useState(false);
 
   const handleSave = async () => {
+    const trimmedName = displayName.trim();
+    if (trimmedName.length === 0) {
+      await onError("名前を入力してください");
+      return;
+    }
+    if (trimmedName.length > DISPLAY_NAME_MAX_LENGTH) {
+      await onError(`名前は${DISPLAY_NAME_MAX_LENGTH}文字以内で入力してください`);
+      return;
+    }
     setIsSaving(true);
     try {
+      // 役割の更新
       await updateMemberRole(member.id, permissionGroup);
+      // 名前の更新（変更があるときだけ。列限定の service_role API を経由する）
+      if (trimmedName !== (member.users?.display_name ?? "")) {
+        await updateUserDisplayName(member.team_id, member.user_id, trimmedName);
+      }
       onSave();
     } catch (err) {
       await onError(err instanceof Error ? err.message : "保存に失敗しました");
@@ -1449,9 +1467,15 @@ function MemberEditForm({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium text-gray-900">
-        {member.users?.display_name || "不明"}
-      </p>
+      <Input
+        id={`member-display-name-${member.id}`}
+        label="名前"
+        value={displayName}
+        onChange={(e) => setDisplayName(e.target.value)}
+        placeholder="表示名"
+        maxLength={DISPLAY_NAME_MAX_LENGTH}
+        disabled={isSaving}
+      />
       <Select
         label="役割"
         value={permissionGroup}
@@ -1466,7 +1490,7 @@ function MemberEditForm({
       {showChildLinks && teamId && (
         <>
           <p className="text-xs text-gray-500">
-            紐づけの変更は即時反映されます（保存ボタンは役割の変更にのみ使います）。
+            紐づけの変更は即時反映されます（保存ボタンは名前と役割の変更に使います）。
           </p>
           <MemberChildLinks
             teamId={teamId}

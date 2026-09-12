@@ -247,6 +247,26 @@ export async function getStaffMembers(teamId: string) {
 }
 
 /**
+ * メンバーの表示名（users.display_name）更新（メンバー管理者用）
+ *
+ * users の UPDATE ポリシーは本人のみのため、列を display_name に限定した
+ * service_role API（/api/teams/members/display-name）を経由する。
+ * 呼び出し側は director / president / vice_president / is_admin（canManageMembersPage）に限られる。
+ */
+export async function updateUserDisplayName(
+  teamId: string,
+  userId: string,
+  displayName: string
+): Promise<void> {
+  await callApi(
+    "/api/teams/members/display-name",
+    "PUT",
+    { teamId, userId, displayName },
+    "名前の更新に失敗しました"
+  );
+}
+
+/**
  * スタッフプロフィール（経験・意気込み）更新
  *
  * team_members への直接 update は RLS に自己更新枝がなく無音で0件更新になるため、
