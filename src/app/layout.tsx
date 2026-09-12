@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "野球チーム",
+    title: "Youth Baseball Team Hub",
   },
   formatDetection: {
     telephone: false,

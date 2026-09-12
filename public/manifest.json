@@ -1,6 +1,6 @@
 {
   "name": "Youth Baseball Team Hub",
-  "short_name": "野球チーム",
+  "short_name": "Youth Baseball",
   "description": "少年野球チーム管理WEBアプリ",
   "start_url": "/home",
   "display": "standalone",
