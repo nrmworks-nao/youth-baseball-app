@@ -1,6 +1,7 @@
 import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
 import { stripExif } from "@/lib/utils/image-resize";
+import { getJstStartOfToday } from "@/lib/utils/datetime";
 import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
 
 /** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
@@ -26,26 +27,26 @@ export async function getEvents(teamId: string) {
   return data as Event[];
 }
 
-/** 直近のイベント取得 */
+/** 直近のイベント取得（JST の今日 00:00 以降。開始時刻を過ぎた今日の予定も含む） */
 export async function getUpcomingEvents(teamId: string, limit = 3) {
   const { data, error } = await supabase
     .from("events")
     .select("*")
     .eq("team_id", teamId)
-    .gte("start_at", new Date().toISOString())
+    .gte("start_at", getJstStartOfToday().toISOString())
     .order("start_at", { ascending: true })
     .limit(limit);
   if (error) throw error;
   return data as Event[];
 }
 
-/** ホーム画面用: 集合情報を含む直近のイベント取得 */
+/** ホーム画面用: 集合情報を含む直近のイベント取得（JST の今日 00:00 以降。開始時刻を過ぎた今日の予定も含む） */
 export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
   const { data, error } = await supabase
     .from("events")
     .select("id, title, event_type, start_at, is_all_day, location, meeting_time, meeting_place")
     .eq("team_id", teamId)
-    .gte("start_at", new Date().toISOString())
+    .gte("start_at", getJstStartOfToday().toISOString())
     .order("start_at", { ascending: true })
     .limit(limit);
   if (error) throw error;

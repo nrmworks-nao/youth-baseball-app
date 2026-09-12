@@ -18,6 +18,7 @@ import {
   formatJstDateShort,
   formatJstTime,
   getJstParts,
+  getJstStartOfToday,
   WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
 import {
@@ -47,8 +48,12 @@ function getFirstDayOfMonth(year: number, month: number) {
   return new Date(year, month, 1).getDay();
 }
 
+/**
+ * 過去のイベントか（JST 基準で「昨日以前」のみ過去扱い）
+ * 今日のイベントは開始時刻を過ぎていてもグレー表示にしない
+ */
 function isPastEvent(startAt: string) {
-  return new Date(startAt) < new Date();
+  return new Date(startAt) < getJstStartOfToday();
 }
 
 

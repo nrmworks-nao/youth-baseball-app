@@ -45,6 +45,18 @@ export function fromJstWallClock(wallClock: Date): Date {
   return new Date(wallClock.getTime() - JST_OFFSET_MS);
 }
 
+/**
+ * JST の「今日 00:00」を UTC の絶対時刻（Date）で返す
+ *
+ * サーバー・端末のタイムゾーンに依存せず、JST 基準で「今日以降」のフィルタを行うために使う。
+ * 例: 2026-09-12 10:00 JST に呼ぶと 2026-09-11T15:00:00.000Z（= 2026-09-12 00:00 JST）
+ */
+export function getJstStartOfToday(now: Date = new Date()): Date {
+  const w = toJstWallClock(now);
+  w.setUTCHours(0, 0, 0, 0);
+  return fromJstWallClock(w);
+}
+
 /** UTC の絶対時刻を JST の壁時計成分に分解する（month は 1 始まり、weekday は 0=日） */
 export function getJstParts(value: string | Date): {
   year: number;
