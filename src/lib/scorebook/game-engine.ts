@@ -108,6 +108,18 @@ function getActiveLineup(state: LiveGameState): LineupEntry[] {
   return state.currentBattingOrder.filter((e) => e.is_active);
 }
 
+/**
+ * 打席が継続するプレー（打者が変わらない）かどうか
+ * 盗塁・盗塁死は走者のプレー、相手投手交代は打席途中の特殊プレーで、いずれも打順を進めない
+ */
+export function isAtBatContinuing(result: PlayResult): boolean {
+  return (
+    result === "stolen_base" ||
+    result === "caught_stealing" ||
+    result === "opponent_pitcher_change"
+  );
+}
+
 // ============================================================
 // createInitialState
 // ============================================================
@@ -147,6 +159,9 @@ export function createInitialState(
     currentPitcherId: startingPitcher?.player_id ?? "",
     pitchCountInGame: 0,
     pitchesThisAtBat: 0,
+    opponentPitcherId: "",
+    opponentPitcherName: "",
+    opponentPitchCount: 0,
     totalInnings,
     isHome,
     playNumber: 1,
@@ -575,6 +590,8 @@ export function recordAtBatResult(
     runners: finalRunners,
     scoreTeam: newScoreTeam,
     pitchesThisAtBat: 0,
+    // 自チームの打席の投球は相手投手の投球数に加える
+    opponentPitchCount: state.opponentPitchCount + pitchCount,
     playNumber: state.playNumber + 1,
     currentBatterIndex: newBatterIndex,
   };
@@ -645,7 +662,10 @@ export function recordOpponentAtBat(
 // ============================================================
 
 /**
- * 盗塁を記録する
+ * 盗塁を記録する（走者1人分）
+ * 進塁先に別の走者が残っている場合は上書きせず動かさない
+ * （2塁・3塁の走者のうち2塁走者だけが盗塁したケースで3塁走者が消えるのを防ぐ。
+ *   複数走者の同時盗塁は recordStolenBases が3塁側から順に適用する）
  */
 export function recordStolenBase(
   state: LiveGameState,
@@ -657,15 +677,17 @@ export function recordStolenBase(
 
   if (success) {
     // 走者を1塁進める
-    if (runners.second === runnerId) {
+    if (runners.third === runnerId) {
+      // 3塁走者が本盗（ホームスチール）
+      runners.third = null;
+    } else if (runners.second === runnerId) {
+      if (runners.third !== null) return state;
       runners.second = null;
       runners.third = runnerId;
     } else if (runners.first === runnerId) {
+      if (runners.second !== null) return state;
       runners.first = null;
       runners.second = runnerId;
-    } else if (runners.third === runnerId) {
-      // 3塁走者が本盗（ホームスチール）
-      runners.third = null;
     }
   } else {
     // 盗塁死：走者を除去、アウト +1
@@ -676,6 +698,149 @@ export function recordStolenBase(
   }
 
   return { ...state, runners, outs };
+}
+
+/** 盗塁モーダルでの走者ごとの選択 */
+export interface StolenBaseSelection {
+  runnerId: string;
+  result: "stolen" | "caught";
+}
+
+/**
+ * 選択した走者の盗塁・盗塁死をまとめて記録し、新しい状態と DB 保存用のプレー（走者ごと）を返す
+ *
+ * - 3塁 → 2塁 → 1塁の順に適用し、先頭走者が空けた塁へ後続が進めるようにする（ダブルスチール対応）
+ * - 走者の得点（本盗）は走者の得点として自チームスコアに加える（打点は付かない）
+ * - プレーの batter_id には盗塁した走者を入れる（成績集計で走者に盗塁を付けるため）。
+ *   打席は継続中なので打者・打順は進めない
+ */
+export function recordStolenBases(
+  state: LiveGameState,
+  selections: StolenBaseSelection[]
+): { newState: LiveGameState; plays: Array<Omit<PlayByPlay, "id" | "created_at">> } {
+  const baseOf = (runners: RunnerState, runnerId: string): 1 | 2 | 3 | null =>
+    runners.third === runnerId
+      ? 3
+      : runners.second === runnerId
+        ? 2
+        : runners.first === runnerId
+          ? 1
+          : null;
+
+  const ordered = [...selections]
+    .map((sel) => ({ ...sel, base: baseOf(state.runners, sel.runnerId) }))
+    .filter((sel): sel is StolenBaseSelection & { base: 1 | 2 | 3 } => sel.base !== null)
+    .sort((a, b) => b.base - a.base);
+
+  const plays: Array<Omit<PlayByPlay, "id" | "created_at">> = [];
+  let current = state;
+  for (const sel of ordered) {
+    const success = sel.result === "stolen";
+    const moved = recordStolenBase(current, sel.runnerId, success);
+    if (moved === current) continue; // 進塁先が塞がっていて動けなかった
+
+    // 本盗（3塁走者の盗塁成功）は得点
+    const scored = success && sel.base === 3 ? 1 : 0;
+    const next: LiveGameState = {
+      ...moved,
+      scoreTeam: moved.scoreTeam + scored,
+      playNumber: current.playNumber + 1,
+    };
+
+    const runnerEntry = current.currentBattingOrder.find((e) => e.player_id === sel.runnerId);
+    plays.push({
+      game_id: current.gameId,
+      team_id: current.teamId,
+      inning: current.currentInning,
+      inning_half: current.currentHalf,
+      play_number: current.playNumber,
+      batter_id: sel.runnerId,
+      pitcher_id: current.currentPitcherId,
+      batting_order: runnerEntry?.batting_order ?? 0,
+      play_result: success ? "stolen_base" : "caught_stealing",
+      balls_before: current.balls,
+      strikes_before: current.strikes,
+      outs_before: current.outs,
+      runners_before: { ...current.runners },
+      runners_after: { ...next.runners },
+      outs_after: next.outs,
+      score_team_after: next.scoreTeam,
+      score_opponent_after: next.scoreOpponent,
+      rbis: 0,
+      pitch_count: 0,
+    });
+    current = next;
+  }
+
+  return { newState: current, plays };
+}
+
+// ============================================================
+// 相手投手（自チーム攻撃時）
+// ============================================================
+
+/** プレー記録に残す相手投手交代の識別子（result_detail に "名前" を保存） */
+export function recordOpponentPitcherChange(
+  state: LiveGameState,
+  pitcherName: string
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
+  const name = pitcherName.trim();
+  const batter = getCurrentBatter(state);
+  const play: Omit<PlayByPlay, "id" | "created_at"> = {
+    game_id: state.gameId,
+    team_id: state.teamId,
+    inning: state.currentInning,
+    inning_half: state.currentHalf,
+    play_number: state.playNumber,
+    // 打席途中の特殊プレー。players FK のため打者（いなければ自チーム投手）をプレースホルダに入れる
+    batter_id: batter?.player_id ?? state.currentPitcherId,
+    pitcher_id: state.currentPitcherId,
+    batting_order: batter?.batting_order ?? 0,
+    play_result: "opponent_pitcher_change",
+    balls_before: state.balls,
+    strikes_before: state.strikes,
+    outs_before: state.outs,
+    runners_before: { ...state.runners },
+    runners_after: { ...state.runners },
+    outs_after: state.outs,
+    score_team_after: state.scoreTeam,
+    score_opponent_after: state.scoreOpponent,
+    rbis: 0,
+    pitch_count: 0,
+    notes: name || undefined,
+  };
+  const newState: LiveGameState = {
+    ...state,
+    // 識別子は保存後にプレーの id へ差し替える（deriveOpponentPitcher と同じ値になる）
+    opponentPitcherId: `pending-${state.playNumber}`,
+    opponentPitcherName: name,
+    opponentPitchCount: 0,
+    playNumber: state.playNumber + 1,
+  };
+  return { newState, play };
+}
+
+/**
+ * プレー記録から相手投手の状態（名前・投球数）を復元する（再開・取消後の再計算用）
+ * 最後の相手投手交代以降に確定した自チーム打席の pitch_count を投球数とする
+ */
+export function deriveOpponentPitcher(
+  plays: PlayByPlay[]
+): Pick<LiveGameState, "opponentPitcherId" | "opponentPitcherName" | "opponentPitchCount"> {
+  let id = "";
+  let name = "";
+  let count = 0;
+  for (const play of plays) {
+    if (play.play_result === "opponent_pitcher_change") {
+      id = play.id ?? `change-${play.play_number}`;
+      name = play.notes ?? "";
+      count = 0;
+      continue;
+    }
+    if (play.is_opponent_play) continue;
+    count += play.pitch_count;
+  }
+  return { opponentPitcherId: id, opponentPitcherName: name, opponentPitchCount: count };
 }
 
 // ============================================================
@@ -889,10 +1054,9 @@ export function undoLastPlay(
 ): LiveGameState {
   const active = getActiveLineup(state);
 
-  // 取り消すプレーの打者に戻す（盗塁系は打席継続中なので打者は変わらない。
+  // 取り消すプレーの打者に戻す（盗塁系・相手投手交代は打席継続中なので打者は変わらない。
   // 相手打席の取り消しでは自チームの打順は動かない）
-  const atBatContinues =
-    lastPlay.play_result === "stolen_base" || lastPlay.play_result === "caught_stealing";
+  const atBatContinues = isAtBatContinuing(lastPlay.play_result);
   let prevBatterIndex = state.currentBatterIndex;
   if (!atBatContinues && !lastPlay.is_opponent_play && active.length > 0) {
     const batterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
@@ -931,6 +1095,11 @@ export function undoLastPlay(
     pitchCountInGame: lastPlay.is_opponent_play
       ? Math.max(0, state.pitchCountInGame - lastPlay.pitch_count)
       : state.pitchCountInGame,
+    // 自チーム打席の投球数は相手投手の投球数から差し引く
+    // （相手投手交代の取り消しは前の投手に戻す必要があるため、呼び出し側が deriveOpponentPitcher で再計算する）
+    opponentPitchCount: lastPlay.is_opponent_play
+      ? state.opponentPitchCount
+      : Math.max(0, state.opponentPitchCount - lastPlay.pitch_count),
     pitchesThisAtBat: 0,
     playNumber: Math.max(1, state.playNumber - 1),
   };
@@ -1057,20 +1226,21 @@ export function rebuildStateFromPlays(
     lastPlay?.score_opponent_after ?? 0
   );
 
-  // 打者インデックス: 最後に打席を完了した自チーム打者の次。盗塁系は打席継続中なので進めない。
-  // 相手打席（batter_id は自チーム投手のプレースホルダ）は打順の判定に使わない
+  // 打者インデックス: 最後に打席を完了した自チーム打者の次。
+  // 盗塁系（batter_id は走者）・相手投手交代は打席継続中のプレーなので判定に使わない。
+  // 相手打席（batter_id は自チーム投手のプレースホルダ）も打順の判定に使わない
   const active = state.currentBattingOrder.filter((e) => e.is_active);
   let currentBatterIndex = state.currentBatterIndex;
-  const lastTeamPlay = [...plays].reverse().find((p) => !p.is_opponent_play) ?? null;
-  if (lastTeamPlay && active.length > 0) {
-    const lastBatterIndex = active.findIndex((e) => e.player_id === lastTeamPlay.batter_id);
+  const lastCompletedAtBat =
+    [...plays]
+      .reverse()
+      .find((p) => !p.is_opponent_play && !isAtBatContinuing(p.play_result)) ?? null;
+  if (lastCompletedAtBat && active.length > 0) {
+    const lastBatterIndex = active.findIndex(
+      (e) => e.player_id === lastCompletedAtBat.batter_id
+    );
     if (lastBatterIndex >= 0) {
-      const atBatContinues =
-        lastTeamPlay.play_result === "stolen_base" ||
-        lastTeamPlay.play_result === "caught_stealing";
-      currentBatterIndex = atBatContinues
-        ? lastBatterIndex
-        : (lastBatterIndex + 1) % active.length;
+      currentBatterIndex = (lastBatterIndex + 1) % active.length;
     }
   }
 
@@ -1092,6 +1262,8 @@ export function rebuildStateFromPlays(
       .filter((p) => p.is_opponent_play)
       .reduce((sum, p) => sum + p.pitch_count, 0),
     pitchesThisAtBat: 0,
+    // 相手投手（名前・投球数）はプレー記録の相手投手交代から復元する
+    ...deriveOpponentPitcher(plays),
     playNumber: (lastPlay?.play_number ?? 0) + 1,
   };
 }

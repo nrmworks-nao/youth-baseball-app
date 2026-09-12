@@ -50,7 +50,18 @@ interface PlayByPlayRow {
 
 const EMPTY_RUNNERS: RunnerState = { first: null, second: null, third: null };
 
+/** result_detail が守備経過（"6-4-3" 形式）かどうか。それ以外は補足（notes）として扱う */
+function looksLikeFieldingSequence(value: string | null): value is string {
+  return value != null && /^\d+(-\d+)*$/.test(value);
+}
+
 function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
+  // result_detail は旧行では fielding_sequence の複製、特殊プレー（相手投手交代・相手の盗塁）では補足文字列
+  const fieldingDetail = looksLikeFieldingSequence(row.result_detail) ? row.result_detail : null;
+  const notes =
+    row.result_detail != null && !looksLikeFieldingSequence(row.result_detail)
+      ? row.result_detail
+      : undefined;
   return {
     id: row.id,
     game_id: row.game_id,
@@ -72,8 +83,9 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
     score_opponent_after: row.score_opponent_after ?? 0,
     rbis: row.rbi,
     pitch_count: row.pitch_count,
-    fielding_sequence: row.fielding_sequence ?? row.result_detail ?? undefined,
+    fielding_sequence: row.fielding_sequence ?? fieldingDetail ?? undefined,
     error_by: row.error_by ?? undefined,
+    notes,
     is_opponent_play: row.is_opponent_play ?? false,
     created_at: row.created_at,
     batter: row.batter ?? undefined,
@@ -114,7 +126,8 @@ function playByPlayToRow(
     pitcher_id: play.pitcher_id,
     batting_order: play.batting_order,
     result: play.play_result,
-    result_detail: play.fielding_sequence ?? null,
+    // 補足（相手投手名・相手の盗塁の塁）があればそれを、なければ守備経過を result_detail に残す
+    result_detail: play.notes ?? play.fielding_sequence ?? null,
     bases_reached: derived.bases_reached,
     rbi: play.rbis,
     scored: derived.scored,

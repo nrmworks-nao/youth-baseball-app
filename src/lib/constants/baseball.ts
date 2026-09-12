@@ -44,6 +44,8 @@ export const PLAY_RESULTS = {
   dropped_third: { label: "振り逃げ", short: "VK", category: "out" as const, bases: 1 },
   stolen_base: { label: "盗塁", short: "SB", category: "other" as const, bases: 0 },
   caught_stealing: { label: "盗塁死", short: "CS", category: "out" as const, bases: 0 },
+  // 打席結果ではない特殊プレー（ライブ入力の復元用。成績・スコアシートでは除外する）
+  opponent_pitcher_change: { label: "相手投手交代", short: "P交", category: "other" as const, bases: 0 },
 } as const;
 
 export type PlayResultKey = keyof typeof PLAY_RESULTS;
@@ -61,3 +63,12 @@ export const PITCH_BUTTONS = [
 export const FIELDING_NUMBERS: Record<string, number> = {
   P: 1, C: 2, "1B": 3, "2B": 4, "3B": 5, SS: 6, LF: 7, CF: 8, RF: 9,
 };
+
+/**
+ * 投手の1日の投球数制限（球）
+ * 学童野球（全日本軟式野球連盟）の規定に合わせたアプリ内定数。将来はチーム設定へ移行する
+ */
+export const PITCH_COUNT_LIMIT = 70;
+
+/** 投球数制限の警告を出す残り球数（残りがこの値以下で警告色） */
+export const PITCH_COUNT_WARNING_THRESHOLD = 10;

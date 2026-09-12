@@ -187,14 +187,17 @@ export function calculateBattingStats(
           sacrifice_flies += 1;
           rbis += play.rbis;
           break;
-        // 盗塁・盗塁死は打者としてはカウントしない
+        // 盗塁・盗塁死は打者としてはカウントしない（batter_id には盗塁した走者が入る）
         case "stolen_base":
         case "caught_stealing":
+          break;
+        // 相手投手交代は特殊プレー（打席結果ではない）
+        case "opponent_pitcher_change":
           break;
       }
     }
 
-    // 盗塁：打者ではなく走者として（簡略化: batter_id を盗塁した選手として扱う）
+    // 盗塁：batter_id に入っている走者に付ける
     if (play.play_result === "stolen_base" && play.batter_id === playerId) {
       stolen_bases += 1;
     }

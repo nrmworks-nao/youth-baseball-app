@@ -23,7 +23,9 @@ import {
   createInitialState,
   recordPitch,
   recordAtBatResult,
-  recordStolenBase,
+  recordStolenBases,
+  recordOpponentPitcherChange,
+  deriveOpponentPitcher,
   recordSubstitution,
   recordOpponentRun,
   recordOpponentAtBat,
@@ -35,6 +37,11 @@ import {
   undoLastPlay,
   rebuildStateFromPlays,
 } from "@/lib/scorebook/game-engine";
+import type { StolenBaseSelection } from "@/lib/scorebook/game-engine";
+import {
+  PITCH_COUNT_LIMIT,
+  PITCH_COUNT_WARNING_THRESHOLD,
+} from "@/lib/constants/baseball";
 import { aggregateAllStats, toPlayerGameStats } from "@/lib/scorebook/stats-calculator";
 import {
   savePlayByPlay,
@@ -90,6 +97,7 @@ const PLAY_RESULT_LABEL: Record<PlayResult, string> = {
   dropped_third: "振り逃げ",
   stolen_base: "盗塁",
   caught_stealing: "盗塁死",
+  opponent_pitcher_change: "相手投手交代",
 };
 
 const BASE_LABELS: Record<number, string> = {
@@ -766,6 +774,178 @@ function SubstitutionModal({
 }
 
 // ============================================================
+// StolenBaseModal（自チーム攻撃時: 走者ごとに盗塁・盗塁死・動かないを選ぶ）
+// ============================================================
+
+type StolenBaseChoice = "stolen" | "caught" | "stay";
+
+interface StolenBaseModalProps {
+  runners: LiveGameState["runners"];
+  getRunnerName: (id: string | null) => string;
+  onConfirm: (selections: StolenBaseSelection[]) => void;
+  onCancel: () => void;
+}
+
+function StolenBaseModal({ runners, getRunnerName, onConfirm, onCancel }: StolenBaseModalProps) {
+  // 先頭走者（3塁）から順に並べる
+  const entries = (
+    [
+      { base: 3, runnerId: runners.third },
+      { base: 2, runnerId: runners.second },
+      { base: 1, runnerId: runners.first },
+    ] as Array<{ base: 1 | 2 | 3; runnerId: string | null }>
+  ).filter((e): e is { base: 1 | 2 | 3; runnerId: string } => e.runnerId !== null);
+
+  const [choices, setChoices] = useState<Record<string, StolenBaseChoice>>(() => {
+    const init: Record<string, StolenBaseChoice> = {};
+    for (const e of entries) init[e.runnerId] = "stay";
+    // 走者が1人だけならその走者の盗塁を初期選択にする
+    if (entries.length === 1) init[entries[0].runnerId] = "stolen";
+    return init;
+  });
+
+  const options: Array<{ value: StolenBaseChoice; label: string; activeClass: string }> = [
+    { value: "stolen", label: "盗塁", activeClass: "bg-green-600 text-white" },
+    { value: "caught", label: "盗塁死", activeClass: "bg-orange-600 text-white" },
+    { value: "stay", label: "動かない", activeClass: "bg-gray-700 text-white" },
+  ];
+
+  const selections: StolenBaseSelection[] = entries
+    .filter((e) => choices[e.runnerId] !== "stay")
+    .map((e) => ({
+      runnerId: e.runnerId,
+      result: choices[e.runnerId] === "caught" ? "caught" : "stolen",
+    }));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end bg-black/50"
+      role="dialog"
+      aria-modal="true"
+      aria-label="盗塁の記録"
+    >
+      <div className="w-full rounded-t-2xl bg-white p-4 pb-8">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-base font-bold text-gray-900">盗塁を記録</h3>
+          <button
+            onClick={onCancel}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-gray-500"
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="mb-3 text-xs text-gray-500">
+          走者ごとに結果を選んでください（複数走者の同時盗塁も記録できます。進塁先に走者が残る場合は動けません）
+        </p>
+        <div className="space-y-3">
+          {entries.map((e) => (
+            <div key={e.runnerId} className="rounded-lg border border-gray-200 p-3">
+              <div className="mb-2 text-sm font-medium text-gray-700">
+                {BASE_LABELS[e.base]}: {getRunnerName(e.runnerId)}
+              </div>
+              <div
+                role="radiogroup"
+                aria-label={`${BASE_LABELS[e.base]}走者の結果`}
+                className="grid grid-cols-3 gap-1.5"
+              >
+                {options.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={choices[e.runnerId] === opt.value}
+                    onClick={() =>
+                      setChoices((prev) => ({ ...prev, [e.runnerId]: opt.value }))
+                    }
+                    className={`min-h-[44px] rounded-md text-sm font-medium transition-colors ${
+                      choices[e.runnerId] === opt.value
+                        ? opt.activeClass
+                        : "bg-gray-100 text-gray-700"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        {entries.length === 0 && (
+          <p className="py-4 text-center text-sm text-gray-500">走者がいません</p>
+        )}
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <Button variant="outline" onClick={onCancel}>キャンセル</Button>
+          <Button
+            onClick={() => onConfirm(selections)}
+            disabled={selections.length === 0}
+            className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
+          >
+            記録
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// OpponentPitcherModal（自チーム攻撃時: 相手投手の交代）
+// ============================================================
+
+interface OpponentPitcherModalProps {
+  currentName: string;
+  onConfirm: (name: string) => void;
+  onCancel: () => void;
+}
+
+function OpponentPitcherModal({ currentName, onConfirm, onCancel }: OpponentPitcherModalProps) {
+  const [name, setName] = useState("");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="相手投手交代"
+    >
+      <div className="w-full max-w-sm rounded-t-2xl bg-white p-6 sm:rounded-2xl">
+        <h3 className="text-base font-bold text-gray-900">相手投手交代</h3>
+        <p className="mt-1 text-xs text-gray-500">
+          現在: {currentName || "相手投手"}。交代すると投球数を0から数え直します。
+        </p>
+        <label
+          htmlFor="opponent-pitcher-name"
+          className="mt-4 block text-xs font-medium text-gray-600"
+        >
+          新しい投手名（任意。空欄なら「相手投手」と表示）
+        </label>
+        <input
+          id="opponent-pitcher-name"
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="例: 山田"
+          maxLength={30}
+          className="mt-1 w-full min-h-[44px] rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+        />
+        <div className="mt-5 flex gap-3">
+          <Button variant="outline" className="min-h-[44px] flex-1" onClick={onCancel}>
+            キャンセル
+          </Button>
+          <Button
+            className="min-h-[44px] flex-1 bg-green-600 hover:bg-green-700 text-white"
+            onClick={() => onConfirm(name)}
+          >
+            交代
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
 // ShareModal
 // ============================================================
 
@@ -957,6 +1137,8 @@ export default function LiveScoreBookPage() {
   const [showRunnerModal, setShowRunnerModal] = useState(false);
   const [showFieldingModal, setShowFieldingModal] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
+  const [showStolenBaseModal, setShowStolenBaseModal] = useState(false);
+  const [showOpponentPitcherModal, setShowOpponentPitcherModal] = useState(false);
   const [showMenuModal, setShowMenuModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [pendingResult, setPendingResult] = useState<PlayResult | null>(null);
@@ -1594,48 +1776,73 @@ export default function LiveScoreBookPage() {
     setPendingAutoResult(null);
   }, [pendingAutoResult]);
 
-  // ---- 盗塁ハンドラ ----
-  const handleStolenBase = useCallback(
-    async (success: boolean) => {
-      if (!gameState || !currentTeam || isSaving) return;
-      const runnerId =
-        gameState.runners.first ??
-        gameState.runners.second ??
-        gameState.runners.third ??
-        null;
-      if (!runnerId) return;
+  // ---- 盗塁ハンドラ（モーダルで選んだ走者だけを記録。複数走者は3塁側から順に適用） ----
+  const handleStolenBaseConfirm = useCallback(
+    async (selections: StolenBaseSelection[]) => {
+      setShowStolenBaseModal(false);
+      if (!gameState || isSaving || selections.length === 0) return;
+      const { newState, plays } = recordStolenBases(gameState, selections);
+      if (plays.length === 0) return;
 
       setIsSaving(true);
+      const savedPlays: PlayByPlay[] = [];
       try {
-        const newState = recordStolenBase(gameState, runnerId, success);
+        for (const play of plays) {
+          savedPlays.push(await savePlayByPlay(play));
+        }
+        const nextPlays = [...allPlays, ...savedPlays];
         setGameState(newState);
+        setAllPlays(nextPlays);
 
-        const currentBatter =
-          gameState.currentBattingOrder[
-            gameState.currentBatterIndex % gameState.currentBattingOrder.length
-          ];
-        const play: Omit<PlayByPlay, "id" | "created_at"> = {
-          game_id: gameId,
-          team_id: currentTeam.id,
-          inning: gameState.currentInning,
-          inning_half: gameState.currentHalf,
-          play_number: gameState.playNumber,
-          batter_id: currentBatter?.player_id ?? "",
-          pitcher_id: gameState.currentPitcherId,
-          batting_order: currentBatter?.batting_order ?? 0,
-          play_result: success ? "stolen_base" : "caught_stealing",
-          balls_before: gameState.balls,
-          strikes_before: gameState.strikes,
-          outs_before: gameState.outs,
-          runners_before: { ...gameState.runners },
-          runners_after: newState.runners,
-          outs_after: newState.outs,
-          score_team_after: newState.scoreTeam,
-          score_opponent_after: newState.scoreOpponent,
-          rbis: 0,
-          pitch_count: 0,
-        };
+        // 盗塁死で3アウトになった場合は打席結果と同様に攻守交代・試合終了判定を行う
+        if (newState.outs >= 3) {
+          if (isGameOver(newState)) {
+            await handleGameEnd(newState, nextPlays);
+            return;
+          }
+          const advanced = advanceInning(newState);
+          setGameState(advanced);
+          await persistLineScore(advanced).catch(() => {});
+        } else if (newState.scoreTeam !== gameState.scoreTeam) {
+          // 本盗で得点した場合は得点欄を同期する
+          await persistLineScore(newState).catch(() => {});
+        }
+      } catch (err) {
+        // 途中まで保存できた場合は、その分だけ画面に反映して DB との整合を保つ
+        if (savedPlays.length > 0) {
+          const last = savedPlays[savedPlays.length - 1];
+          setGameState({
+            ...gameState,
+            runners: { ...last.runners_after },
+            outs: last.outs_after,
+            scoreTeam: last.score_team_after,
+            playNumber: gameState.playNumber + savedPlays.length,
+          });
+          setAllPlays((prev) => [...prev, ...savedPlays]);
+        }
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [gameState, allPlays, isSaving, handleGameEnd, persistLineScore]
+  );
+
+  // ---- 相手投手交代（自チーム攻撃時） ----
+  // プレー記録にも残し、中断→再開時に投手名・投球数を復元できるようにする
+  const handleOpponentPitcherChange = useCallback(
+    async (name: string) => {
+      setShowOpponentPitcherModal(false);
+      if (!gameState || isSaving) return;
+      setIsSaving(true);
+      try {
+        const { newState, play } = recordOpponentPitcherChange(gameState, name);
         const savedPlay = await savePlayByPlay(play);
+        // 識別子は復元時（deriveOpponentPitcher）と同じくプレーの id にそろえる
+        setGameState({
+          ...newState,
+          opponentPitcherId: savedPlay.id ?? newState.opponentPitcherId,
+        });
         setAllPlays((prev) => [...prev, savedPlay]);
       } catch (err) {
         setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
@@ -1643,7 +1850,7 @@ export default function LiveScoreBookPage() {
         setIsSaving(false);
       }
     },
-    [gameState, currentTeam, gameId, isSaving]
+    [gameState, isSaving]
   );
 
   // ---- Undo ----
@@ -1654,9 +1861,15 @@ export default function LiveScoreBookPage() {
     setIsSaving(true);
     try {
       await deletePlayByPlay(lastPlay.id);
-      const newState = undoLastPlay(gameState, lastPlay);
+      const remaining = allPlays.slice(0, -1);
+      const undone = undoLastPlay(gameState, lastPlay);
+      // 相手投手交代を取り消した場合は、残りの記録から前の投手（名前・投球数）を復元する
+      const newState =
+        lastPlay.play_result === "opponent_pitcher_change"
+          ? { ...undone, ...deriveOpponentPitcher(remaining) }
+          : undone;
       setGameState(newState);
-      setAllPlays((prev) => prev.slice(0, -1));
+      setAllPlays(remaining);
       // 3アウト目の取り消しで半イニングが戻ることがあるため、得点欄は常に同期する
       await persistLineScore(newState).catch(() => {});
     } catch (err) {
@@ -1808,6 +2021,18 @@ export default function LiveScoreBookPage() {
   const opponent = gameData?.opponent_name ?? "相手";
   // 保存中、または三振・四球の確認ダイアログ表示中は他の操作を受け付けない
   const inputLocked = isSaving || pendingAutoResult !== null;
+  // 自チーム投手の投球数と制限（学童野球の1日の投球数制限。残り10球以内で警告、到達でアラート）
+  const ourPitchCount = gameState.pitchCountInGame + gameState.pitchesThisAtBat;
+  const pitchesRemaining = Math.max(0, PITCH_COUNT_LIMIT - ourPitchCount);
+  const pitchLimitReached = ourPitchCount >= PITCH_COUNT_LIMIT;
+  const pitchLimitNear = !pitchLimitReached && pitchesRemaining <= PITCH_COUNT_WARNING_THRESHOLD;
+  const pitchCountClass = pitchLimitReached
+    ? "text-red-600"
+    : pitchLimitNear
+      ? "text-orange-600"
+      : "text-gray-900";
+  // 相手投手の投球数（確定した打席の合計 + 現在の打席）
+  const opponentPitchCount = gameState.opponentPitchCount + gameState.pitchesThisAtBat;
   // 先攻（is_home=false）は表、後攻（is_home=true）は裏が自チームの攻撃
   const teamBatting = isTeamBatting(gameState.currentHalf, gameState.isHome);
   const halfRuns = getCurrentHalfRuns(gameState);
@@ -1883,12 +2108,27 @@ export default function LiveScoreBookPage() {
                 </p>
               </div>
               <div className="shrink-0 text-right" role="status">
-                <div className="text-2xl font-bold text-gray-900">
-                  {gameState.pitchCountInGame + gameState.pitchesThisAtBat}
-                </div>
+                <div className={`text-2xl font-bold ${pitchCountClass}`}>{ourPitchCount}</div>
                 <div className="text-xs text-gray-500">本日の投球数</div>
+                <div className={`text-xs font-bold ${pitchCountClass}`}>
+                  残り {pitchesRemaining} 球
+                  <span className="ml-1 font-normal text-gray-400">/ {PITCH_COUNT_LIMIT}球</span>
+                </div>
               </div>
             </div>
+            {pitchLimitReached && (
+              <p
+                role="alert"
+                className="mt-2 rounded-md bg-red-100 px-2 py-1.5 text-xs font-bold text-red-700"
+              >
+                投球数制限（{PITCH_COUNT_LIMIT}球）に達しました。投手交代を検討してください
+              </p>
+            )}
+            {pitchLimitNear && (
+              <p className="mt-2 rounded-md bg-orange-100 px-2 py-1.5 text-xs font-medium text-orange-700">
+                投球数制限まで残り{pitchesRemaining}球です
+              </p>
+            )}
             {gameState.outs >= 3 && (
               <p className="mt-2 text-xs text-red-600">
                 3アウトです。{willEndGame ? "「試合終了（結果を確定）」" : "「攻守交代」"}を押してください
@@ -2053,6 +2293,27 @@ export default function LiveScoreBookPage() {
           ) : (
             <p className="text-sm text-gray-400">打者情報なし</p>
           )}
+          {/* 相手投手・投球数（交代は打席途中でも記録できる。制限の警告は自チーム投手のみ） */}
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-1.5">
+            <p role="status" className="min-w-0 truncate text-xs text-gray-600">
+              相手投手:{" "}
+              <span className="font-medium text-gray-900">
+                {gameState.opponentPitcherName || "相手投手"}
+              </span>
+              <span className="ml-2">
+                投球数:{" "}
+                <span className="text-sm font-bold text-gray-900">{opponentPitchCount}</span>
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowOpponentPitcherModal(true)}
+              disabled={inputLocked}
+              className="min-h-[44px] shrink-0 rounded-md border border-gray-300 bg-white px-2 text-xs font-medium text-gray-700 disabled:opacity-40"
+            >
+              相手投手交代
+            </button>
+          </div>
         </div>
       )}
 
@@ -2188,30 +2449,18 @@ export default function LiveScoreBookPage() {
       {/* ===== フッターアクション（固定） ===== */}
       <div className="fixed bottom-0 left-0 right-0 z-10 border-t border-gray-200 bg-white px-3 py-2">
         <div className={`grid gap-2 ${teamBatting ? "grid-cols-4" : "grid-cols-3"}`}>
-          {/* 盗塁（自チームの攻撃中のみ。守備時は相手の盗塁を記録しないため非表示） */}
+          {/* 盗塁（自チームの攻撃中のみ。走者を選んで盗塁・盗塁死を記録する） */}
           {teamBatting && (
-            <div className="flex flex-col gap-1">
-              <button
-                onClick={() => handleStolenBase(true)}
-                disabled={
-                  isSaving ||
-                  (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
-                }
-                className="min-h-[44px] rounded-lg bg-green-600 text-xs font-bold text-white disabled:opacity-40"
-              >
-                盗塁
-              </button>
-              <button
-                onClick={() => handleStolenBase(false)}
-                disabled={
-                  isSaving ||
-                  (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
-                }
-                className="min-h-[44px] rounded-lg bg-orange-600 text-xs font-bold text-white disabled:opacity-40"
-              >
-                盗塁死
-              </button>
-            </div>
+            <button
+              onClick={() => setShowStolenBaseModal(true)}
+              disabled={
+                inputLocked ||
+                (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
+              }
+              className="min-h-[44px] rounded-lg bg-green-600 text-sm font-bold text-white disabled:opacity-40"
+            >
+              盗塁
+            </button>
           )}
 
           {/* 交代（守備時は投手交代・守備交代、攻撃時は代打・代走も。常に有効） */}
@@ -2268,6 +2517,23 @@ export default function LiveScoreBookPage() {
             setPendingResult(null);
             setPendingFielding("");
           }}
+        />
+      )}
+
+      {showStolenBaseModal && (
+        <StolenBaseModal
+          runners={gameState.runners}
+          getRunnerName={getRunnerName}
+          onConfirm={(selections) => void handleStolenBaseConfirm(selections)}
+          onCancel={() => setShowStolenBaseModal(false)}
+        />
+      )}
+
+      {showOpponentPitcherModal && (
+        <OpponentPitcherModal
+          currentName={gameState.opponentPitcherName}
+          onConfirm={(name) => void handleOpponentPitcherChange(name)}
+          onCancel={() => setShowOpponentPitcherModal(false)}
         />
       )}
 

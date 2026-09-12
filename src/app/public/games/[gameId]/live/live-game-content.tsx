@@ -24,6 +24,8 @@ interface PlayRow {
   batter_id: string;
   play_result: string;
   rbis: number;
+  /** 相手打席（自チーム守備時の記録）。batter_id は自チーム投手のプレースホルダなので表示しない */
+  is_opponent_play?: boolean | null;
   runners_before: {
     first: string | null;
     second: string | null;
@@ -99,7 +101,15 @@ const PLAY_RESULT_LABELS: Record<string, string> = {
   dropped_third: "振り逃げ",
   stolen_base: "盗塁",
   caught_stealing: "盗塁死",
+  opponent_pitcher_change: "相手投手交代",
 };
+
+/** 打席が継続するプレー（盗塁・盗塁死は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
+const AT_BAT_CONTINUING_RESULTS = new Set([
+  "stolen_base",
+  "caught_stealing",
+  "opponent_pitcher_change",
+]);
 
 function getCurrentInningLabel(inningScores: InningScore[]): string {
   if (inningScores.length === 0) return "";
@@ -111,8 +121,10 @@ function getCurrentBatter(
   plays: PlayRow[],
   lineups: LineupRow[]
 ): string {
-  if (plays.length === 0) return "---";
-  const lastPlay = plays[plays.length - 1];
+  const lastPlay = [...plays]
+    .reverse()
+    .find((p) => !AT_BAT_CONTINUING_RESULTS.has(p.play_result));
+  if (!lastPlay) return "---";
   const lineup = lineups.find((l) => l.player_id === lastPlay.batter_id);
   const playerName = lineup?.players?.name ?? "不明";
   const playerNumber = lineup?.players?.number;
@@ -191,7 +203,9 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
     );
   }
 
-  const { game, team, lineups, plays } = data;
+  const { game, team, lineups } = data;
+  // 相手打席（守備時の記録）は batter_id が自チーム投手のプレースホルダなので表示しない
+  const plays = data.plays.filter((p) => !p.is_opponent_play);
   const inningScores = game.inning_scores;
   const recentPlays = plays.slice(-5).reverse();
   const currentBatter = getCurrentBatter(plays, lineups);

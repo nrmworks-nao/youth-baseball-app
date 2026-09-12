@@ -6,7 +6,9 @@ export type PlayResult =
   | "walk" | "intentional_walk" | "hit_by_pitch"
   | "sacrifice_bunt" | "sacrifice_fly"
   | "fielders_choice" | "error" | "double_play"
-  | "dropped_third" | "stolen_base" | "caught_stealing";
+  | "dropped_third" | "stolen_base" | "caught_stealing"
+  /** 相手投手の交代（自チーム攻撃中の特殊プレー。打席結果ではなく成績には含めない） */
+  | "opponent_pitcher_change";
 
 // 投球結果
 export type PitchResult =
@@ -64,6 +66,7 @@ export interface PlayByPlay {
   pitch_count: number;
   fielding_sequence?: string;
   error_by?: string;
+  /** 補足（DB の result_detail。相手投手交代の投手名、相手の盗塁の塁など） */
   notes?: string;
   /**
    * 相手チームの打席（自チーム守備時の記録）。
@@ -130,6 +133,12 @@ export interface LiveGameState {
   pitchCountInGame: number;
   /** 現在の打席で記録した投球数（打席結果の確定時に pitch_count へ反映してリセット） */
   pitchesThisAtBat: number;
+  /** 相手投手の識別子（交代ごとに振り直す。未設定は ""） */
+  opponentPitcherId: string;
+  /** 相手投手名（未入力は ""。表示は「相手投手」） */
+  opponentPitcherName: string;
+  /** 相手投手の投球数（自チーム攻撃時に確定した打席の pitch_count の合計。交代でリセット） */
+  opponentPitchCount: number;
   totalInnings: number;
   isHome: boolean;
   playNumber: number;

@@ -55,13 +55,14 @@ export default function ScoresheetGrid({
   const innings = Array.from({ length: totalInnings }, (_, i) => i + 1);
 
   // plays をインデックス化: batter_id → inning → PlayByPlay（最初の打席のみ）
-  // stolen_base / caught_stealing はスキップ
+  // stolen_base / caught_stealing（走者のプレー）・opponent_pitcher_change（特殊プレー）はスキップ
   const playMap = new Map<string, Map<number, PlayByPlay>>();
 
   for (const play of plays) {
     if (
       play.play_result === "stolen_base" ||
-      play.play_result === "caught_stealing"
+      play.play_result === "caught_stealing" ||
+      play.play_result === "opponent_pitcher_change"
     ) {
       continue;
     }
