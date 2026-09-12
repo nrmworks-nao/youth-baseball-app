@@ -729,6 +729,9 @@ DB 側の表記ゆれ解消:
 | `NEXT_PUBLIC_APP_URL` | アプリのベースURL（通知リンク生成用） | クライアント/サーバー共通 |
 | `CRON_SECRET` | CRONジョブ認証トークン | サーバーサイド |
 | `GEMINI_API_KEY` | Google Gemini API キー（スコアブックAI解析） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push の VAPID 公開鍵（ブラウザの購読登録） | クライアント/サーバー共通 |
+| `VAPID_PRIVATE_KEY` | Web Push の VAPID 秘密鍵（`/api/push/send` の署名） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
+| `VAPID_SUBJECT` | VAPID の連絡先（mailto: / https:。未設定なら `NEXT_PUBLIC_APP_URL`） | サーバーサイド |
 
 ### 7.4 子供データ保護
 

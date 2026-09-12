@@ -11,6 +11,8 @@ import {
   markAllNotificationsAsRead,
 } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
+import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { getPushPermission, requestPushPermission } from "@/lib/push/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { AppNotification } from "@/types";
 
@@ -61,6 +63,28 @@ export default function NotificationsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const { currentTeam } = useCurrentTeam();
+  // Web Push の許可状態（"default" のときだけ有効化バナーを出す。非対応環境は null）
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | null>(null);
+  const [isEnablingPush, setIsEnablingPush] = useState(false);
+
+  useEffect(() => {
+    setPushPermission(getPushPermission());
+  }, []);
+
+  const handleEnablePush = async () => {
+    if (!currentTeam) return;
+    setIsEnablingPush(true);
+    try {
+      const permission = await requestPushPermission(currentTeam.id);
+      setPushPermission(permission);
+    } catch {
+      // 購読登録に失敗してもブラウザの許可状態はそのまま表示に反映する
+      setPushPermission(getPushPermission());
+    } finally {
+      setIsEnablingPush(false);
+    }
+  };
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -132,6 +156,23 @@ export default function NotificationsPage() {
           </Button>
         )}
       </div>
+
+      {/* プッシュ通知の有効化（ブラウザの通知が未選択のときのみ） */}
+      {pushPermission === "default" && currentTeam && (
+        <div className="mx-4 mt-3 rounded-lg bg-blue-50 p-3">
+          <p className="text-xs text-blue-700">
+            プッシュ通知を有効にすると、連絡やイベントの更新をリアルタイムで受け取れます。
+          </p>
+          <button
+            type="button"
+            onClick={handleEnablePush}
+            disabled={isEnablingPush}
+            className="mt-2 min-h-[44px] rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+          >
+            {isEnablingPush ? "設定中..." : "通知を有効にする"}
+          </button>
+        </div>
+      )}
 
       {notifications.length === 0 ? (
         <p className="py-12 text-center text-sm text-gray-400">通知はありません</p>

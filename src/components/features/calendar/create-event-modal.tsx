@@ -7,6 +7,7 @@ import { createEvent } from "@/lib/supabase/queries/events";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
+import { sendPushNotification } from "@/lib/notifications/push";
 import { buildRRule } from "@/lib/utils/recurrence";
 import type { RecurrenceType, RecurrenceEndType } from "@/lib/utils/recurrence";
 import {
@@ -196,6 +197,16 @@ export function CreateEventModal({
             : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
         link: `/calendar/${created.id}`,
         meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
+      });
+
+      // Web Push 通知（非同期・失敗許容。作成者本人には送られない）
+      void sendPushNotification({
+        teamId,
+        title: "📅 新しいイベント",
+        body: title.trim(),
+        url: `/calendar/${created.id}`,
+        tag: `event-${created.id}`,
+        notificationType: "event",
       });
 
       onCreated(date);

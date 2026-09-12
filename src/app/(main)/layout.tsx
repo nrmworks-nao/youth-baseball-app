@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { PushSubscriptionSync } from "@/components/push-subscription-sync";
 import { INTER_TEAM_PERMISSION_GROUPS } from "@/hooks/usePermission";
 import { getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
@@ -572,6 +573,9 @@ export default function MainLayout({
             unreadNotificationCount={unreadNotificationCount}
             currentMembership={currentMembership}
           />
+
+          {/* Web Push の購読をサーバーと同期（通知を許可済みの端末のみ。表示なし） */}
+          <PushSubscriptionSync />
 
           {/* メインコンテンツ */}
           <main className="flex-1 pb-20 lg:pb-8 overflow-x-clip max-w-[100vw]">

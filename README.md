@@ -128,6 +128,9 @@ http://localhost:3000 でアクセスできます。
 | `LINE_CHANNEL_ACCESS_TOKEN` | Yes | LINE Messaging API トークン（サーバーのみ） |
 | `LINE_CHANNEL_SECRET` | Yes | LINE チャネルシークレット（サーバーのみ） |
 | `NEXT_PUBLIC_APP_URL` | No | 本番アプリURL |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | No | Web Push の VAPID 公開鍵（ブラウザ公開。未設定ならプッシュ通知は無効） |
+| `VAPID_PRIVATE_KEY` | No | Web Push の VAPID 秘密鍵（サーバーのみ） |
+| `VAPID_SUBJECT` | No | VAPID の連絡先（mailto: / https:。未設定なら `NEXT_PUBLIC_APP_URL`） |
 
 > **注意**: `NEXT_PUBLIC_` 接頭辞のない変数はサーバーサイドでのみ使用され、ブラウザには公開されません。
 

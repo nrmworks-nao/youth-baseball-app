@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getPost, updatePost } from "@/lib/supabase/queries/posts";
+import { sendPushNotification } from "@/lib/notifications/push";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
@@ -142,6 +143,18 @@ export default function EditPostPage() {
         category,
         image_urls: imageUrls.length > 0 ? imageUrls : null,
       });
+
+      // Web Push 通知（非同期・失敗許容。編集者本人には送られない）
+      if (currentTeam) {
+        void sendPushNotification({
+          teamId: currentTeam.id,
+          title: "📝 連絡が更新されました",
+          body: title.trim(),
+          url: `/posts/${postId}`,
+          tag: `post-${postId}`,
+          notificationType: "post",
+        });
+      }
 
       router.push(`/posts/${postId}`);
     } catch (err) {

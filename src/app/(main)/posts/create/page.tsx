@@ -16,6 +16,7 @@ import { createPost } from "@/lib/supabase/queries/posts";
 import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
 import { sendNotification } from "@/lib/notifications/send";
+import { sendPushNotification } from "@/lib/notifications/push";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
 
@@ -100,7 +101,7 @@ export default function CreatePostPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("ログインが必要です");
 
-      await createPost({
+      const post = await createPost({
         team_id: currentTeam.id,
         author_id: user.id,
         title: title.trim(),
@@ -118,6 +119,16 @@ export default function CreatePostPage() {
         message_body: body.trim().slice(0, 100),
         link: "/posts",
         meta: { author_name: user.user_metadata?.display_name ?? "" },
+      });
+
+      // Web Push 通知（非同期・失敗許容。投稿者本人には送られない）
+      void sendPushNotification({
+        teamId: currentTeam.id,
+        title: "📝 新しい連絡",
+        body: title.trim(),
+        url: `/posts/${post.id}`,
+        tag: `post-${post.id}`,
+        notificationType: "post",
       });
 
       router.push("/posts");

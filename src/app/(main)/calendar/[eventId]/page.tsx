@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { sendNotification } from "@/lib/notifications/send";
+import { sendPushNotification } from "@/lib/notifications/push";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -283,6 +284,16 @@ function EditEventModal({
             : `${date} ${startTime}〜${endTime}`,
         link: `/calendar/${event.id}`,
         meta: { event_title: title.trim() },
+      });
+
+      // Web Push 通知（非同期・失敗許容。編集者本人には送られない）
+      void sendPushNotification({
+        teamId: event.team_id,
+        title: "📅 イベントが更新されました",
+        body: title.trim(),
+        url: `/calendar/${event.id}`,
+        tag: `event-${event.id}`,
+        notificationType: "event",
       });
 
       onUpdated();
