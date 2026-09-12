@@ -18,6 +18,20 @@ function isWalkResult(result: string): result is WalkResult {
   return (WALK_RESULTS as readonly string[]).includes(result);
 }
 
+/** 同一イニングに複数打席がある場合の副列ラベル（①②③…。20を超えたら数字） */
+function atBatIndexLabel(index: number): string {
+  return index < 20 ? String.fromCodePoint(0x2460 + index) : String(index + 1);
+}
+
+/** スコアシートの列（イニングと、そのイニング内で何打席目か） */
+interface InningColumn {
+  inning: number;
+  /** 0 始まり */
+  atBatIndex: number;
+  /** そのイニングの列数（最大打席数） */
+  atBatCount: number;
+}
+
 function EmptyDiamond({ size }: { size: number }) {
   const h = size * 1.2;
   const cx = size / 2;
@@ -54,9 +68,10 @@ export default function ScoresheetGrid({
   // イニング一覧
   const innings = Array.from({ length: totalInnings }, (_, i) => i + 1);
 
-  // plays をインデックス化: batter_id → inning → PlayByPlay（最初の打席のみ）
-  // stolen_base / caught_stealing（走者のプレー）・opponent_pitcher_change（特殊プレー）はスキップ
-  const playMap = new Map<string, Map<number, PlayByPlay>>();
+  // plays をインデックス化: batter_id → inning → PlayByPlay[]（そのイニングの全打席を時系列で保持）
+  // 打順が一巡して同じイニングに2打席目が回った場合も表示するため、最初の打席だけに絞らない。
+  // stolen_base / caught_stealing（走者のプレー）・opponent_pitcher_change（特殊プレー）・相手の打席はスキップ
+  const playMap = new Map<string, Map<number, PlayByPlay[]>>();
 
   for (const play of plays) {
     if (
@@ -66,13 +81,43 @@ export default function ScoresheetGrid({
     ) {
       continue;
     }
-    const batterMap = playMap.get(play.batter_id) ?? new Map<number, PlayByPlay>();
-    // 同一イニングに同じ打者が2打席以上ある場合は最初を使用
-    if (!batterMap.has(play.inning)) {
-      batterMap.set(play.inning, play);
-    }
+    // 相手チームの打席（batter_id は自チーム投手のプレースホルダ）は除外
+    if (play.is_opponent_play) continue;
+    const batterMap = playMap.get(play.batter_id) ?? new Map<number, PlayByPlay[]>();
+    const atBats = batterMap.get(play.inning) ?? [];
+    atBats.push(play);
+    batterMap.set(play.inning, atBats);
     playMap.set(play.batter_id, batterMap);
   }
+  // 同一イニング内の打席は play_number 順に並べる（取得順が不定でも打席の順序を保つ）
+  for (const batterMap of playMap.values()) {
+    for (const atBats of batterMap.values()) {
+      atBats.sort((a, b) => a.play_number - b.play_number);
+    }
+  }
+
+  // 各イニングの最大打席数（打順表の選手のうち、そのイニングで最も多く打席に立った回数。最低 1）
+  const maxAtBatsPerInning = new Map<number, number>();
+  for (const inning of innings) {
+    let max = 1;
+    for (const player of sortedLineup) {
+      const count = playMap.get(player.player_id)?.get(inning)?.length ?? 0;
+      if (count > max) max = count;
+    }
+    maxAtBatsPerInning.set(inning, max);
+  }
+
+  // 列の構成: 最大打席数が2以上のイニングは打席数分の列に分割する
+  const inningColumns: InningColumn[] = innings.flatMap((inning) => {
+    const atBatCount = maxAtBatsPerInning.get(inning) ?? 1;
+    return Array.from({ length: atBatCount }, (_, atBatIndex) => ({
+      inning,
+      atBatIndex,
+      atBatCount,
+    }));
+  });
+  // 分割されたイニングが1つでもあればヘッダーを2段（イニング / 打席番号）にする
+  const hasSplitInning = inningColumns.some((col) => col.atBatCount > 1);
 
   // モバイルサイズ判定（単純にデフォルトサイズ使用、CSS側でレスポンシブ対応）
   const cellSize = 52;
@@ -84,20 +129,42 @@ export default function ScoresheetGrid({
           <tr>
             <th
               scope="col"
+              rowSpan={hasSplitInning ? 2 : undefined}
               className="sticky left-0 z-10 min-w-[80px] border border-gray-300 bg-white px-1 py-1 text-left text-xs font-medium text-gray-600"
             >
               選手
             </th>
-            {innings.map((inning) => (
-              <th
-                key={inning}
-                scope="col"
-                className="sticky top-0 z-10 min-w-[56px] border border-gray-300 bg-white px-0.5 py-1 text-center text-xs font-medium text-gray-600"
-              >
-                {inning}回
-              </th>
-            ))}
+            {innings.map((inning) => {
+              const atBatCount = maxAtBatsPerInning.get(inning) ?? 1;
+              return (
+                <th
+                  key={inning}
+                  scope={atBatCount > 1 ? "colgroup" : "col"}
+                  colSpan={atBatCount > 1 ? atBatCount : undefined}
+                  rowSpan={hasSplitInning && atBatCount === 1 ? 2 : undefined}
+                  className="sticky top-0 z-10 min-w-[56px] border border-gray-300 bg-white px-0.5 py-1 text-center text-xs font-medium text-gray-600"
+                >
+                  {inning}回
+                </th>
+              );
+            })}
           </tr>
+          {hasSplitInning && (
+            <tr>
+              {/* 分割したイニングだけ打席番号（①②…）の副見出しを出す。それ以外は上段が rowSpan で占める */}
+              {inningColumns
+                .filter((col) => col.atBatCount > 1)
+                .map((col) => (
+                  <th
+                    key={`${col.inning}-${col.atBatIndex}`}
+                    scope="col"
+                    className="min-w-[56px] border border-gray-300 bg-white px-0.5 py-0.5 text-center text-[10px] font-medium text-gray-500"
+                  >
+                    {atBatIndexLabel(col.atBatIndex)}
+                  </th>
+                ))}
+            </tr>
+          )}
         </thead>
         <tbody>
           {sortedLineup.map((player) => {
@@ -126,15 +193,21 @@ export default function ScoresheetGrid({
                     )}
                   </div>
                 </td>
-                {innings.map((inning) => {
-                  const play = batterPlayMap?.get(inning);
+                {inningColumns.map((col) => {
+                  const play = batterPlayMap?.get(col.inning)?.[col.atBatIndex];
+                  const columnKey = `${col.inning}-${col.atBatIndex}`;
+                  // 分割したイニングは「3回 2打席目」のように読み上げる
+                  const columnLabel =
+                    col.atBatCount > 1
+                      ? `${col.inning}回 ${col.atBatIndex + 1}打席目`
+                      : `${col.inning}回`;
 
                   if (!play) {
                     return (
                       <td
-                        key={inning}
+                        key={columnKey}
                         className="diamond-cell border border-gray-200 p-0.5"
-                        aria-label={`${inning}回 未打席`}
+                        aria-label={`${columnLabel} 未打席`}
                       >
                         <EmptyDiamond size={cellSize} />
                       </td>
@@ -152,9 +225,9 @@ export default function ScoresheetGrid({
 
                   return (
                     <td
-                      key={inning}
+                      key={columnKey}
                       className="diamond-cell border border-gray-200 p-0.5"
-                      aria-label={`${inning}回 ${PLAY_RESULTS[play.play_result as keyof typeof PLAY_RESULTS]?.label ?? play.play_result}`}
+                      aria-label={`${columnLabel} ${resultInfo?.label ?? play.play_result}`}
                     >
                       <DiamondCell
                         result={play.play_result}
@@ -177,7 +250,7 @@ export default function ScoresheetGrid({
           {sortedLineup.length === 0 && (
             <tr>
               <td
-                colSpan={innings.length + 1}
+                colSpan={inningColumns.length + 1}
                 className="border border-gray-200 py-6 text-center text-xs text-gray-400"
               >
                 ラインナップデータがありません
