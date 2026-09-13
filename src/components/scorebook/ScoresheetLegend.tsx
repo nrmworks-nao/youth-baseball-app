@@ -84,7 +84,7 @@ export default function ScoresheetLegend() {
         </div>
         <div className="flex gap-1.5">
           <dt className="min-w-[4em] font-bold text-blue-600">↓</dt>
-          <dd>途中出場（上の選手と同じ打順に入った選手。出場前のイニングは空欄）</dd>
+          <dd>途中出場（上の選手と同じ打順に入った選手。出場前と退場後のイニングは灰色の空欄）</dd>
         </div>
       </dl>
     </section>

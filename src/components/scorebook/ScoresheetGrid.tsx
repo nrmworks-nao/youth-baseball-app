@@ -16,14 +16,6 @@ interface ScoresheetGridProps {
   substitutions?: Substitution[];
 }
 
-/** 途中出場の種類の表示ラベル（position_swap は出場中の選手同士の守備位置交換なので行を増やさない） */
-const ENTRY_TYPE_LABEL: Partial<Record<Substitution["substitution_type"], string>> = {
-  pinch_hitter: "代打",
-  pinch_runner: "代走",
-  defensive: "守備",
-  pitcher: "投手",
-};
-
 /** スコアシートの1行（スタメン、または途中出場の選手） */
 interface ScoresheetRow {
   player_id: string;
@@ -31,8 +23,15 @@ interface ScoresheetRow {
   name: string;
   number: number | null;
   position: string | null;
-  /** 途中出場ならその情報（交代したイニングと種類）。スタメンは null */
-  entry: { inning: number; label: string } | null;
+  /** 途中出場ならその情報（入ったイニングと、退いた選手の名前）。スタメンは null */
+  entry: { inning: number; replacedName: string } | null;
+  /** 交代で退いたならそのイニング（再出場したら null に戻す） */
+  exitInning: number | null;
+}
+
+/** 「芝野 嘉依二」→「芝野」（姓名がスペース区切りなら姓だけ。区切りがなければそのまま） */
+function familyName(name: string): string {
+  return name.split(/[ \u3000]/)[0] || name;
 }
 
 /** 半イニングの並び（表 → 裏） */
@@ -43,7 +42,7 @@ const HALF_ORDER = { top: 0, bottom: 1 } as const;
  *
  * - スタメン（is_starter かつ打順あり）を打順順に並べる
  * - 交代記録を時系列に追い、入った選手を「退いた選手の打順」の下に追加する
- *   （代打→さらに交代のように連鎖しても同じ打順に並ぶ）
+ *   （代打→さらに交代のように連鎖しても同じ打順に並ぶ）。退いた選手には退いたイニングを記録する
  * - 交代記録に現れないが打順を持つ登録行（旧データ）は、その打順の末尾に補う
  */
 function buildRows(lineup: GameLineup[], substitutions: Substitution[]): ScoresheetRow[] {
@@ -61,21 +60,22 @@ function buildRows(lineup: GameLineup[], substitutions: Substitution[]): Scoresh
     // この試合の守備位置（game_lineups.position）を優先し、無ければ選手の登録ポジション
     position: position ?? l.position ?? l.players?.position ?? null,
     entry,
+    exitInning: null,
   });
 
-  // 打順ごとの行（スタメン → 途中出場の順）
+  // 打順ごとの行（スタメン → 途中出場の順）と、選手 → 行
   const rowsBySlot = new Map<number, ScoresheetRow[]>();
+  const rowByPlayer = new Map<string, ScoresheetRow>();
   const pushRow = (row: ScoresheetRow) => {
     const list = rowsBySlot.get(row.battingOrder) ?? [];
     list.push(row);
     rowsBySlot.set(row.battingOrder, list);
+    rowByPlayer.set(row.player_id, row);
   };
-  const placed = new Set<string>();
 
   for (const l of lineup) {
     if (!l.is_starter || l.batting_order == null) continue;
     pushRow(toRow(l, l.batting_order, null));
-    placed.add(l.player_id);
   }
 
   // 選手 → 現在の打順（交代の連鎖を追う）
@@ -95,9 +95,21 @@ function buildRows(lineup: GameLineup[], substitutions: Substitution[]): Scoresh
     const slot = slotByPlayer.get(sub.player_out_id) ?? sub.batting_order;
     if (slot == null) continue;
     slotByPlayer.set(sub.player_in_id, slot);
-    if (placed.has(sub.player_in_id)) continue;
+
+    // 退いた選手: 退いたイニングを記録
+    const outRow = rowByPlayer.get(sub.player_out_id);
+    if (outRow && outRow.exitInning === null) outRow.exitInning = sub.inning;
+    const replacedName =
+      outRow?.name ?? lineupByPlayer.get(sub.player_out_id)?.players?.name ?? "不明";
+
+    // 入った選手: 既に行があれば再出場（退いた印を消す）、無ければ同じ打順の下に行を追加
+    const existing = rowByPlayer.get(sub.player_in_id);
+    if (existing) {
+      existing.exitInning = null;
+      continue;
+    }
     const l = lineupByPlayer.get(sub.player_in_id);
-    const entry = { inning: sub.inning, label: ENTRY_TYPE_LABEL[sub.substitution_type] ?? "交代" };
+    const entry = { inning: sub.inning, replacedName };
     pushRow(
       l
         ? toRow(l, slot, entry, sub.position)
@@ -108,16 +120,15 @@ function buildRows(lineup: GameLineup[], substitutions: Substitution[]): Scoresh
             number: null,
             position: sub.position ?? null,
             entry,
+            exitInning: null,
           }
     );
-    placed.add(sub.player_in_id);
   }
 
   // 交代記録がないのに打順を持つ登録行（旧データ・手動登録）はその打順の末尾に補う
   for (const l of lineup) {
-    if (placed.has(l.player_id) || l.batting_order == null) continue;
+    if (rowByPlayer.has(l.player_id) || l.batting_order == null) continue;
     pushRow(toRow(l, l.batting_order, null));
-    placed.add(l.player_id);
   }
 
   return Array.from(rowsBySlot.keys())
@@ -299,15 +310,19 @@ export default function ScoresheetGrid({
                         {row.battingOrder}. <span className="text-xs">{row.name}</span>
                       </span>
                     )}
-                    {row.number != null && (
-                      <span className="text-[10px] text-gray-400">#{row.number}</span>
-                    )}
-                    {row.position && (
-                      <span className="text-[10px] text-gray-400">{row.position}</span>
+                    {(row.number != null || row.position || row.exitInning !== null) && (
+                      <span className="text-[10px] text-gray-400">
+                        {row.number != null && `#${row.number}`}
+                        {row.position && ` ${row.position}`}
+                        {/* 退いた選手: 退いたイニング */}
+                        {row.exitInning !== null && (
+                          <span className="ml-1 text-gray-500">({row.exitInning}回退)</span>
+                        )}
+                      </span>
                     )}
                     {row.entry && (
                       <span className="text-[10px] text-blue-600">
-                        {row.entry.inning}回〜 {row.entry.label}
+                        {row.entry.inning}回〜 ({familyName(row.entry.replacedName)}と交代)
                       </span>
                     )}
                   </div>
@@ -321,13 +336,16 @@ export default function ScoresheetGrid({
                       ? `${col.inning}回 ${col.atBatIndex + 1}打席目`
                       : `${col.inning}回`;
 
-                  // 途中出場の選手は、出場前のイニングを空欄（ダイヤなし）にする
-                  if (row.entry && col.inning < row.entry.inning) {
+                  // 出場前（途中出場の選手）と退場後（交代で退いた選手）のイニングは空欄（ダイヤなし）にする。
+                  // 退いたイニング自体はその前に打席がありうるので通常表示
+                  const beforeEntry = row.entry !== null && col.inning < row.entry.inning;
+                  const afterExit = row.exitInning !== null && col.inning > row.exitInning;
+                  if (beforeEntry || afterExit) {
                     return (
                       <td
                         key={columnKey}
                         className="diamond-cell border border-gray-200 bg-gray-50 p-0.5"
-                        aria-label={`${columnLabel} 出場前`}
+                        aria-label={`${columnLabel} ${beforeEntry ? "出場前" : "退場後"}`}
                       />
                     );
                   }
