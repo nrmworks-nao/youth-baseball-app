@@ -619,10 +619,30 @@ interface SubstitutionModalProps {
   teamId: string;
   currentInning: number;
   currentHalf: "top" | "bottom";
+  /** 現在の投手（投手交代の「退く選手」の初期値） */
+  currentPitcherId: string;
+  /** 開いたときの交代タイプ（攻撃時は代打、守備時は投手交代） */
+  defaultType: Substitution["substitution_type"];
   onConfirm: (sub: Omit<Substitution, "id" | "created_at">) => void;
   onCancel: () => void;
 }
 
+const SUB_TYPE_OPTIONS: Array<{ value: Substitution["substitution_type"]; label: string }> = [
+  { value: "pinch_hitter", label: "代打" },
+  { value: "pinch_runner", label: "代走" },
+  { value: "defensive", label: "守備交代" },
+  { value: "pitcher", label: "投手交代" },
+  { value: "position_swap", label: "ポジション交換" },
+];
+
+/**
+ * 選手交代・ポジション交換のモーダル
+ *
+ * - 代打・代走・守備交代: 出場中の選手（退く）と控え選手（入る）を入れ替える
+ * - 投手交代: 入る選手は控え選手のほか、出場中の選手も選べる。出場中の選手を選ぶと
+ *   その選手が投手になり、今の投手はその選手の守備位置に移る（ポジション交換として記録）
+ * - ポジション交換: 出場中の選手2人の守備位置を入れ替える（打順はそのまま）
+ */
 function SubstitutionModal({
   lineup,
   benchPlayers,
@@ -630,36 +650,58 @@ function SubstitutionModal({
   teamId,
   currentInning,
   currentHalf,
+  currentPitcherId,
+  defaultType,
   onConfirm,
   onCancel,
 }: SubstitutionModalProps) {
   const activeLineup = lineup.filter((e) => e.is_active);
-  const [subType, setSubType] = useState<Substitution["substitution_type"]>("pinch_hitter");
-  const [playerOutId, setPlayerOutId] = useState("");
+  const pitcherIsActive = activeLineup.some((e) => e.player_id === currentPitcherId);
+  const [subType, setSubType] = useState<Substitution["substitution_type"]>(defaultType);
+  const [playerOutId, setPlayerOutId] = useState(
+    defaultType === "pitcher" && pitcherIsActive ? currentPitcherId : ""
+  );
   const [playerInId, setPlayerInId] = useState("");
 
-  const subTypes: Array<{ value: Substitution["substitution_type"]; label: string }> = [
-    { value: "pinch_hitter", label: "代打" },
-    { value: "pinch_runner", label: "代走" },
-    { value: "defensive", label: "守備交代" },
-    { value: "pitcher", label: "投手交代" },
-  ];
+  const isSwapType = subType === "position_swap";
+  const outEntry = activeLineup.find((e) => e.player_id === playerOutId);
+  const inActiveEntry = activeLineup.find((e) => e.player_id === playerInId);
+  // 出場中の選手同士の入れ替え（ポジション交換、または出場中の選手を投手にする投手交代）
+  const isSwap = isSwapType || (subType === "pitcher" && inActiveEntry !== undefined);
+  const otherActive = activeLineup.filter((e) => e.player_id !== playerOutId);
+  const canConfirm = !!playerOutId && !!playerInId && playerOutId !== playerInId;
+
+  const changeType = (type: Substitution["substitution_type"]) => {
+    setSubType(type);
+    // 入る選手の候補がタイプで変わるため選び直す
+    setPlayerInId("");
+    if (type === "pitcher" && pitcherIsActive) setPlayerOutId(currentPitcherId);
+  };
 
   const handleConfirm = () => {
-    if (!playerOutId || !playerInId) return;
-    const outEntry = activeLineup.find((e) => e.player_id === playerOutId);
-    onConfirm({
+    if (!canConfirm) return;
+    const base = {
       game_id: gameId,
       team_id: teamId,
       inning: currentInning,
       inning_half: currentHalf,
-      substitution_type: subType,
       player_out_id: playerOutId,
       player_in_id: playerInId,
+    };
+    if (isSwap) {
+      // 守備位置の交換。position には入る側（player_in）の新しい守備位置を残す
+      onConfirm({ ...base, substitution_type: "position_swap", position: outEntry?.position });
+      return;
+    }
+    onConfirm({
+      ...base,
+      substitution_type: subType,
       batting_order: outEntry?.batting_order,
       position: outEntry?.position,
     });
   };
+
+  const formatEntry = (e: LineupEntry) => `#${e.player_number} ${e.player_name} (${e.position})`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/50" role="dialog" aria-modal="true" aria-label="選手交代">
@@ -671,9 +713,10 @@ function SubstitutionModal({
           </button>
         </div>
 
-        {benchPlayers.length === 0 && (
+        {!isSwapType && benchPlayers.length === 0 && (
           <p role="alert" className="mb-3 rounded-lg bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
             控え選手がいません。試合の編集画面で控え選手を登録すると交代できます。
+            {subType === "pitcher" && "出場中の選手を投手にする交代はできます。"}
           </p>
         )}
 
@@ -681,10 +724,10 @@ function SubstitutionModal({
         <div className="mb-3">
           <label className="mb-1.5 block text-xs font-medium text-gray-600">交代タイプ</label>
           <div className="flex flex-wrap gap-2">
-            {subTypes.map((t) => (
+            {SUB_TYPE_OPTIONS.map((t) => (
               <button
                 key={t.value}
-                onClick={() => setSubType(t.value)}
+                onClick={() => changeType(t.value)}
                 className={`min-h-[44px] rounded-md px-3 text-sm font-medium ${
                   subType === t.value ? "bg-green-600 text-white" : "bg-gray-100 text-gray-700"
                 }`}
@@ -693,11 +736,21 @@ function SubstitutionModal({
               </button>
             ))}
           </div>
+          {isSwapType && (
+            <p className="mt-1.5 text-xs text-gray-500">出場中の選手2人の守備位置を入れ替えます（打順はそのまま）。</p>
+          )}
+          {subType === "pitcher" && (
+            <p className="mt-1.5 text-xs text-gray-500">
+              出場中の選手を選ぶと、その選手が投手になり、今の投手はその選手の守備位置に移ります。
+            </p>
+          )}
         </div>
 
-        {/* 退く選手 */}
+        {/* 退く選手 / 選手A */}
         <div className="mb-3">
-          <label className="mb-1.5 block text-xs font-medium text-gray-600">退く選手</label>
+          <label className="mb-1.5 block text-xs font-medium text-gray-600">
+            {isSwapType ? "選手A" : "退く選手"}
+          </label>
           <select
             value={playerOutId}
             onChange={(e) => setPlayerOutId(e.target.value)}
@@ -706,37 +759,76 @@ function SubstitutionModal({
             <option value="">選択してください</option>
             {activeLineup.map((e) => (
               <option key={e.player_id} value={e.player_id}>
-                #{e.player_number} {e.player_name} ({e.position})
+                {formatEntry(e)}
               </option>
             ))}
           </select>
         </div>
 
-        {/* 入る選手 */}
+        {/* 入る選手 / 選手B */}
         <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-gray-600">入る選手</label>
+          <label className="mb-1.5 block text-xs font-medium text-gray-600">
+            {isSwapType ? "選手B" : "入る選手"}
+          </label>
           <select
             value={playerInId}
             onChange={(e) => setPlayerInId(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
           >
             <option value="">選択してください</option>
-            {benchPlayers.map((p) => (
-              <option key={p.id} value={p.id}>
-                #{p.number ?? "-"} {p.name}
-              </option>
-            ))}
+            {isSwapType ? (
+              otherActive.map((e) => (
+                <option key={e.player_id} value={e.player_id}>
+                  {formatEntry(e)}
+                </option>
+              ))
+            ) : subType === "pitcher" ? (
+              <>
+                <optgroup label="控え選手">
+                  {benchPlayers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      #{p.number ?? "-"} {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="出場中の選手（守備位置を入れ替え）">
+                  {otherActive.map((e) => (
+                    <option key={e.player_id} value={e.player_id}>
+                      {formatEntry(e)}
+                    </option>
+                  ))}
+                </optgroup>
+              </>
+            ) : (
+              benchPlayers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  #{p.number ?? "-"} {p.name}
+                </option>
+              ))
+            )}
           </select>
         </div>
+
+        {/* 交換内容の確認 */}
+        {isSwap && outEntry && inActiveEntry && (
+          <div className="mb-4 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
+            <p>
+              {outEntry.player_name}: {outEntry.position} → {inActiveEntry.position}
+            </p>
+            <p>
+              {inActiveEntry.player_name}: {inActiveEntry.position} → {outEntry.position}
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" onClick={onCancel}>キャンセル</Button>
           <Button
             onClick={handleConfirm}
-            disabled={!playerOutId || !playerInId}
+            disabled={!canConfirm}
             className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
           >
-            交代
+            {isSwap ? "交換" : "交代"}
           </Button>
         </div>
       </div>
@@ -2603,7 +2695,7 @@ export default function LiveScoreBookPage() {
             </button>
           )}
 
-          {/* 交代（守備時は投手交代・守備交代、攻撃時は代打・代走も。常に有効） */}
+          {/* 交代（守備時は投手交代・守備交代・ポジション交換、攻撃時は代打・代走も。常に有効） */}
           <button
             onClick={() => setShowSubModal(true)}
             disabled={inputLocked}
@@ -2694,6 +2786,8 @@ export default function LiveScoreBookPage() {
           teamId={currentTeam.id}
           currentInning={gameState.currentInning}
           currentHalf={gameState.currentHalf}
+          currentPitcherId={gameState.currentPitcherId}
+          defaultType={teamBatting ? "pinch_hitter" : "pitcher"}
           onConfirm={handleSubstitution}
           onCancel={() => setShowSubModal(false)}
         />

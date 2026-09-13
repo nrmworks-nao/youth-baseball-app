@@ -87,7 +87,12 @@ export interface Substitution {
   team_id: string;
   inning: number;
   inning_half: InningHalf;
-  substitution_type: "pinch_hitter" | "pinch_runner" | "defensive" | "pitcher";
+  /**
+   * 交代の種類。position_swap は出場中の選手同士の守備位置の入れ替え
+   * （player_out_id と player_in_id の守備位置を交換する。打順・出場状態は変わらない。
+   *   交換後に投手（P）になった選手がいればその選手が現在の投手になる）
+   */
+  substitution_type: "pinch_hitter" | "pinch_runner" | "defensive" | "pitcher" | "position_swap";
   player_out_id: string;
   player_in_id: string;
   batting_order?: number;

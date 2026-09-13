@@ -961,12 +961,53 @@ export function toInningScoreTable(state: LiveGameState): InningScore[] {
 // ============================================================
 
 /**
+ * 出場中の選手同士の守備位置を入れ替える（投手交代で前の投手が野手に回るなど）
+ *
+ * 打順・出場状態はそのままで守備位置だけ交換する。交換後に投手（P）になった選手がいれば
+ * currentPitcherId をその選手にし、投球数は新しい投手の分から数え直す。
+ * どちらかが出場中でなければ何もしない。
+ */
+function swapPositions(
+  state: LiveGameState,
+  playerAId: string,
+  playerBId: string
+): LiveGameState {
+  if (playerAId === playerBId) return state;
+  const a = state.currentBattingOrder.find((e) => e.player_id === playerAId && e.is_active);
+  const b = state.currentBattingOrder.find((e) => e.player_id === playerBId && e.is_active);
+  if (!a || !b) return state;
+
+  const newBattingOrder = state.currentBattingOrder.map((entry) => {
+    if (entry.player_id === playerAId) return { ...entry, position: b.position };
+    if (entry.player_id === playerBId) return { ...entry, position: a.position };
+    return entry;
+  });
+
+  const newPitcher = newBattingOrder.find(
+    (e) => (e.player_id === playerAId || e.player_id === playerBId) && e.position === "P"
+  );
+  const pitcherChanged = newPitcher !== undefined && newPitcher.player_id !== state.currentPitcherId;
+
+  return {
+    ...state,
+    currentBattingOrder: newBattingOrder,
+    currentPitcherId: pitcherChanged ? newPitcher.player_id : state.currentPitcherId,
+    pitchCountInGame: pitcherChanged ? 0 : state.pitchCountInGame,
+  };
+}
+
+/**
  * 選手交代を記録する
  */
 export function recordSubstitution(
   state: LiveGameState,
   sub: Substitution
 ): LiveGameState {
+  // 出場中の選手同士のポジション交換は打順を変えずに守備位置だけ入れ替える
+  if (sub.substitution_type === "position_swap") {
+    return swapPositions(state, sub.player_out_id, sub.player_in_id);
+  }
+
   const newBattingOrder = state.currentBattingOrder.map((entry) => {
     if (entry.player_id === sub.player_out_id) {
       return { ...entry, is_active: false };
