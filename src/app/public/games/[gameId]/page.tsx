@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ShareButtons from "./share-buttons";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
+import ScoresheetLegend from "@/components/scorebook/ScoresheetLegend";
 import type { GameLineup, InningScore } from "@/types";
 import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
 import {
@@ -490,6 +491,9 @@ export default async function PublicGameResultPage({
             </CardContent>
           </Card>
         )}
+
+        {/* 記号の説明（スコアシートがある場合） */}
+        {playByPlays.length > 0 && gameLineups.length > 0 && <ScoresheetLegend />}
 
         {/* シェアボタン */}
         <Card>

@@ -12,6 +12,7 @@ import { getTeam } from "@/lib/supabase/queries/teams";
 import InningScoreBoard from "@/components/scorebook/InningScoreBoard";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
+import ScoresheetLegend from "@/components/scorebook/ScoresheetLegend";
 import type { Game, GameLineup, PlayerGameStats } from "@/types";
 import type { Substitution, PlayByPlay, PlayResult } from "@/types/scorebook";
 
@@ -361,6 +362,9 @@ export default function ScoresheetPage() {
 
         {/* 投手成績パネル */}
         <PitcherStatsPanel stats={stats} totalInnings={game.total_innings ?? 7} />
+
+        {/* 記号の説明（スコアシートがある場合） */}
+        {plays.length > 0 && <ScoresheetLegend />}
       </div>
     </div>
   );
