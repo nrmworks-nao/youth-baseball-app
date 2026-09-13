@@ -459,8 +459,13 @@ export default function GameDetailPage() {
                       const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">
-                          <td className="px-2 py-1.5 font-medium text-gray-900">
-                            {playerData?.name ?? "不明"}
+                          <td className="px-2 py-1.5">
+                            <span className="font-medium text-gray-900">
+                              {playerData?.name ?? "不明"}
+                            </span>
+                            <span className="ml-1 text-gray-400">
+                              #{displayNumber(s.player_id, playerData?.number)}
+                            </span>
                             {s.is_winning_pitcher && <span className="ml-1 text-green-600">(勝)</span>}
                             {s.is_losing_pitcher && <span className="ml-1 text-red-600">(敗)</span>}
                           </td>
@@ -470,7 +475,7 @@ export default function GameDetailPage() {
                           <td className="px-2 py-1.5 text-center">{s.walks_allowed}</td>
                           <td className="px-2 py-1.5 text-center">{s.earned_runs}</td>
                           {/* 防御率はこの試合の規定イニング（total_innings）基準。スコアシートと同じ計算 */}
-                          <td className="px-2 py-1.5 text-center">
+                          <td className="px-2 py-1.5 text-center font-medium text-green-700">
                             {formatRate2(calcERA(s.earned_runs, s.innings_pitched, game?.total_innings ?? 7))}
                           </td>
                         </tr>
