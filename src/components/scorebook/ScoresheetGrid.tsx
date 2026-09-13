@@ -2,13 +2,127 @@
 
 import DiamondCell from "./DiamondCell";
 import type { GameLineup } from "@/types";
-import type { PlayByPlay } from "@/types/scorebook";
+import type { PlayByPlay, Substitution } from "@/types/scorebook";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
 
 interface ScoresheetGridProps {
   lineup: GameLineup[];
   plays: PlayByPlay[];
   totalInnings: number;
+  /**
+   * 交代記録（時系列）。渡すと途中出場した選手を、交代した選手と同じ打順の下に
+   * 「↓」付きの行として表示する（早稲田式の慣例）。省略時はスタメンのみ
+   */
+  substitutions?: Substitution[];
+}
+
+/** 途中出場の種類の表示ラベル（position_swap は出場中の選手同士の守備位置交換なので行を増やさない） */
+const ENTRY_TYPE_LABEL: Partial<Record<Substitution["substitution_type"], string>> = {
+  pinch_hitter: "代打",
+  pinch_runner: "代走",
+  defensive: "守備",
+  pitcher: "投手",
+};
+
+/** スコアシートの1行（スタメン、または途中出場の選手） */
+interface ScoresheetRow {
+  player_id: string;
+  battingOrder: number;
+  name: string;
+  number: number | null;
+  position: string | null;
+  /** 途中出場ならその情報（交代したイニングと種類）。スタメンは null */
+  entry: { inning: number; label: string } | null;
+}
+
+/** 半イニングの並び（表 → 裏） */
+const HALF_ORDER = { top: 0, bottom: 1 } as const;
+
+/**
+ * 表示する行を組み立てる
+ *
+ * - スタメン（is_starter かつ打順あり）を打順順に並べる
+ * - 交代記録を時系列に追い、入った選手を「退いた選手の打順」の下に追加する
+ *   （代打→さらに交代のように連鎖しても同じ打順に並ぶ）
+ * - 交代記録に現れないが打順を持つ登録行（旧データ）は、その打順の末尾に補う
+ */
+function buildRows(lineup: GameLineup[], substitutions: Substitution[]): ScoresheetRow[] {
+  const lineupByPlayer = new Map(lineup.map((l) => [l.player_id, l]));
+  const toRow = (
+    l: GameLineup,
+    battingOrder: number,
+    entry: ScoresheetRow["entry"],
+    position?: string | null
+  ): ScoresheetRow => ({
+    player_id: l.player_id,
+    battingOrder,
+    name: l.players?.name ?? "不明",
+    number: l.game_number ?? l.players?.number ?? null,
+    // この試合の守備位置（game_lineups.position）を優先し、無ければ選手の登録ポジション
+    position: position ?? l.position ?? l.players?.position ?? null,
+    entry,
+  });
+
+  // 打順ごとの行（スタメン → 途中出場の順）
+  const rowsBySlot = new Map<number, ScoresheetRow[]>();
+  const pushRow = (row: ScoresheetRow) => {
+    const list = rowsBySlot.get(row.battingOrder) ?? [];
+    list.push(row);
+    rowsBySlot.set(row.battingOrder, list);
+  };
+  const placed = new Set<string>();
+
+  for (const l of lineup) {
+    if (!l.is_starter || l.batting_order == null) continue;
+    pushRow(toRow(l, l.batting_order, null));
+    placed.add(l.player_id);
+  }
+
+  // 選手 → 現在の打順（交代の連鎖を追う）
+  const slotByPlayer = new Map<string, number>();
+  for (const l of lineup) {
+    if (l.is_starter && l.batting_order != null) slotByPlayer.set(l.player_id, l.batting_order);
+  }
+
+  const orderedSubs = [...substitutions].sort(
+    (a, b) =>
+      a.inning - b.inning ||
+      HALF_ORDER[a.inning_half] - HALF_ORDER[b.inning_half] ||
+      (a.created_at ?? "").localeCompare(b.created_at ?? "")
+  );
+  for (const sub of orderedSubs) {
+    if (sub.substitution_type === "position_swap") continue;
+    const slot = slotByPlayer.get(sub.player_out_id) ?? sub.batting_order;
+    if (slot == null) continue;
+    slotByPlayer.set(sub.player_in_id, slot);
+    if (placed.has(sub.player_in_id)) continue;
+    const l = lineupByPlayer.get(sub.player_in_id);
+    const entry = { inning: sub.inning, label: ENTRY_TYPE_LABEL[sub.substitution_type] ?? "交代" };
+    pushRow(
+      l
+        ? toRow(l, slot, entry, sub.position)
+        : {
+            player_id: sub.player_in_id,
+            battingOrder: slot,
+            name: "不明",
+            number: null,
+            position: sub.position ?? null,
+            entry,
+          }
+    );
+    placed.add(sub.player_in_id);
+  }
+
+  // 交代記録がないのに打順を持つ登録行（旧データ・手動登録）はその打順の末尾に補う
+  for (const l of lineup) {
+    if (placed.has(l.player_id) || l.batting_order == null) continue;
+    pushRow(toRow(l, l.batting_order, null));
+    placed.add(l.player_id);
+  }
+
+  return Array.from(rowsBySlot.keys())
+    .sort((a, b) => a - b)
+    .flatMap((slot) => rowsBySlot.get(slot) ?? []);
 }
 
 const WALK_RESULTS = ["walk", "intentional_walk", "hit_by_pitch"] as const;
@@ -59,11 +173,10 @@ export default function ScoresheetGrid({
   lineup,
   plays,
   totalInnings,
+  substitutions = [],
 }: ScoresheetGridProps) {
-  // スターター打順でソート（batting_order が null/undefined のものは末尾）
-  const sortedLineup = [...lineup]
-    .filter((l) => l.batting_order != null)
-    .sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
+  // 表示する行（スタメンを打順順に、途中出場は同じ打順の下に）
+  const rows = buildRows(lineup, substitutions);
 
   // イニング一覧
   const innings = Array.from({ length: totalInnings }, (_, i) => i + 1);
@@ -100,8 +213,8 @@ export default function ScoresheetGrid({
   const maxAtBatsPerInning = new Map<number, number>();
   for (const inning of innings) {
     let max = 1;
-    for (const player of sortedLineup) {
-      const count = playMap.get(player.player_id)?.get(inning)?.length ?? 0;
+    for (const row of rows) {
+      const count = playMap.get(row.player_id)?.get(inning)?.length ?? 0;
       if (count > max) max = count;
     }
     maxAtBatsPerInning.set(inning, max);
@@ -167,28 +280,34 @@ export default function ScoresheetGrid({
           )}
         </thead>
         <tbody>
-          {sortedLineup.map((player) => {
-            const playerInfo = player.players;
-            const batterPlayMap = playMap.get(player.player_id);
-
-            const displayName = playerInfo?.name ?? "不明";
+          {rows.map((row) => {
+            const batterPlayMap = playMap.get(row.player_id);
 
             return (
-              <tr key={player.player_id}>
+              <tr key={row.player_id}>
                 <td className="sticky left-0 z-10 min-w-[80px] border border-gray-300 bg-white px-1 py-1">
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-medium text-gray-900">
-                      {player.batting_order}.{" "}
-                      <span className="text-xs">{displayName}</span>
-                    </span>
-                    {(player.game_number ?? playerInfo?.number) != null && (
-                      <span className="text-[10px] text-gray-400">
-                        #{player.game_number ?? playerInfo?.number}
+                    {row.entry ? (
+                      // 途中出場: 打順の代わりに「↓」を付けて、上の選手と同じ打順であることを示す
+                      <span className="font-medium text-gray-900">
+                        <span className="text-blue-600" aria-hidden="true">↓ </span>
+                        <span className="sr-only">途中出場 </span>
+                        <span className="text-xs">{row.name}</span>
+                      </span>
+                    ) : (
+                      <span className="font-medium text-gray-900">
+                        {row.battingOrder}. <span className="text-xs">{row.name}</span>
                       </span>
                     )}
-                    {playerInfo?.position && (
-                      <span className="text-[10px] text-gray-400">
-                        {playerInfo.position}
+                    {row.number != null && (
+                      <span className="text-[10px] text-gray-400">#{row.number}</span>
+                    )}
+                    {row.position && (
+                      <span className="text-[10px] text-gray-400">{row.position}</span>
+                    )}
+                    {row.entry && (
+                      <span className="text-[10px] text-blue-600">
+                        {row.entry.inning}回〜 {row.entry.label}
                       </span>
                     )}
                   </div>
@@ -201,6 +320,17 @@ export default function ScoresheetGrid({
                     col.atBatCount > 1
                       ? `${col.inning}回 ${col.atBatIndex + 1}打席目`
                       : `${col.inning}回`;
+
+                  // 途中出場の選手は、出場前のイニングを空欄（ダイヤなし）にする
+                  if (row.entry && col.inning < row.entry.inning) {
+                    return (
+                      <td
+                        key={columnKey}
+                        className="diamond-cell border border-gray-200 bg-gray-50 p-0.5"
+                        aria-label={`${columnLabel} 出場前`}
+                      />
+                    );
+                  }
 
                   if (!play) {
                     return (
@@ -247,7 +377,7 @@ export default function ScoresheetGrid({
               </tr>
             );
           })}
-          {sortedLineup.length === 0 && (
+          {rows.length === 0 && (
             <tr>
               <td
                 colSpan={inningColumns.length + 1}

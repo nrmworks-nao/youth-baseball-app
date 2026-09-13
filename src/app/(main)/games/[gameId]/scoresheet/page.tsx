@@ -7,13 +7,13 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { getGame, getGameLineups, getGameStats } from "@/lib/supabase/queries/games";
-import { getPlayByPlays } from "@/lib/supabase/queries/scorebook-live";
+import { getPlayByPlays, getSubstitutions } from "@/lib/supabase/queries/scorebook-live";
 import { getTeam } from "@/lib/supabase/queries/teams";
 import InningScoreBoard from "@/components/scorebook/InningScoreBoard";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
 import type { Game, GameLineup, PlayerGameStats } from "@/types";
-import type { PlayByPlay, PlayResult } from "@/types/scorebook";
+import type { Substitution, PlayByPlay, PlayResult } from "@/types/scorebook";
 
 // ============================================================
 // ヘルパー型・定数
@@ -141,21 +141,25 @@ export default function ScoresheetPage() {
   const [lineups, setLineups] = useState<GameLineup[]>([]);
   const [stats, setStats] = useState<PlayerGameStats[]>([]);
   const [plays, setPlays] = useState<PlayByPlay[]>([]);
+  const [substitutions, setSubstitutions] = useState<Substitution[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [gameData, lineupData, statsData, playsData] = await Promise.all([
+        const [gameData, lineupData, statsData, playsData, subsData] = await Promise.all([
           getGame(gameId),
           getGameLineups(gameId),
           getGameStats(gameId),
           getPlayByPlays(gameId),
+          getSubstitutions(gameId),
         ]);
         setGame(gameData);
         setLineups(lineupData);
         setStats(statsData);
+        // 途中出場した選手をスコアシートに載せるため交代記録も持つ
+        setSubstitutions(subsData);
         // 相手打席（守備時の記録）は自チームのスコアシートに載せない
         setPlays(playsData.filter((p) => !p.is_opponent_play));
         if (gameData?.team_id) {
@@ -287,6 +291,7 @@ export default function ScoresheetPage() {
               <ScoresheetGrid
                 lineup={lineups}
                 plays={plays}
+                substitutions={substitutions}
                 totalInnings={game.total_innings ?? 7}
               />
             </CardContent>
