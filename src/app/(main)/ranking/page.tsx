@@ -45,15 +45,18 @@ const MEDAL_STYLES = [
 ];
 
 type StatsWithPlayer = PlayerGameStats & {
-  players: { id: string; name: string; number: number; card_photo_url?: string };
+  players: { id: string; name: string; grade?: number | null; card_photo_url?: string };
 };
 type FitnessWithPlayer = PlayerFitnessRecord & {
-  players: { id: string; name: string; number: number; card_photo_url?: string };
+  players: { id: string; name: string; grade?: number | null; card_photo_url?: string };
 };
 
 interface RankingEntry {
+  /** 選手ID（一覧の key。背番号は大会ごとにしか付かないため使わない） */
+  id: string;
   name: string;
-  number: number;
+  /** 学年（未設定なら null） */
+  grade?: number | null;
   value: number;
   at_bats?: number;
   card_photo_url?: string;
@@ -140,8 +143,9 @@ export default function RankingPage() {
         const val = metric === "throw_distance" ? record.throw_distance : record.sprint_50m;
         if (val == null) continue;
         entries.push({
+          id: record.players.id,
           name: record.players.name,
-          number: record.players.number,
+          grade: record.players.grade,
           value: val,
           card_photo_url: record.players.card_photo_url,
         });
@@ -178,8 +182,9 @@ export default function RankingPage() {
     const playerAgg = new Map<
       string,
       {
+        id: string;
         name: string;
-        number: number;
+        grade?: number | null;
         card_photo_url?: string;
         at_bats: number;
         hits: number;
@@ -208,8 +213,9 @@ export default function RankingPage() {
         existing.stolen_bases += s.stolen_bases;
       } else {
         playerAgg.set(pid, {
+          id: s.players.id,
           name: s.players.name,
-          number: s.players.number,
+          grade: s.players.grade,
           card_photo_url: s.players.card_photo_url,
           at_bats: s.at_bats,
           hits: s.hits,
@@ -261,8 +267,9 @@ export default function RankingPage() {
           continue;
       }
       entries.push({
+        id: agg.id,
         name: agg.name,
-        number: agg.number,
+        grade: agg.grade,
         value,
         at_bats: agg.at_bats,
         card_photo_url: agg.card_photo_url,
@@ -289,7 +296,11 @@ export default function RankingPage() {
   );
 
   const chartData = useMemo(
-    () => rankings.map((r) => ({ name: `#${r.number} ${r.name}`, value: r.value })),
+    () =>
+      rankings.map((r) => ({
+        name: r.grade != null ? `${r.name} ${r.grade}年` : r.name,
+        value: r.value,
+      })),
     [rankings]
   );
 
@@ -371,16 +382,17 @@ export default function RankingPage() {
             <div className="grid grid-cols-3 gap-2">
               {rankings.slice(0, 3).map((r, i) => (
                 <Card
-                  key={r.number}
+                  key={r.id}
                   className={`border ${MEDAL_STYLES[i]} text-center`}
                 >
                   <CardContent className="p-3">
                     <div className="text-lg font-bold">
                       {i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}
                     </div>
-                    <div className="text-xs font-medium">
-                      #{r.number} {r.name}
-                    </div>
+                    <div className="text-xs font-medium">{r.name}</div>
+                    {r.grade != null && (
+                      <div className="text-[10px] text-gray-500">({r.grade}年)</div>
+                    )}
                     <div className="mt-1 text-lg font-bold">
                       {config.format(r.value)}
                       {config.unit && (
@@ -427,7 +439,7 @@ export default function RankingPage() {
                   </thead>
                   <tbody>
                     {rankings.map((r, i) => (
-                      <tr key={r.number} className="border-b border-gray-50">
+                      <tr key={r.id} className="border-b border-gray-50">
                         <td className="px-2 py-2 text-center">
                           {i < 3 ? (
                             <span
@@ -442,13 +454,15 @@ export default function RankingPage() {
                         <td className="px-2 py-2">
                           <div className="flex items-center gap-1.5">
                             <PlayerAvatar
-                              player={{ name: r.name, card_photo_url: r.card_photo_url, number: r.number }}
+                              player={{ name: r.name, card_photo_url: r.card_photo_url }}
                               size="sm"
                             />
                             <span className="font-medium text-gray-900">
                               {r.name}
                             </span>
-                            <span className="text-gray-400">#{r.number}</span>
+                            {r.grade != null && (
+                              <span className="text-xs text-gray-400">({r.grade}年)</span>
+                            )}
                           </div>
                         </td>
                         <td className="px-2 py-2 text-right font-bold text-gray-900">
