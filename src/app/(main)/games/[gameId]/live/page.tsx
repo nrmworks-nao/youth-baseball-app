@@ -1311,6 +1311,8 @@ export default function LiveScoreBookPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [pendingResult, setPendingResult] = useState<PlayResult | null>(null);
   const [pendingFielding, setPendingFielding] = useState<string>("");
+  // 守備時のアウト（ゴロ・フライなど）で守備経過の入力待ちになっている結果（null なら未表示）
+  const [pendingDefenseResult, setPendingDefenseResult] = useState<PlayResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1708,9 +1710,17 @@ export default function LiveScoreBookPage() {
   // ---- 守備時: 相手打席の確定 ----
   // baseState: 記録の基準にする状態（4ボール・3ストライクからの自動確定では投球反映後の状態を渡す）
   // extraPitches: 打席結果となった最後の1球が投球ボタンで記録されていなければ 1
+  // fieldingSequence: 自チーム野手の守備経過（ゴロ・フライで入力。三振はエンジンが捕手の刺殺を自動付与）
   const confirmOpponentPlay = useCallback(
-    async (baseState: LiveGameState, result: PlayResult, extraPitches: 0 | 1) => {
-      const { newState, play } = recordOpponentAtBat(baseState, result, extraPitches);
+    async (
+      baseState: LiveGameState,
+      result: PlayResult,
+      extraPitches: 0 | 1,
+      fieldingSequence?: string
+    ) => {
+      const { newState, play } = recordOpponentAtBat(baseState, result, extraPitches, {
+        fielding_sequence: fieldingSequence,
+      });
       await commitOpponentPlay(newState, play);
     },
     [commitOpponentPlay]
@@ -1765,12 +1775,34 @@ export default function LiveScoreBookPage() {
   );
 
   // ---- 守備時: 相手打席結果ボタン ----
+  // ゴロ・フライなど野手が処理するアウトは守備経過モーダルを挟む（守備成績の刺殺・補殺に反映する）。
+  // 三振は捕手の刺殺として自動記録、出塁系はそのまま記録
   const handleDefenseResult = useCallback(
     async (result: PlayResult) => {
       if (!gameState || isSaving || gameState.outs >= 3) return;
+      if (
+        result === "groundout" ||
+        result === "flyout" ||
+        result === "lineout" ||
+        result === "popout"
+      ) {
+        setPendingDefenseResult(result);
+        return;
+      }
       await confirmOpponentPlay(gameState, result, 1);
     },
     [gameState, isSaving, confirmOpponentPlay]
+  );
+
+  // ---- 守備時: 守備経過モーダルの確定（スキップは空文字 → 守備経過なしで記録） ----
+  const handleDefenseFieldingConfirm = useCallback(
+    async (fieldingSeq: string) => {
+      const result = pendingDefenseResult;
+      setPendingDefenseResult(null);
+      if (!result || !gameState || isSaving || gameState.outs >= 3) return;
+      await confirmOpponentPlay(gameState, result, 1, fieldingSeq || undefined);
+    },
+    [pendingDefenseResult, gameState, isSaving, confirmOpponentPlay]
   );
 
   // ---- 相手の攻撃終了（攻守交代） ----
@@ -2735,6 +2767,15 @@ export default function LiveScoreBookPage() {
             setPendingResult(null);
             setPendingFielding("");
           }}
+        />
+      )}
+
+      {/* 守備時のアウト（ゴロ・フライなど）の守備経過。走者処理は相手打席にはない */}
+      {pendingDefenseResult && (
+        <FieldingDetailModal
+          result={pendingDefenseResult}
+          onConfirm={(seq) => void handleDefenseFieldingConfirm(seq)}
+          onCancel={() => setPendingDefenseResult(null)}
         />
       )}
 

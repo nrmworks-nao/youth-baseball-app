@@ -610,15 +610,20 @@ export function recordAtBatResult(
  * - 相手の走者は追跡しない（走者状況は空のまま）。相手の得点は「+1点」操作で別途記録する
  * - extraPitches: 打席結果となった最後の1球が投球ボタンで記録されていない場合は 1
  *   （結果ボタンを直接押した場合）。4ボール・3ストライクから自動確定する場合は 0
+ * - detail.fielding_sequence: 自チーム野手の守備経過（"6-3" など）。守備成績（刺殺・補殺）は
+ *   守備時のプレーからのみ集計するため、ここで残す。三振は捕手（2）の刺殺として自動記録する
  */
 export function recordOpponentAtBat(
   state: LiveGameState,
   result: PlayResult,
-  extraPitches: 0 | 1
+  extraPitches: 0 | 1,
+  detail: { fielding_sequence?: string } = {}
 ): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
   const outsAdded = calcOutsAdded(result, []);
   const newOuts = state.outs + outsAdded;
   const pitchCount = state.pitchesThisAtBat + extraPitches;
+  const isStrikeout = result === "strikeout_swinging" || result === "strikeout_looking";
+  const fieldingSequence = detail.fielding_sequence || (isStrikeout ? "2" : undefined);
 
   const play: Omit<PlayByPlay, "id" | "created_at"> = {
     game_id: state.gameId,
@@ -630,6 +635,7 @@ export function recordOpponentAtBat(
     pitcher_id: state.currentPitcherId,
     batting_order: 0,
     play_result: result,
+    fielding_sequence: fieldingSequence,
     balls_before: state.balls,
     strikes_before: state.strikes,
     outs_before: state.outs,
