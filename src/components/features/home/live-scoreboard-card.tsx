@@ -230,7 +230,19 @@ export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveS
                           {play.inning}回{INNING_HALF_LABEL[play.half]}
                         </span>
                         <span className="min-w-0 text-gray-700">
-                          {play.batterName ? `${play.batterName} → ${play.label}` : play.label}
+                          {play.batterName ? (
+                            <>
+                              {play.batterNumber != null && (
+                                <span className="text-gray-500">#{play.batterNumber} </span>
+                              )}
+                              {play.battingOrder != null && (
+                                <span className="text-gray-500">({play.battingOrder}番) </span>
+                              )}
+                              {play.batterName} → {play.label}
+                            </>
+                          ) : (
+                            play.label
+                          )}
                           {play.rbis > 0 && (
                             <span className="ml-1 text-green-600">({play.rbis}点)</span>
                           )}

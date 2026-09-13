@@ -34,6 +34,10 @@ export interface LiveScoreboardPlay {
   half: InningHalf;
   /** 打者名（相手投手交代など打者に紐づかないプレーは null） */
   batterName: string | null;
+  /** 打者の背番号（この試合の背番号 game_number があればそちら。不明なら null） */
+  batterNumber: number | null;
+  /** 打者の打順（プレー記録の batting_order。無ければ出場登録の打順。不明なら null） */
+  battingOrder: number | null;
   /** 結果の表示ラベル */
   label: string;
   rbis: number;
@@ -84,15 +88,25 @@ function toRecentPlay(play: PlayByPlay, lineups: GameLineup[]): LiveScoreboardPl
     return {
       ...base,
       batterName: null,
+      batterNumber: null,
+      battingOrder: null,
       label: play.notes ? `相手投手交代（${play.notes}）` : "相手投手交代",
       rbis: 0,
     };
   }
-  const batterName =
-    play.batter?.name ?? findLineupPlayer(lineups, play.batter_id)?.name ?? "不明";
+  const lineupPlayer = findLineupPlayer(lineups, play.batter_id);
+  const lineupEntry = lineups.find((l) => l.player_id === play.batter_id);
+  const batterName = play.batter?.name ?? lineupPlayer?.name ?? "不明";
+  // 背番号はこの試合の背番号（game_number）を優先し、無ければ選手の背番号
+  const batterNumber = lineupPlayer?.number ?? play.batter?.number ?? null;
+  // 打順はプレー記録の値（控えから出た選手でも打席時の打順が入る）を優先し、無ければ出場登録の打順
+  const battingOrder =
+    play.batting_order > 0 ? play.batting_order : (lineupEntry?.batting_order ?? null);
   return {
     ...base,
     batterName,
+    batterNumber,
+    battingOrder,
     label: getPlayResultDisplayLabel(play.play_result),
     rbis: play.rbis,
   };
