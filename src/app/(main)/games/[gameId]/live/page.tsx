@@ -29,6 +29,7 @@ import {
   recordOpponentPitcherChange,
   deriveOpponentPitcher,
   recordSubstitution,
+  calcPitchCountForPitcher,
   recordOpponentRun,
   recordOpponentAtBat,
   advanceInning,
@@ -2010,11 +2011,20 @@ export default function LiveScoreBookPage() {
       setIsSaving(true);
       try {
         await saveSubstitution(sub);
-        const newState = recordSubstitution(gameState, {
+        const substituted = recordSubstitution(gameState, {
           ...sub,
           id: undefined,
           created_at: undefined,
         });
+        // 投手交代では新しい投手の球数を保存済みのプレー記録から数え直す
+        // （エンジンは 0 に戻すだけなので、再登板の場合もここで正しい値になる）
+        const newState =
+          substituted.currentPitcherId !== gameState.currentPitcherId
+            ? {
+                ...substituted,
+                pitchCountInGame: calcPitchCountForPitcher(allPlays, substituted.currentPitcherId),
+              }
+            : substituted;
         // エンジンは選手名を持たないため、控えリストから名前・背番号を補完する
         const bench = benchPlayers.find((p) => p.id === sub.player_in_id);
         setGameState(
@@ -2038,7 +2048,7 @@ export default function LiveScoreBookPage() {
         setShowSubModal(false);
       }
     },
-    [gameState, benchPlayers]
+    [gameState, benchPlayers, allPlays]
   );
 
   // ---- 現在の打者情報 ----

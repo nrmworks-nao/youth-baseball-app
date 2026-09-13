@@ -129,7 +129,7 @@ export interface LiveGameState {
   currentBatterIndex: number;
   currentBattingOrder: LineupEntry[];
   currentPitcherId: string;
-  /** 自チーム投手の投球数（守備時に記録した相手打席の pitch_count の合計） */
+  /** 自チーム投手の投球数（現在の投手が守備時に投げた相手打席の pitch_count の合計。前任投手の分は含まない） */
   pitchCountInGame: number;
   /** 現在の打席で記録した投球数（打席結果の確定時に pitch_count へ反映してリセット） */
   pitchesThisAtBat: number;

@@ -55,7 +55,7 @@ export interface LiveScoreboard {
   batter: LiveScoreboardPlayer | null;
   /** 現在の自チーム投手（未設定なら null） */
   pitcher: LiveScoreboardPlayer | null;
-  /** 自チーム投手の投球数（守備時に記録した相手打席の pitch_count の合計） */
+  /** 自チーム投手の投球数（現在の投手が守備時に投げた相手打席の pitch_count の合計。前任投手の分は含まない） */
   pitchCount: number;
   /** 直近の自チームのプレー（新しい順） */
   recentPlays: LiveScoreboardPlay[];

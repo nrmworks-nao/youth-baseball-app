@@ -1000,16 +1000,18 @@ export function recordSubstitution(
     newBattingOrder.push(newEntry);
   }
 
-  // 投手交代の場合は currentPitcherId を更新
-  const newPitcherId =
-    sub.substitution_type === "pitcher"
-      ? sub.player_in_id
-      : state.currentPitcherId;
+  // 投手交代の場合は currentPitcherId を更新し、投球数は新しい投手の分から数え直す
+  // （エンジンはプレー記録を持たないため 0 に戻す。再登板の球数は呼び出し側が
+  //   calcPitchCountForPitcher で保存済みのプレー記録から補正する）
+  const isPitcherChange =
+    sub.substitution_type === "pitcher" && sub.player_in_id !== state.currentPitcherId;
+  const newPitcherId = isPitcherChange ? sub.player_in_id : state.currentPitcherId;
 
   return {
     ...state,
     currentBattingOrder: newBattingOrder,
     currentPitcherId: newPitcherId,
+    pitchCountInGame: isPitcherChange ? 0 : state.pitchCountInGame,
   };
 }
 
@@ -1152,6 +1154,23 @@ export function undoLastPlay(
       : Math.max(0, lastPlay.pitch_count - 1),
     playNumber: Math.max(1, state.playNumber - 1),
   };
+}
+
+// ============================================================
+// calcPitchCountForPitcher
+// ============================================================
+
+/**
+ * 自チーム投手の投球数を求める
+ *
+ * 守備時に記録した相手打席（is_opponent_play）のうち、指定した投手が投げたものだけを合計する。
+ * 投手交代後に前任投手の球数を含めないため、試合全体ではなく投手ごとに数える。
+ */
+export function calcPitchCountForPitcher(plays: PlayByPlay[], pitcherId: string): number {
+  if (!pitcherId) return 0;
+  return plays
+    .filter((p) => p.is_opponent_play && p.pitcher_id === pitcherId)
+    .reduce((sum, p) => sum + (p.pitch_count ?? 0), 0);
 }
 
 // ============================================================
@@ -1302,6 +1321,9 @@ export function rebuildStateFromPlays(
     }
   }
 
+  // 現在の投手は最後のプレーの投手（投手交代後のプレーがあればその投手）
+  const currentPitcherId = lastPlay?.pitcher_id ?? state.currentPitcherId;
+
   return {
     ...state,
     currentInning: position.inning,
@@ -1314,11 +1336,9 @@ export function rebuildStateFromPlays(
     scoreOpponent,
     inningScores,
     currentBatterIndex,
-    currentPitcherId: lastPlay?.pitcher_id ?? state.currentPitcherId,
-    // 自チーム投手の投球数は守備時に記録した相手打席のみを合計する
-    pitchCountInGame: plays
-      .filter((p) => p.is_opponent_play)
-      .reduce((sum, p) => sum + p.pitch_count, 0),
+    currentPitcherId,
+    // 自チーム投手の投球数は、現在の投手が守備時に投げた相手打席のみを合計する（前任投手の分は含めない）
+    pitchCountInGame: calcPitchCountForPitcher(plays, currentPitcherId),
     pitchesThisAtBat: 0,
     // 相手投手（名前・投球数）はプレー記録の相手投手交代から復元する
     ...deriveOpponentPitcher(plays),
