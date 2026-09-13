@@ -298,7 +298,8 @@ export default function RankingPage() {
   const chartData = useMemo(
     () =>
       rankings.map((r) => ({
-        name: r.grade != null ? `${r.name} ${r.grade}年` : r.name,
+        // テーブルと同じ「高久 幸誠 (4年)」の形式（1行表示はグラフ側の軸ラベルで担保する）
+        name: r.grade != null ? `${r.name} (${r.grade}年)` : r.name,
         value: r.value,
       })),
     [rankings]

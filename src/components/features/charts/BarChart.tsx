@@ -22,6 +22,14 @@ interface StatsBarChartProps {
 
 const MEDAL_COLORS = ["#f59e0b", "#9ca3af", "#b45309"];
 
+/**
+ * 軸ラベルを1行で表示するための整形
+ * Recharts は半角スペースで単語を区切って軸幅に収まるよう折り返すため、
+ * 「高久 幸誠 (4年)」のような名前がスペース位置で改行されてしまう。
+ * スペースを NBSP（Recharts は区切りとして扱わない）に置き換えて折り返しを防ぐ。
+ */
+const toSingleLineLabel = (value: unknown): string => String(value ?? "").replace(/ /g, "\u00A0");
+
 export function StatsBarChart({
   data,
   height = 300,
@@ -44,7 +52,7 @@ export function StatsBarChart({
         <RechartsBarChart
           data={data}
           layout="vertical"
-          margin={{ top: 5, right: 20, left: 40, bottom: 5 }}
+          margin={{ top: 5, right: 20, left: 20, bottom: 5 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
           <XAxis
@@ -57,7 +65,8 @@ export function StatsBarChart({
             dataKey="name"
             tick={{ fontSize: 11, fill: "#374151" }}
             tickLine={false}
-            width={80}
+            tickFormatter={toSingleLineLabel}
+            width={100}
           />
           <Tooltip
             contentStyle={{
