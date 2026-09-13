@@ -1,12 +1,14 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PlayerGameStats } from "@/types";
-import { formatInningsPitched } from "@/lib/utils/baseball";
+import { calcERA, formatInningsPitched, formatRate2 } from "@/lib/utils/baseball";
 
 interface PitcherStatsPanelProps {
   stats: PlayerGameStats[];
+  /** 防御率の規定イニング（試合の total_innings。省略時は 7） */
+  totalInnings?: number;
 }
 
-export default function PitcherStatsPanel({ stats }: PitcherStatsPanelProps) {
+export default function PitcherStatsPanel({ stats, totalInnings = 7 }: PitcherStatsPanelProps) {
   const pitcherStats = stats.filter(
     (s) => s.innings_pitched > 0 || s.pitches_thrown > 0
   );
@@ -75,10 +77,8 @@ export default function PitcherStatsPanel({ stats }: PitcherStatsPanelProps) {
             </thead>
             <tbody>
               {pitcherStats.map((s) => {
-                const era =
-                  s.innings_pitched > 0
-                    ? ((s.earned_runs / s.innings_pitched) * 9).toFixed(2)
-                    : "---";
+                // 防御率は試合の規定イニング基準（試合詳細ページと同じ計算）
+                const era = formatRate2(calcERA(s.earned_runs, s.innings_pitched, totalInnings));
 
                 const playerName = s.players?.name ?? "不明";
                 const playerNumber = s.players?.number;

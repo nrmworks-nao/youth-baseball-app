@@ -355,7 +355,7 @@ export default function ScoresheetPage() {
         )}
 
         {/* 投手成績パネル */}
-        <PitcherStatsPanel stats={stats} />
+        <PitcherStatsPanel stats={stats} totalInnings={game.total_innings ?? 7} />
       </div>
     </div>
   );

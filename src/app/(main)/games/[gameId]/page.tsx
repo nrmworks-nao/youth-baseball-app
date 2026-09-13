@@ -13,7 +13,13 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGame, getGameLineups, getGameStats, deleteGame } from "@/lib/supabase/queries/games";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { calcBattingAverage, formatRate3 } from "@/lib/utils/baseball";
+import {
+  calcBattingAverage,
+  calcERA,
+  formatInningsPitched,
+  formatRate2,
+  formatRate3,
+} from "@/lib/utils/baseball";
 import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
 import { getUnplayedFinalHalf, isUnplayedCell } from "@/lib/utils/inning-scores";
@@ -445,6 +451,7 @@ export default function GameDetailPage() {
                       <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">奪三振</th>
                       <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">四球</th>
                       <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">自責点</th>
+                      <th scope="col" className="px-2 py-1.5 text-center font-medium text-gray-500">防御率</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -457,11 +464,15 @@ export default function GameDetailPage() {
                             {s.is_winning_pitcher && <span className="ml-1 text-green-600">(勝)</span>}
                             {s.is_losing_pitcher && <span className="ml-1 text-red-600">(敗)</span>}
                           </td>
-                          <td className="px-2 py-1.5 text-center">{s.innings_pitched}</td>
+                          <td className="px-2 py-1.5 text-center">{formatInningsPitched(s.innings_pitched)}</td>
                           <td className="px-2 py-1.5 text-center">{s.hits_allowed}</td>
                           <td className="px-2 py-1.5 text-center">{s.strikeouts_pitched}</td>
                           <td className="px-2 py-1.5 text-center">{s.walks_allowed}</td>
                           <td className="px-2 py-1.5 text-center">{s.earned_runs}</td>
+                          {/* 防御率はこの試合の規定イニング（total_innings）基準。スコアシートと同じ計算 */}
+                          <td className="px-2 py-1.5 text-center">
+                            {formatRate2(calcERA(s.earned_runs, s.innings_pitched, game?.total_innings ?? 7))}
+                          </td>
                         </tr>
                       );
                     })}

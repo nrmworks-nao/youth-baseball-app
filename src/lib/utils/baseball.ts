@@ -8,16 +8,48 @@
 
 import type { PlayerGameStats, AggregatedStats } from "@/types";
 
+// === 投球回 ===
+//
+// innings_pitched の保存形式は野球表記（小数部 .1 = 1アウト = ⅓、.2 = 2アウト = ⅔。
+// stats-calculator の toPlayerGameStats 参照。DB 列は numeric(4,1)）。
+// 計算（防御率・WHIP・通算）では 3分の1 単位に直してから扱い、表示は「6⅓」「6⅔」の分数にそろえる。
+
 /**
- * innings_pitched（小数表現）を人間が読める形式に変換する
- * 例: 6 → "6", 6.333... → "6⅓", 6.666... → "6⅔"
+ * 投球回を整数部と 3分の1 単位（0〜2）に分解する
+ * 野球表記（.1 / .2）を基本とし、旧データや手入力の 3分の1 表記（.3 / .7 など）も受け付ける
+ */
+function splitInningsPitched(inningsPitched: number): { full: number; thirds: number } {
+  const full = Math.floor(inningsPitched);
+  const tenths = Math.round((inningsPitched - full) * 10);
+  if (tenths === 0) return { full, thirds: 0 };
+  if (tenths === 2) return { full, thirds: 2 }; // 野球表記の 2アウト
+  return { full, thirds: tenths < 5 ? 1 : 2 }; // .1 / .3 → ⅓、.6 / .7 → ⅔
+}
+
+/** 投球回（野球表記）をアウト数に変換する（2.2 → 8） */
+export function inningsPitchedToOuts(inningsPitched: number): number {
+  const { full, thirds } = splitInningsPitched(inningsPitched);
+  return full * 3 + thirds;
+}
+
+/** アウト数を投球回（野球表記）に変換する（8 → 2.2） */
+export function outsToInningsPitched(outs: number): number {
+  return Math.floor(outs / 3) + (outs % 3) / 10;
+}
+
+/** 投球回（野球表記）を計算用の実数に変換する（2.2 → 2.666...） */
+export function inningsPitchedToDecimal(inningsPitched: number): number {
+  return inningsPitchedToOuts(inningsPitched) / 3;
+}
+
+/**
+ * innings_pitched を「6⅓」「6⅔」の形式に変換する
+ * 例: 6 → "6", 6.1 → "6⅓", 6.2 → "6⅔"
  */
 export function formatInningsPitched(inningsPitched: number): string {
-  const full = Math.floor(inningsPitched);
-  const frac = inningsPitched - full;
-  if (frac === 0) return `${full}`;
-  if (frac < 0.4) return `${full}⅓`;
-  return `${full}⅔`;
+  const { full, thirds } = splitInningsPitched(inningsPitched);
+  if (thirds === 0) return `${full}`;
+  return thirds === 1 ? `${full}⅓` : `${full}⅔`;
 }
 
 // === 打撃指標 ===
@@ -71,10 +103,18 @@ export function calcOPS(obp: number, slg: number): number {
 
 // === 投手指標 ===
 
-/** 防御率 = 自責点 × 7 ÷ 投球回（少年野球は7イニング制、投球回0は null） */
-export function calcERA(earnedRuns: number, inningsPitched: number): number | null {
-  if (inningsPitched === 0) return null;
-  return (earnedRuns * 7) / inningsPitched;
+/**
+ * 防御率 = 自責点 × 規定イニング ÷ 投球回（投球回0は null）
+ * @param regulationInnings 規定イニング。試合の total_innings を渡す（省略時は少年野球の7イニング）
+ */
+export function calcERA(
+  earnedRuns: number,
+  inningsPitched: number,
+  regulationInnings: number = 7
+): number | null {
+  const innings = inningsPitchedToDecimal(inningsPitched);
+  if (innings === 0) return null;
+  return (earnedRuns * regulationInnings) / innings;
 }
 
 /** WHIP = (被安打 + 与四球) ÷ 投球回（投球回0は null） */
@@ -83,8 +123,9 @@ export function calcWHIP(
   walksAllowed: number,
   inningsPitched: number
 ): number | null {
-  if (inningsPitched === 0) return null;
-  return (hitsAllowed + walksAllowed) / inningsPitched;
+  const innings = inningsPitchedToDecimal(inningsPitched);
+  if (innings === 0) return null;
+  return (hitsAllowed + walksAllowed) / innings;
 }
 
 // === 守備指標 ===
@@ -128,7 +169,8 @@ export function aggregatePlayerStats(gameStats: PlayerGameStats[]): AggregatedSt
   const triples = sum((s) => s.triples);
   const home_runs = sum((s) => s.home_runs);
   const walks = sum((s) => s.walks);
-  const innings_pitched = sum((s) => s.innings_pitched);
+  // 投球回は野球表記（.1 / .2）なので、そのまま足さずアウト数に直して合算する（2.2 + 2.2 = 5.1）
+  const innings_pitched = outsToInningsPitched(sum((s) => inningsPitchedToOuts(s.innings_pitched)));
   const earned_runs = sum((s) => s.earned_runs);
   const hits_allowed = sum((s) => s.hits_allowed);
   const walks_allowed = sum((s) => s.walks_allowed);
