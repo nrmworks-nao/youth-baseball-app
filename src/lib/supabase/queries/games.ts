@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { normalizeInningScores } from "@/lib/utils/inning-scores";
+import type { GameRecordRow } from "@/lib/utils/game-records";
 import type {
   Game,
   GameLineup,
@@ -94,6 +95,28 @@ export async function getRecentCompletedGames(
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as GameSummary[];
+}
+
+/** GameRecordRow の取得列（型と一致させる。列を増減する場合は両方を更新する） */
+const GAME_RECORD_COLUMNS =
+  "id, opponent_name, game_date, game_type, result, score_team, score_opponent, tournament_name";
+
+/**
+ * 対戦成績の集計元となる完了試合（status = completed かつ result あり）を試合日の降順で取得する
+ * （対戦チーム別のグループ化・集計はクライアント側の aggregateGamesByOpponent で行う）
+ */
+export async function getGameRecordsByOpponent(teamId: string): Promise<GameRecordRow[]> {
+  const { data, error } = await supabase
+    .from("games")
+    .select(GAME_RECORD_COLUMNS)
+    .eq("team_id", teamId)
+    .eq("status", "completed")
+    .not("result", "is", null)
+    .order("game_date", { ascending: false })
+    // 同日に複数試合がある場合の並びを安定させる
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as GameRecordRow[];
 }
 
 /** 試合詳細取得 */
