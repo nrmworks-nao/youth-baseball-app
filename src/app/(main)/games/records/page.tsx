@@ -181,7 +181,7 @@ export default function GameRecordsPage() {
 
       <div className="space-y-4 p-4">
         {rows.length === 0 ? (
-          <p className="py-12 text-center text-sm text-gray-400">完了した試合がありません</p>
+          <p className="py-12 text-center text-sm text-gray-400">結果が入力された試合がありません</p>
         ) : (
           <>
             {/* 通算成績サマリー */}

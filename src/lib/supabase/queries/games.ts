@@ -102,15 +102,17 @@ const GAME_RECORD_COLUMNS =
   "id, opponent_name, game_date, game_type, result, score_team, score_opponent, tournament_name";
 
 /**
- * 対戦成績の集計元となる完了試合（status = completed かつ result あり）を試合日の降順で取得する
+ * 対戦成績の集計元となる試合（result が入力済み）を試合日の降順で取得する
  * （対戦チーム別のグループ化・集計はクライアント側の aggregateGamesByOpponent で行う）
+ *
+ * 試合編集画面で結果を手入力した試合は status が scheduled のままになることがあるため、
+ * status では絞らず result の有無だけで判定する。
  */
 export async function getGameRecordsByOpponent(teamId: string): Promise<GameRecordRow[]> {
   const { data, error } = await supabase
     .from("games")
     .select(GAME_RECORD_COLUMNS)
     .eq("team_id", teamId)
-    .eq("status", "completed")
     .not("result", "is", null)
     .order("game_date", { ascending: false })
     // 同日に複数試合がある場合の並びを安定させる

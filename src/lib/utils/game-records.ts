@@ -8,14 +8,14 @@
 import type { GameResult, GameType } from "@/types";
 import { formatDateInput, getJstParts } from "@/lib/utils/datetime";
 
-/** 対戦成績の集計元となる完了試合1件（getGameRecordsByOpponent の戻り値） */
+/** 対戦成績の集計元となる試合1件（getGameRecordsByOpponent の戻り値。result 入力済みの試合） */
 export interface GameRecordRow {
   id: string;
   opponent_name: string;
   /** 試合日（DATE 型 "YYYY-MM-DD"） */
   game_date: string;
   game_type: GameType;
-  /** status = completed かつ result NOT NULL で取得するため非 null */
+  /** result NOT NULL で取得するため非 null（status では絞らない） */
   result: GameResult;
   score_team: number | null;
   score_opponent: number | null;

@@ -61,7 +61,7 @@ export default function MenuPage() {
     { href: "/teams/search", label: "チーム検索", description: "他チームを探す", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/messages", label: "チーム間メッセージ", description: "他チームとメッセージ交換", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/matches", label: "練習試合", description: "練習試合の申し込み・管理", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
-    { href: "/teams/records", label: "対戦成績", description: "チーム別の勝敗記録", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
+    { href: "/teams/records", label: "チーム間対戦記録", description: "チーム間連携で登録した対戦記録", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
     { href: "/settings", label: "チーム設定", description: "チーム設定・招待", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50", visible: () => canManageSettings() || canManageMembersPage() },
     { href: "/mypage", label: "マイページ", description: "プロフィール・通知設定", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
   ], [canViewLedger, canManageFees, canManageInterTeam, canManageSettings, canManageMembersPage]);
