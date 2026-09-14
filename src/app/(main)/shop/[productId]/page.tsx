@@ -16,6 +16,7 @@ import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isHtmlLink } from "@/lib/utils/affiliate-html";
 import { resolveProductImage, type ProductImageSource } from "@/lib/utils/shop-product-image";
+import { getAffiliateDescription } from "@/lib/constants/affiliate";
 import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
 import { supabase } from "@/lib/supabase/client";
 import type { ShopProduct, TeamPinnedProduct } from "@/types";
@@ -305,6 +306,9 @@ export default function ProductDetailPage() {
         {/* 購入ボタン */}
         {links.length > 0 && (
           <div className="space-y-2">
+            <p className="text-xs text-gray-500 mb-2">
+              ※ アフィリエイト広告です。{getAffiliateDescription(currentTeam?.id, "short")}
+            </p>
             <h3 className="text-sm font-medium text-gray-900">購入する</h3>
             {links.map((link) =>
               isHtmlLink(link.url) ? (

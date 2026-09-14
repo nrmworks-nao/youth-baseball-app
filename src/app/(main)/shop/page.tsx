@@ -11,6 +11,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { resolveProductImage } from "@/lib/utils/shop-product-image";
+import { getAffiliateDescription } from "@/lib/constants/affiliate";
 import type { ShopCategory, ShopProduct, TeamPinnedProduct } from "@/types";
 
 export default function ShopPage() {
@@ -81,6 +82,18 @@ export default function ShopPage() {
             商品管理
           </Link>
         )}
+      </div>
+
+      {/* アフィリエイト広告の表示（商品リンクより前に出す） */}
+      <div className="px-4 pt-4">
+        <div className="rounded-lg bg-green-50 border border-green-200 p-3 mb-4">
+          <p className="text-sm font-medium text-green-800">
+            <span aria-hidden="true">🌱</span> このページはアフィリエイト広告を含みます
+          </p>
+          <p className="text-xs text-green-700 mt-1">
+            {getAffiliateDescription(currentTeam?.id, "long")}
+          </p>
+        </div>
       </div>
 
       {/* おすすめ商品 */}
@@ -238,6 +251,10 @@ export default function ShopPage() {
           })
         )}
       </div>
+
+      <p className="text-center text-xs text-gray-400 mt-6 mb-4">
+        ※ 当ページの商品リンクはアフィリエイト広告です
+      </p>
     </div>
   );
 }
