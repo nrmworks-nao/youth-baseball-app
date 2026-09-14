@@ -52,7 +52,6 @@ export default function MenuPage() {
   const MENU_ITEMS: MenuItem[] = useMemo(() => [
     { href: "/members", label: "メンバー", description: "選手・スタッフ一覧", icon: Users, iconColor: "text-blue-500", bgColor: "bg-blue-50" },
     { href: "/games", label: "試合", description: "試合結果・スコア", icon: Trophy, iconColor: "text-orange-500", bgColor: "bg-orange-50" },
-    { href: "/games/records", label: "対戦成績", description: "対戦チーム別の通算成績", icon: Trophy, iconColor: "text-amber-500", bgColor: "bg-amber-50" },
     { href: "/kids", label: "キッズ", description: "子ども向け機能", icon: Star, iconColor: "text-yellow-500", bgColor: "bg-yellow-50" },
     { href: "/albums", label: "アルバム", description: "写真・アルバム管理", icon: Camera, iconColor: "text-pink-500", bgColor: "bg-pink-50" },
     { href: "/ranking", label: "ランキング", description: "成績ランキング", icon: BarChart3, iconColor: "text-purple-500", bgColor: "bg-purple-50" },
@@ -61,7 +60,7 @@ export default function MenuPage() {
     { href: "/teams/search", label: "チーム検索", description: "他チームを探す", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/messages", label: "チーム間メッセージ", description: "他チームとメッセージ交換", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/matches", label: "練習試合", description: "練習試合の申し込み・管理", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
-    { href: "/teams/records", label: "チーム間対戦記録", description: "チーム間連携で登録した対戦記録", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
+    { href: "/teams/records", label: "対戦成績", description: "対戦チーム別の通算成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
     { href: "/settings", label: "チーム設定", description: "チーム設定・招待", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50", visible: () => canManageSettings() || canManageMembersPage() },
     { href: "/mypage", label: "マイページ", description: "プロフィール・通知設定", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
   ], [canViewLedger, canManageFees, canManageInterTeam, canManageSettings, canManageMembersPage]);
