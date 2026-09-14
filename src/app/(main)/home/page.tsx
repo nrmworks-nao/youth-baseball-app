@@ -89,8 +89,10 @@ async function loadLiveGameEntries(games: LiveGameSummary[]): Promise<LiveGameEn
   );
 }
 
-function formatDate(dateStr: string) {
-  return `${formatJstDateShort(dateStr)}${formatJstTime(dateStr)}`;
+/** 開始・終了日時を "M/D（曜）HH:MM〜HH:MM" 形式にする（終了時刻がなければ開始時刻のみ） */
+function formatDateRange(startAt: string, endAt: string | null) {
+  const start = `${formatJstDateShort(startAt)}${formatJstTime(startAt)}`;
+  return endAt ? `${start}〜${formatJstTime(endAt)}` : start;
 }
 
 function formatTimeOnly(dateStr: string) {
@@ -154,6 +156,7 @@ export default function HomePage() {
     title: string;
     event_type: string;
     start_at: string;
+    end_at: string | null;
     is_all_day: boolean;
     location: string | null;
     meeting_time: string | null;
@@ -285,7 +288,7 @@ export default function HomePage() {
                         ? formatJstDateShort(event.start_at)
                         : event.is_all_day
                           ? `${formatJstDateShort(event.start_at)}終日`
-                          : formatDate(event.start_at)}
+                          : formatDateRange(event.start_at, event.end_at)}
                     </p>
                     {event.location && (
                       <p className="text-xs text-gray-400">{event.location}</p>
