@@ -99,6 +99,8 @@ function CalendarPageInner() {
   const { canCreateEvent } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [viewMode, setViewMode] = useState<ViewMode>("month");
+  // リスト表示で過去の予定を表示するか（デフォルト非表示）
+  const [showPastEvents, setShowPastEvents] = useState(false);
   // 表示中の年月（JST 基準。日付部分は使わないため常に 1 日）。
   // イベント詳細から戻った時に月を維持できるよう、URL クエリ（?year=&month=）を優先して復元する
   const [currentDate, setCurrentDate] = useState(() => {
@@ -173,6 +175,11 @@ function CalendarPageInner() {
     const { year: eventYear, month: eventMonth } = getJstParts(e.start_at);
     return eventYear === year && eventMonth === month + 1;
   });
+
+  // リスト表示用: 過去の予定を非表示にする場合は今日以降のみ
+  const listEvents = showPastEvents
+    ? monthEvents
+    : monthEvents.filter((e) => !isPastEvent(e.start_at));
 
   const getEventsForDay = (day: number) => {
     return monthEvents.filter((e) => getJstParts(e.start_at).day === day);
@@ -257,6 +264,21 @@ function CalendarPageInner() {
           </svg>
         </button>
       </div>
+
+      {/* 過去の予定トグル（リスト表示のみ） */}
+      {viewMode === "list" && (
+        <div className="bg-white px-4 pb-2">
+          <label className="flex min-h-[44px] items-center gap-2 text-sm text-gray-600">
+            <input
+              type="checkbox"
+              checked={showPastEvents}
+              onChange={() => setShowPastEvents(!showPastEvents)}
+              className="h-4 w-4 rounded"
+            />
+            過去の予定を表示
+          </label>
+        </div>
+      )}
 
       {/* 月表示 */}
       {viewMode === "month" && (
@@ -355,8 +377,19 @@ function CalendarPageInner() {
         <div className="space-y-2 p-4">
           {monthEvents.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">予定はありません</p>
+          ) : listEvents.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-400">
+              今後の予定はありません。
+              <button
+                type="button"
+                onClick={() => setShowPastEvents(true)}
+                className="ml-1 text-blue-500 underline"
+              >
+                過去の予定を表示
+              </button>
+            </p>
           ) : (
-            monthEvents.map((event) => {
+            listEvents.map((event) => {
               const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
               const past = isPastEvent(event.start_at);
               const baseId = event.parent_event_id ?? event.id;
