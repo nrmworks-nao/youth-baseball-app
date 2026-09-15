@@ -992,7 +992,7 @@ export default function EventDetailPage() {
         </Card>
       )}
 
-      {/* 出欠集計（選手・保護者別。練習なしは出欠自体がないため出さない） */}
+      {/* 出欠集計（選手・監督コーチ・保護者別。練習なしは出欠自体がないため出さない） */}
       {!isDayOff(event.event_type) && attendanceSummary && (
         <Card>
           <CardContent className="pt-4">
@@ -1000,10 +1000,11 @@ export default function EventDetailPage() {
             <div className="space-y-2">
               {[
                 { label: "選手", counts: attendanceSummary.players },
+                { label: "監督・コーチ", counts: attendanceSummary.coaches },
                 { label: "保護者", counts: attendanceSummary.parents },
               ].map(({ label, counts }) => (
                 <div key={label} className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-700">{label}</span>
+                  <span className="shrink-0 whitespace-nowrap text-sm font-medium text-gray-700">{label}</span>
                   <div className="flex items-center gap-3 text-xs">
                     <span className="font-medium text-green-600">参加 {counts.attending}</span>
                     <span className="font-medium text-red-600">欠席 {counts.absent}</span>

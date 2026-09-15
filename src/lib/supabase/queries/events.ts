@@ -519,7 +519,7 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
   return counts;
 }
 
-/** 出欠集計のグループ別（選手 / 保護者）内訳 */
+/** 出欠集計のグループ別（選手 / 監督・コーチ / 保護者）内訳 */
 export interface AttendanceGroupCounts {
   attending: number;
   absent: number;
@@ -531,6 +531,9 @@ export interface AttendanceGroupCounts {
 /** イベント詳細画面用の出欠集計 */
 export interface EventAttendanceSummary {
   players: AttendanceGroupCounts;
+  /** 監督・コーチ（permission_group が director / coach のメンバー） */
+  coaches: AttendanceGroupCounts;
+  /** 保護者（監督・コーチ以外のメンバー。会長・会計等の役職者も含む） */
   parents: AttendanceGroupCounts;
   canHelpSetup: number;
   /** 役割チェック（「参加」回答者のうち各役割を担当可能な人数） */
@@ -542,11 +545,17 @@ export interface EventAttendanceSummary {
   responseRate: number | null;
 }
 
+/** 出欠集計で「監督・コーチ」に分類する permission_group */
+const COACH_PERMISSION_GROUPS: ReadonlySet<string> = new Set(["director", "coach"]);
+
 /**
  * イベントの出欠集計を取得する（イベント詳細画面用）
  *
- * 選手（player_id あり）と保護者（player_id なし）を別々に集計する。
- * 母数は選手 = アクティブな players、保護者 = アクティブな team_members。
+ * 選手（player_id あり）・監督・コーチ・保護者（player_id なし）を別々に集計する。
+ * player_id なしの行は user_id で team_members を引き、permission_group が
+ * director / coach なら監督・コーチ、それ以外は保護者に分類する。
+ * 母数は選手 = アクティブな players、監督・コーチ / 保護者 = アクティブな team_members を
+ * permission_group で振り分けた人数。
  * 未回答 = 各母数 - 各回答行数。準備OK・各役割は「参加」回答者のうち各フラグが true の人数。
  */
 export async function getEventAttendanceSummary(
@@ -567,11 +576,29 @@ export async function getEventAttendanceSummary(
       .eq("is_active", true),
     supabase
       .from("team_members")
-      .select("id", { count: "exact", head: true })
+      .select("user_id, permission_group")
       .eq("team_id", teamId)
       .eq("is_active", true),
   ]);
   if (attRes.error) throw attRes.error;
+  if (membersRes.error) throw membersRes.error;
+
+  // 監督・コーチの user_id 集合と、区分ごとのメンバー母数
+  const memberRows = (membersRes.data ?? []) as {
+    user_id: string;
+    permission_group: string;
+  }[];
+  const coachUserIds = new Set<string>();
+  let coachMemberCount = 0;
+  let parentMemberCount = 0;
+  for (const m of memberRows) {
+    if (COACH_PERMISSION_GROUPS.has(m.permission_group)) {
+      coachUserIds.add(m.user_id);
+      coachMemberCount++;
+    } else {
+      parentMemberCount++;
+    }
+  }
 
   // 同じ選手の行が複数ある場合は最新の回答だけを採用する
   const rows = dedupePlayerRows(
@@ -595,6 +622,7 @@ export async function getEventAttendanceSummary(
     total: 0,
   });
   const players = emptyCounts();
+  const coaches = emptyCounts();
   const parents = emptyCounts();
   let canHelpSetup = 0;
   let canScore = 0;
@@ -602,7 +630,12 @@ export async function getEventAttendanceSummary(
   let canPitchCount = 0;
 
   for (const row of rows) {
-    const group = row.player_id !== null ? players : parents;
+    const group =
+      row.player_id !== null
+        ? players
+        : row.user_id !== null && coachUserIds.has(row.user_id)
+          ? coaches
+          : parents;
     // "attend" は旧データの表記ゆれ（getEventAttendanceCounts と同じ扱い）
     if (row.status === "present" || row.status === "attend") {
       group.attending++;
@@ -618,19 +651,24 @@ export async function getEventAttendanceSummary(
   }
 
   const playersResponded = players.attending + players.absent + players.undecided;
+  const coachesResponded = coaches.attending + coaches.absent + coaches.undecided;
   const parentsResponded = parents.attending + parents.absent + parents.undecided;
   players.total = playersRes.count ?? 0;
-  parents.total = membersRes.count ?? 0;
+  coaches.total = coachMemberCount;
+  parents.total = parentMemberCount;
   players.noResponse = Math.max(0, players.total - playersResponded);
+  coaches.noResponse = Math.max(0, coaches.total - coachesResponded);
   parents.noResponse = Math.max(0, parents.total - parentsResponded);
 
-  const totalMembers = players.total + parents.total;
+  // 回答率の分母は選手・監督・コーチ・保護者の3区分の合計
+  const totalMembers = players.total + coaches.total + parents.total;
   const responded = rows.length;
   const responseRate =
     totalMembers > 0 ? Math.round((responded / totalMembers) * 100) : null;
 
   return {
     players,
+    coaches,
     parents,
     canHelpSetup,
     canScore,
