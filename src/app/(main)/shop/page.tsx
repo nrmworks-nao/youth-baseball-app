@@ -155,7 +155,7 @@ export default function ShopPage() {
           role="tab"
           aria-selected={activeCategory === "all"}
           onClick={() => handleCategoryChange("all")}
-          className={`whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
+          className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
             activeCategory === "all"
               ? "bg-green-600 text-white"
               : "bg-gray-100 text-gray-600"
@@ -169,7 +169,7 @@ export default function ShopPage() {
             role="tab"
             aria-selected={activeCategory === cat.id}
             onClick={() => handleCategoryChange(cat.id)}
-            className={`whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors ${
               activeCategory === cat.id
                 ? "bg-green-600 text-white"
                 : "bg-gray-100 text-gray-600"
