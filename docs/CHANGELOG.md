@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-21（練習試合の出欠回答に球審・塁審の役割チェックを追加）
+
+> ブランチ `feature/practice-game-umpire-roles`（分岐元 `763045e`）。4レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）。child-safety-reviewer は担当領域（`players` / `user_children` / キッズ・アルバム）に変更がないため対象外。
+
+### Added
+
+- **練習試合の審判役割チェック（⚖️球審 / 🏁塁審）**（`supabase/migrations/20260921000001_practice_game_umpire_roles.sql`、F-CAL-004）: 練習試合は審判をチーム内の保護者が務めるため、出欠回答で「参加」を選んだときに球審・塁審の担当可否をチェックできるようにした。`event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加し、イベント詳細の出欠集計（⚖️球審 n人 / 🏁塁審 n人）と参加者一覧のバッジに表示する（球審は `text-teal-700`、塁審は `text-indigo-600`）
+- **イベント種別ごとの役割の出し分け**（`src/lib/utils/event-types.ts`、ADR-0047）: `isRoleEvent`（練習試合・公式戦）/ `usesUmpireRoles`（練習試合）/ `usesSupportRoles`（公式戦）の3述語を新設し、出欠回答画面・イベント詳細・参加者一覧の分岐をすべてこれに寄せた。練習試合 = 🙋準備、荷物の運搬可能 / 📋スコアラー / ⚖️球審 / 🏁塁審、公式戦 = 🙋準備、荷物の運搬可能 / 📋スコアラー / 🏥救護係 / 🔢投球数カウント
+
+### Changed
+
+- 出欠回答の保存時に、「参加」以外の回答に加えて**そのイベント種別で表示していない役割**も必ず `false` で上書きするようにした（`canSetRoles && showUmpireRoles` / `canSetRoles && showSupportRoles`）。集計との不整合を防ぐとともに、種別変更で取り残された古いフラグが再回答で解消される（ADR-0048）
+- `upsertUserAttendance` / `EventAttendanceSummary` / `getEventAttendanceSummary`（`src/lib/supabase/queries/events.ts`）と `EventAttendance` 型（`src/types/index.ts`）に `can_plate_umpire` / `can_base_umpire`（集計側は `canPlateUmpire` / `canBaseUmpire`）を追加
+
+### Fixed
+
+- **🏥救護係・🔢投球数カウントが練習試合でも表示されていた問題**: イベント詳細の集計・参加者一覧のバッジは種別を問わず表示していたため、公式戦として回答したあとに種別を練習試合へ変更すると、その種別では使わない役割が残って見えていた。6種類の役割すべてを種別でゲートするようにした（参加者一覧は `ParentRow` に `eventType` を渡して判定）。既存行のフラグは **backfill しない**（表示ゲートで隠れ、再回答時に `false` で上書きされて自己修復する。ADR-0048）
+
+### 本番適用（デプロイ前に必須）
+
+- [ ] `20260921000001_practice_game_umpire_roles.sql` — `getEventAttendanceSummary` の `select` が新カラムを明示列挙しているため、**本マイグレーションを本番へ適用してからデプロイすること**。未適用のままデプロイするとすべてのイベント詳細で出欠集計が 400（PGRST204）になる。列追加のみ・RLS 変更なし・冪等（`ADD COLUMN IF NOT EXISTS`）
+
+### ドキュメント補記
+
+- 本ブランチの前（`d2e3948..763045e`、約70コミット）は doc-updater を通していないため CHANGELOG に未記録。うち**マイグレーション7本**（`20260910000001` イベント添付 / `20260910000002` 相手打席フラグ / `20260912000001` 大会名・試合別背番号 / `20260912000002` 出欠の重複防止と役割チェック / `20260912000003` イベント・連絡の権限拡大 / `20260912000004` Web Push 購読 / `20260913000001` ポジション交換）は、本番適用順序を辿れる唯一の一覧である `docs/ARCHITECTURE.md` 5章にバックフィルした。あわせて DB テーブル一覧（`event_attachments` / `push_subscriptions` / `event_attendances` の役割フラグ）と Storage バケット一覧（`event-attachments` の追加、`post-images` の INSERT 権限拡大）も更新している。CHANGELOG の日付セクションはブランチ・レビュー結果の出所情報を持つため、当該範囲の追記は行っていない
+
+---
+
 ## [Unreleased] - 2026-09-07（ライブ入力のイニング復元の修正・試合削除機能）
 
 > `main` への直接コミット（緊急修正指示書に基づく。レビュワー・doc-updater は起動していない）。コミット範囲 `d2e3948..`（`c315f62` / `021c663` / `75d60f2` と本ドキュメント更新）。

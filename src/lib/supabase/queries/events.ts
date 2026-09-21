@@ -347,6 +347,9 @@ export async function upsertUserAttendance(data: {
   can_score?: boolean;
   can_first_aid?: boolean;
   can_pitch_count?: boolean;
+  /** 練習試合の審判役割チェック（球審・塁審） */
+  can_plate_umpire?: boolean;
+  can_base_umpire?: boolean;
 }) {
   const { data: existing, error: existingError } = await supabase
     .from("event_attendances")
@@ -368,6 +371,8 @@ export async function upsertUserAttendance(data: {
         can_score: data.can_score,
         can_first_aid: data.can_first_aid,
         can_pitch_count: data.can_pitch_count,
+        can_plate_umpire: data.can_plate_umpire,
+        can_base_umpire: data.can_base_umpire,
         responded_by: data.user_id,
         responded_at: new Date().toISOString(),
       })
@@ -540,6 +545,9 @@ export interface EventAttendanceSummary {
   canScore: number;
   canFirstAid: number;
   canPitchCount: number;
+  /** 練習試合の審判役割（「参加」回答者のうち各役割を担当可能な人数） */
+  canPlateUmpire: number;
+  canBaseUmpire: number;
   responded: number;
   totalMembers: number;
   responseRate: number | null;
@@ -566,7 +574,7 @@ export async function getEventAttendanceSummary(
     supabase
       .from("event_attendances")
       .select(
-        "player_id, user_id, status, can_help_setup, can_score, can_first_aid, can_pitch_count, responded_at"
+        "player_id, user_id, status, can_help_setup, can_score, can_first_aid, can_pitch_count, can_plate_umpire, can_base_umpire, responded_at"
       )
       .eq("event_id", eventId),
     supabase
@@ -610,6 +618,8 @@ export async function getEventAttendanceSummary(
       can_score: boolean | null;
       can_first_aid: boolean | null;
       can_pitch_count: boolean | null;
+      can_plate_umpire: boolean | null;
+      can_base_umpire: boolean | null;
       responded_at: string | null;
     }[]
   );
@@ -628,6 +638,8 @@ export async function getEventAttendanceSummary(
   let canScore = 0;
   let canFirstAid = 0;
   let canPitchCount = 0;
+  let canPlateUmpire = 0;
+  let canBaseUmpire = 0;
 
   for (const row of rows) {
     const group =
@@ -643,6 +655,8 @@ export async function getEventAttendanceSummary(
       if (row.can_score) canScore++;
       if (row.can_first_aid) canFirstAid++;
       if (row.can_pitch_count) canPitchCount++;
+      if (row.can_plate_umpire) canPlateUmpire++;
+      if (row.can_base_umpire) canBaseUmpire++;
     } else if (row.status === "absent") {
       group.absent++;
     } else {
@@ -674,6 +688,8 @@ export async function getEventAttendanceSummary(
     canScore,
     canFirstAid,
     canPitchCount,
+    canPlateUmpire,
+    canBaseUmpire,
     responded,
     totalMembers,
     responseRate,

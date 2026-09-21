@@ -206,6 +206,9 @@ export interface EventAttendance {
   can_score?: boolean;
   can_first_aid?: boolean;
   can_pitch_count?: boolean;
+  /** 練習試合の審判役割チェック（20260921000001 で追加） */
+  can_plate_umpire?: boolean;
+  can_base_umpire?: boolean;
   responded_by?: string;
   responded_at?: string;
   created_at: string;

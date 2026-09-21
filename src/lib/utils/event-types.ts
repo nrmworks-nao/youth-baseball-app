@@ -15,6 +15,21 @@ export function isDayOff(eventType: string): boolean {
   return eventType === "day_off";
 }
 
+/** 準備手伝い・役割チェック（出欠回答時の担当可能役割）を扱う種別か */
+export function isRoleEvent(eventType: string): boolean {
+  return eventType === "practice_game" || eventType === "game";
+}
+
+/** 審判（球審・塁審）をチーム内で分担する種別か（練習試合） */
+export function usesUmpireRoles(eventType: string): boolean {
+  return eventType === "practice_game";
+}
+
+/** 救護係・投球数カウントを使う種別か（公式戦） */
+export function usesSupportRoles(eventType: string): boolean {
+  return eventType === "game";
+}
+
 export const EVENT_TYPE_LABELS: Record<string, string> = {
   practice: "練習",
   day_off: DAY_OFF_TITLE,

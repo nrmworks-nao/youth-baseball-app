@@ -123,7 +123,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -568,7 +568,7 @@ DB 側の表記ゆれ解消:
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール | Phase 2 |
-| `event_attendances` | 出欠回答（選手・保護者。`can_help_setup`〔準備手伝いフラグ〕カラム追加） | Phase 2 |
+| `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止 | Phase 2 |
 | `posts` | 連絡投稿 | Phase 2 |
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
@@ -613,6 +613,8 @@ DB 側の表記ゆれ解消:
 | `match_request_dates` | 練習試合候補日 | Phase 8 |
 | `head_to_head_records` | 対戦成績 | Phase 8 |
 | `notifications` | アプリ内通知 | Phase 8 |
+| `event_attachments` | イベント添付画像（`event_id` / `team_id` / `image_url` / `sort_order` / `uploaded_by`。`event-attachments` バケットと対） | Phase 2 追加（2026-09-10） |
+| `push_subscriptions` | Web Push 通知の購読（ブラウザごとの `endpoint` と暗号鍵。登録・解除・送信はすべて service_role API 経由） | Phase 8 追加（2026-09-12） |
 
 ---
 
@@ -663,7 +665,7 @@ DB 側の表記ゆれ解消:
 | `20260830000001_fix_team_members_select_rls.sql` | `team_members_select_same_team` の自己参照サブクエリ（42P17 infinite recursion で本番未適用のまま放置されていた）を SECURITY DEFINER 関数 `get_my_team_ids()` 経由の非再帰版に置換（ADR-0031）。`team_members_select_own` は維持 |
 | `20260830000002_team_members_left_at.sql` | `team_members.left_at`（退団日時）列・正規化トリガー追加（承認待ち = `is_active = false AND left_at IS NULL` の判別）。`is_admin` を NOT NULL 化。`team_members` の書き込み系 RLS をサイト管理者用／管理職（director・president・vice_president）用に再編（president 追加・在籍条件追加・自己昇格防止・INSERT のクライアント許可を撤廃）。`player_has_records()`（service_role 専用）追加（ADR-0032） |
 | `20260831000001_players_name_kana.sql` | `players.name_kana`（選手名のフリガナ、任意入力・NULL 可）列を追加（選手追加・編集フォームで入力、選手一覧・メンバー一覧・選手詳細で名前に添えて表示）。**本番適用状況は要確認** |
-| `20260831000002_post_images_storage_policies.sql` | `post-images` バケット（連絡投稿の添付画像）の `storage.objects` ポリシーを新設（SELECT = 在籍チームメンバー、INSERT = 在籍中かつ `posts_insert` と同一ロール集合〔director / vice_president / coach / publicity / is_admin〕、DELETE = owner または在籍中の director / is_admin）。ポリシーが1本も存在せず画像添付が常に RLS エラーで失敗していた不具合の修正。パスは `posts/{teamId}/...` で **teamId が第2セグメント**（他バケットは先頭）、照合は uuid キャストではなく text 比較（ADR-0035）。**本番未適用（手動適用待ち）** |
+| `20260831000002_post_images_storage_policies.sql` | `post-images` バケット（連絡投稿の添付画像）の `storage.objects` ポリシーを新設（SELECT = 在籍チームメンバー、INSERT = 在籍中かつ `posts_insert` と同一ロール集合〔director / vice_president / coach / publicity / is_admin〕、DELETE = owner または在籍中の director / is_admin）。ポリシーが1本も存在せず画像添付が常に RLS エラーで失敗していた不具合の修正。パスは `posts/{teamId}/...` で **teamId が第2セグメント**（他バケットは先頭）、照合は uuid キャストではなく text 比較（ADR-0035）。**本番適用状況は要確認**: INSERT ポリシー（`post-images: posters can upload`）は後続の `20260912000003`（本番適用済み）が在籍メンバー全員の条件で作り直しているが、本ファイルの SELECT / DELETE ポリシーが本番に存在するかは未確認（storage-api の `INSERT ... RETURNING` は SELECT ポリシーを要求するため、アップロードが通っているなら SELECT は存在するはず）。`pg_policies` で直接確認すること |
 | `20260831000003_team_assets_storage_policies.sql` | `team-assets` バケット（チームロゴ・バナー）の `storage.objects` ポリシーを整備（INSERT / UPDATE / DELETE = 在籍中の director / is_admin、`{teamId}` は第1セグメントを text 比較）。`20260331000008` のローカル向け緩ポリシー3本（認証済みなら誰でも書き込み可・チーム跨ぎ可）を撤去。SELECT は移設待ちの旧選手顔写真（`{teamId}/players/*`）の列挙を防ぐため意図的に作成しなかった（→ `20260901000001` で撤回） |
 | `20260901000001_fix_team_assets_select_and_shop_paths.sql` | `team-assets` に SELECT ポリシーを追加（storage-api の `INSERT ... RETURNING` が SELECT ポリシーを要求するため、SELECT 不在ではロゴ・バナーのアップロードが 42501／400 で失敗していた根本原因）。あわせて商品画像の `shop/{productId}/...` パス枝（在籍中の is_admin）を全コマンドに追加。SELECT はアップロード担当者のみに限定し、第三者による旧選手顔写真の列挙は引き続き防ぐ |
 | `20260901000002_fix_scorebooks_insert_admin.sql` | `scorebooks` の INSERT ポリシーに `is_admin` を追加（UI の `canManageScorebook` は is_admin を常に許可するのに対し、`20260502000001` のポリシーは `permission_group IN ('director','coach')` のみで、`permission_group = 'parent'` のサイト管理者がアップロード時に 400 になっていた）。is_admin 枝は既存 EXISTS 内に置き、パス1階層目の teamId と在籍（`is_active`）によるテナント分離は維持。**本番適用済み（2026-09-01、Management API）** |
@@ -677,6 +679,14 @@ DB 側の表記ゆれ解消:
 | `20260906000002_fix_pbp_write_policies_admin.sql` | `game_play_by_play` / `game_substitutions` の INSERT / UPDATE / DELETE を `is_active AND (permission_group IN ('director','coach') OR is_admin)` に統一（UI の `canManageScorebook` と一致させ、`parent` + `is_admin` のプレー登録が 42501／403 で失敗していた不具合を修正）。あわせて `game_id` が指す `games.team_id` と行の `team_id` の一致を EXISTS で要求し、他チームの試合へのプレー行注入を遮断（ADR-0046）。UPDATE は USING と同一の WITH CHECK を明示、全ポリシーに `TO authenticated`。`games_insert` / `games_update` も同じ主体条件で作り直して本番と一致させた（`games_delete` は変更なし）。旧名（`pbp_insert` 等）・新名の双方を DROP してから作成する冪等スタイル。**本番適用済み（2026-09-06、ロールバック付きトライアルで検証のうえ適用）** |
 | `20260907000001_games_live_position.sql` | `games.live_inning`（INTEGER）/ `live_half`（TEXT、CHECK: NULL / top / bottom）を追加。ライブスコア入力中の現在の半イニングを得点欄と同じタイミングで保存し（開始時に1回表、終了時に NULL）、再開時にプレー記録より進んでいる場合の復元元にする（相手の攻撃終了はプレー記録に残らないため）。RLS 変更なし。**本番適用済み（2026-09-07）** |
 | `20260907000002_fix_games_delete_policy.sql` | `games_delete` を `is_active AND (director / coach OR is_admin)`、`TO authenticated` に修正（`games_insert` / `games_update` と同条件）。試合詳細画面の削除機能の前提。`games` を参照する外部キーは CASCADE / SET NULL がリポジトリ定義どおりであることを本番で確認したため変更なし。**本番適用済み（2026-09-07、ロールバック付きトライアルで検証）** |
+| `20260910000001_event_attachments.sql` | `event_attachments` テーブルと `event-attachments` バケット（public）を新設。イベントに地図・大会要項・持ち物などの画像を複数枚添付する。SELECT = 在籍チームメンバー、INSERT / DELETE = 在籍中かつイベント編集権限のあるロール（`events_update` と同一集合。`20260912000003` で parent 以外の全ロール + is_admin に拡大）。INSERT は `uploaded_by = auth.uid()` と event↔team の整合を検証。パスは `{teamId}/{eventId}/{random}.{ext}`。**本番適用済み（2026-09-13 に `20260913000001` まで適用済みであることを確認）** |
+| `20260910000002_pbp_is_opponent_play.sql` | `game_play_by_play.is_opponent_play`（BOOLEAN NOT NULL DEFAULT false）を追加。相手打席（自チーム守備時の記録）を区別し、投手成績（投球数・被安打・奪三振・与四球・失点）を集計できるようにする。相手打席行は `batter_id` に自チーム投手を入れるプレースホルダ運用（`players` FK のため）。RLS 変更なし。**本番適用済み（2026-09-13 に `20260913000001` まで適用済みであることを確認）** |
+| `20260912000001_game_enhancements.sql` | `games.tournament_name`（大会名）と `game_lineups.game_number`（試合別背番号。NULL なら `players.number`）を追加。列追加のみで RLS 変更なし。**本番適用済み（2026-09-12）** |
+| `20260912000002_attendance_enhancements.sql` | `event_attendances` の重複回答解消 + `(event_id, player_id)` 部分 UNIQUE インデックスの冪等再作成と、役割チェック列 `can_score` / `can_first_aid` / `can_pitch_count`（BOOLEAN DEFAULT false）の追加。RLS 変更なし。**本番適用済み（2026-09-12）** |
+| `20260912000003_permission_changes.sql` | イベント（`events` / `event_attachments` / `event-attachments` バケット）の INSERT・UPDATE・DELETE を「parent 以外の全ロール + is_admin」に拡大し、連絡投稿（`posts` / `post-images` バケットの INSERT）を「在籍中のチームメンバー全員」に拡大。`posts_update` / `posts_delete`（投稿者本人 or director / is_admin）は変更なし。UI 側の `usePermission.canCreateEvents` / `roles.ts` の `canPostRole` と一致させている。**本番適用済み（2026-09-12）** |
+| `20260912000004_push_subscriptions.sql` | `push_subscriptions` テーブル（Web Push の endpoint と暗号鍵）を新設。RLS は本人の行のみ操作可で、同チームのメンバーにも SELECT を開放しない（endpoint と鍵は端末への送信資格情報に当たるため。送信は service_role で読む）。登録・解除・送信は `/api/push/subscribe|unsubscribe|send` 経由で在籍を検証。404 / 410 を返した購読は API が削除する。**本番適用済み（2026-09-12）**（別途 Vercel 側の VAPID 環境変数設定が必要） |
+| `20260913000001_substitution_position_swap.sql` | `game_substitutions.sub_type` の CHECK に `'position_swap'`（出場中の選手同士の守備位置交換）を追加。学童野球の投球数制限による投手⇔野手の入れ替えを交代記録に残すため。**本番適用済み（2026-09-13、Supabase MCP の apply_migration で適用）** |
+| `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番未適用（デプロイ前に適用必須）** — `getEventAttendanceSummary` の `select` が新列を明示列挙しているため、未適用のままデプロイすると**すべてのイベント詳細の出欠集計が 400／PGRST204 になる** |
 
 ---
 
@@ -685,7 +695,8 @@ DB 側の表記ゆれ解消:
 | バケット名 | 公開設定 | 用途 | アクセス制御 |
 |-----------|---------|------|------------|
 | `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝が在籍中の is_admin に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
-| `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（director / vice_president / coach / publicity / is_admin。`posts` の `posts_insert` と同一集合）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
+| `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（`posts` の `posts_insert` と同一集合。`20260912000003` 適用後は**在籍中のチームメンバー全員**）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
+| `event-attachments` | public（`20260910000001` で作成） | イベントの添付画像（`{teamId}/{eventId}/{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。INSERT は在籍中かつイベント編集権限のあるロール（`20260912000003` 適用後は parent 以外の全ロール + is_admin）、DELETE は owner または在籍中のイベント編集権限のあるロール。`teamId` は第1セグメントで text 比較。アップロード前に `stripExif` で EXIF/GPS を除去する |
 | `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
 | `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは在籍中の director / coach / is_admin（`20260901000002` で is_admin を追加し、UI の `canManageScorebook` と一致させた）。削除は owner または director / coach / is_admin。アップロードは private バケット行きだが、画面側で HEIC を含む形式チェックと `stripExif` を実施 |

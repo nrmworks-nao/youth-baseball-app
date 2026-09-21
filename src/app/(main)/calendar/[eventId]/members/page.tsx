@@ -14,6 +14,7 @@ import {
   getAttendances,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import type { Event } from "@/types";
 
 const STATUS_MAP_FROM_DB: Record<string, string> = {
@@ -42,6 +43,8 @@ interface AttendanceRow {
   can_score: boolean | null;
   can_first_aid: boolean | null;
   can_pitch_count: boolean | null;
+  can_plate_umpire: boolean | null;
+  can_base_umpire: boolean | null;
   players: { name: string; number: number | null; card_photo_url?: string | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
@@ -202,15 +205,15 @@ export default function MembersPage() {
             <div className="space-y-2">
               {/* 参加 */}
               {parentGroups.attending.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="attending" />
+                <ParentRow key={a.id} attendance={a} status="attending" eventType={event.event_type} />
               ))}
               {/* 欠席 */}
               {parentGroups.absent.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="absent" />
+                <ParentRow key={a.id} attendance={a} status="absent" eventType={event.event_type} />
               ))}
               {/* 未定 */}
               {parentGroups.undecided.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="undecided" />
+                <ParentRow key={a.id} attendance={a} status="undecided" eventType={event.event_type} />
               ))}
             </div>
           )}
@@ -253,9 +256,21 @@ function PlayerRow({ attendance, status }: { attendance: AttendanceRow; status: 
   );
 }
 
-function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: UIAttendanceStatus }) {
+function ParentRow({
+  attendance,
+  status,
+  eventType,
+}: {
+  attendance: AttendanceRow;
+  status: UIAttendanceStatus;
+  eventType: Event["event_type"];
+}) {
   const isInactive = status !== "attending";
   const displayName = attendance.users?.display_name || "不明";
+  // 準備・スコアラーは試合系イベント共通、救護・投球数は公式戦、球審・塁審は練習試合のみ
+  const showCommonRoles = isRoleEvent(eventType);
+  const showSupportRoles = usesSupportRoles(eventType);
+  const showUmpireRoles = usesUmpireRoles(eventType);
 
   return (
     <div className={cn("flex items-center justify-between rounded-lg px-2 py-1.5", isInactive && "opacity-50")}>
@@ -266,25 +281,35 @@ function ParentRow({ attendance, status }: { attendance: AttendanceRow; status: 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-sm text-gray-700">{displayName}</span>
-            {attendance.can_help_setup && (
+            {/* イベント種別に応じた役割だけバッジ表示（種別変更後に残った古いフラグは出さない） */}
+            {showCommonRoles && attendance.can_help_setup && (
               <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">
                 🙋準備、運搬OK
               </span>
             )}
-            {/* 役割チェック（担当可能な役割だけバッジ表示） */}
-            {attendance.can_score && (
+            {showCommonRoles && attendance.can_score && (
               <span className="text-xs text-blue-600" title="スコアラー">
                 📋スコアラー
               </span>
             )}
-            {attendance.can_first_aid && (
+            {showSupportRoles && attendance.can_first_aid && (
               <span className="text-xs text-red-600" title="救護係">
                 🏥救護
               </span>
             )}
-            {attendance.can_pitch_count && (
+            {showSupportRoles && attendance.can_pitch_count && (
               <span className="text-xs text-purple-600" title="投球数カウント">
                 🔢投球数
+              </span>
+            )}
+            {showUmpireRoles && attendance.can_plate_umpire && (
+              <span className="text-xs text-teal-700" title="球審">
+                ⚖️球審
+              </span>
+            )}
+            {showUmpireRoles && attendance.can_base_umpire && (
+              <span className="text-xs text-indigo-600" title="塁審">
+                🏁塁審
               </span>
             )}
           </div>

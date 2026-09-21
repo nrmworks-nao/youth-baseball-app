@@ -41,6 +41,9 @@ import {
   EVENT_TYPE_LABELS,
   EVENT_TYPE_OPTIONS,
   isDayOff,
+  isRoleEvent,
+  usesSupportRoles,
+  usesUmpireRoles,
 } from "@/lib/utils/event-types";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -797,7 +800,10 @@ export default function EventDetailPage() {
 
   const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
   // 準備手伝いは試合系イベント（練習試合・公式戦）のみ集計表示
-  const isSetupEvent = event.event_type === "practice_game" || event.event_type === "game";
+  const isSetupEvent = isRoleEvent(event.event_type);
+  // 救護係・投球数カウントは公式戦のみ、球審・塁審は練習試合のみ集計表示
+  const showSupportRoles = usesSupportRoles(event.event_type);
+  const showUmpireRoles = usesUmpireRoles(event.event_type);
   const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
   // 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする
   const isAllDayEvent = event.is_all_day || isDayOff(event.event_type);
@@ -1033,14 +1039,25 @@ export default function EventDetailPage() {
                       📋スコアラー {attendanceSummary.canScore}人
                     </span>
                   )}
-                  {attendanceSummary.canFirstAid > 0 && (
+                  {showSupportRoles && attendanceSummary.canFirstAid > 0 && (
                     <span className="font-medium text-red-600">
                       🏥救護 {attendanceSummary.canFirstAid}人
                     </span>
                   )}
-                  {attendanceSummary.canPitchCount > 0 && (
+                  {showSupportRoles && attendanceSummary.canPitchCount > 0 && (
                     <span className="font-medium text-purple-600">
                       🔢投球数 {attendanceSummary.canPitchCount}人
+                    </span>
+                  )}
+                  {/* 練習試合は審判をチーム内で分担するため球審・塁審を表示 */}
+                  {showUmpireRoles && attendanceSummary.canPlateUmpire > 0 && (
+                    <span className="font-medium text-teal-700">
+                      ⚖️球審 {attendanceSummary.canPlateUmpire}人
+                    </span>
+                  )}
+                  {showUmpireRoles && attendanceSummary.canBaseUmpire > 0 && (
+                    <span className="font-medium text-indigo-600">
+                      🏁塁審 {attendanceSummary.canBaseUmpire}人
                     </span>
                   )}
                 </span>

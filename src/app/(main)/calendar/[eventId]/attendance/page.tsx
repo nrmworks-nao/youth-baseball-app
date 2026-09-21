@@ -18,6 +18,7 @@ import {
 } from "@/lib/supabase/queries/events";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import type { Event } from "@/types";
 
 const STATUS_MAP_TO_DB: Record<string, string> = {
@@ -52,6 +53,8 @@ interface AttendanceRow {
   can_score: boolean | null;
   can_first_aid: boolean | null;
   can_pitch_count: boolean | null;
+  can_plate_umpire: boolean | null;
+  can_base_umpire: boolean | null;
   players: { name: string; number: number | null } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
@@ -76,6 +79,9 @@ export default function AttendancePage() {
   const [myCanScore, setMyCanScore] = useState(false);
   const [myCanFirstAid, setMyCanFirstAid] = useState(false);
   const [myCanPitchCount, setMyCanPitchCount] = useState(false);
+  // 審判役割チェック（練習試合でのみ選択可）
+  const [myCanPlateUmpire, setMyCanPlateUmpire] = useState(false);
+  const [myCanBaseUmpire, setMyCanBaseUmpire] = useState(false);
 
   // 子供の出欠（ローカルstate）
   const [childLocalStatuses, setChildLocalStatuses] = useState<Record<string, UIAttendanceStatus | null>>({});
@@ -117,6 +123,8 @@ export default function AttendancePage() {
         setMyCanScore(myAttendance.can_score || false);
         setMyCanFirstAid(myAttendance.can_first_aid || false);
         setMyCanPitchCount(myAttendance.can_pitch_count || false);
+        setMyCanPlateUmpire(myAttendance.can_plate_umpire || false);
+        setMyCanBaseUmpire(myAttendance.can_base_umpire || false);
       } else {
         setMyLocalStatus(null);
       }
@@ -160,10 +168,12 @@ export default function AttendancePage() {
   const hasAnySelection = myLocalStatus !== null || Object.values(childLocalStatuses).some((s) => s !== null);
 
   // 準備手伝いトグルは試合系イベント（練習試合・公式戦）のみ表示
-  const isSetupEvent =
-    event != null && (event.event_type === "practice_game" || event.event_type === "game");
+  const isSetupEvent = event != null && isRoleEvent(event.event_type);
   // 出欠を「参加」にしたときのみ操作可能（不参加・未回答時はグレーアウト）
   const canToggleSetup = myLocalStatus === "attending" && !isRsvpClosed;
+  // 練習試合は審判もチーム内で分担するため、役割の選択肢をイベント種別で出し分ける
+  const showUmpireRoles = event != null && usesUmpireRoles(event.event_type);
+  const showSupportRoles = event != null && usesSupportRoles(event.event_type);
   // 準備手伝いと役割チェックのチェックボックス（表示順）
   const roleOptions: Array<{
     key: string;
@@ -173,13 +183,25 @@ export default function AttendancePage() {
   }> = [
     { key: "setup", label: "🙋 準備、荷物の運搬可能", checked: myCanHelpSetup, onChange: setMyCanHelpSetup },
     { key: "score", label: "📋 スコアラー", checked: myCanScore, onChange: setMyCanScore },
-    { key: "first_aid", label: "🏥 救護係", checked: myCanFirstAid, onChange: setMyCanFirstAid },
-    { key: "pitch_count", label: "🔢 投球数カウント", checked: myCanPitchCount, onChange: setMyCanPitchCount },
+    ...(showUmpireRoles
+      ? [
+          { key: "plate_umpire", label: "⚖️ 球審", checked: myCanPlateUmpire, onChange: setMyCanPlateUmpire },
+          { key: "base_umpire", label: "🏁 塁審", checked: myCanBaseUmpire, onChange: setMyCanBaseUmpire },
+        ]
+      : []),
+    ...(showSupportRoles
+      ? [
+          { key: "first_aid", label: "🏥 救護係", checked: myCanFirstAid, onChange: setMyCanFirstAid },
+          { key: "pitch_count", label: "🔢 投球数カウント", checked: myCanPitchCount, onChange: setMyCanPitchCount },
+        ]
+      : []),
   ];
 
   // まとめて回答を登録
   const handleSubmitAll = async () => {
     if (!userId || !currentTeam || isRsvpClosed) return;
+    // 役割フラグを true にできる条件（「参加」かつ役割UIを表示している種別のときだけ）
+    const canSetRoles = myLocalStatus === "attending" && isSetupEvent;
     setIsSubmitting(true);
     try {
       const promises: Promise<unknown>[] = [];
@@ -194,10 +216,13 @@ export default function AttendancePage() {
             status: STATUS_MAP_TO_DB[myLocalStatus],
             note: myNote.trim() || undefined,
             // 参加以外に変えた場合は手伝い・役割フラグを落とす（集計の不整合防止）
-            can_help_setup: myLocalStatus === "attending" && myCanHelpSetup,
-            can_score: myLocalStatus === "attending" && myCanScore,
-            can_first_aid: myLocalStatus === "attending" && myCanFirstAid,
-            can_pitch_count: myLocalStatus === "attending" && myCanPitchCount,
+            // 併せて、イベント種別で表示していない役割も必ず false にする
+            can_help_setup: canSetRoles && myCanHelpSetup,
+            can_score: canSetRoles && myCanScore,
+            can_first_aid: canSetRoles && showSupportRoles && myCanFirstAid,
+            can_pitch_count: canSetRoles && showSupportRoles && myCanPitchCount,
+            can_plate_umpire: canSetRoles && showUmpireRoles && myCanPlateUmpire,
+            can_base_umpire: canSetRoles && showUmpireRoles && myCanBaseUmpire,
           })
         );
       }

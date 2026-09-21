@@ -12,13 +12,19 @@
 | LINE_CHANNEL_SECRET | ✅ | 同上 |
 | GEMINI_API_KEY | ✅ | Google AI Studio |
 | NEXT_PUBLIC_APP_URL | ✅ | デプロイ先URL（例: https://xxx.vercel.app） |
+| NEXT_PUBLIC_VAPID_PUBLIC_KEY | Web Push を使う場合 | Web Push（VAPID）の公開鍵。未設定だと通知の購読UIが動作しない |
+| VAPID_PRIVATE_KEY | Web Push を使う場合 | 同・秘密鍵（サーバーサイドのみ） |
+| VAPID_SUBJECT | Web Push を使う場合 | `mailto:` 形式の連絡先 |
+| CRON_SECRET | Vercel Cron を使う場合 | 未設定時は CRON エンドポイントが拒否される（fail-closed、ADR-0018） |
 
 ## Supabase 設定
 
+- [ ] **未適用のマイグレーションをデプロイ前に適用**（本番は `supabase db reset` ではなく SQL Editor / Management API での手動適用運用。適用順と適用状況は `docs/ARCHITECTURE.md` 5章を参照）
+  - 列を追加するマイグレーションは、アプリ側の `select` が新列を明示列挙しているため、**未適用のままデプロイすると該当画面が 400（PGRST204）になる**（直近の例: `20260921000001` 未適用時にイベント詳細の出欠集計が全件エラー）
 - [ ] Site URL をデプロイ先URLに変更
 - [ ] Redirect URLs にデプロイ先URLを追加
-- [ ] Storage バケット（avatars, albums, scorebooks）の作成確認
-- [ ] Storage バケットの RLS ポリシー確認
+- [ ] Storage バケット（avatars, albums, scorebooks, team-assets, post-images, event-attachments）の作成確認
+- [ ] Storage バケットの RLS ポリシー確認（バケットごとのアクセス制御は `docs/ARCHITECTURE.md` 6章を参照）
 
 ## LINE Developers 設定
 
