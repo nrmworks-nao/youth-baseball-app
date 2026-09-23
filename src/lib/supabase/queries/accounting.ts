@@ -127,59 +127,36 @@ export async function createInvoice(data: {
   return invoice as Invoice;
 }
 
-/** 請求更新 */
+/**
+ * 請求更新
+ * 請求本体の更新と明細の置き換え（既存明細の削除 → 再作成）を DB 関数 update_invoice_with_items
+ * （20260923000005）で 1 トランザクションとして実行する。途中で失敗した場合は全体がロールバックされる。
+ * items を省略すると明細は変更しない。
+ */
 export async function updateInvoice(
   invoiceId: string,
   data: {
-    title?: string;
-    total_amount?: number;
-    due_date?: string | null;
-    notes?: string | null;
+    title: string;
+    total_amount: number;
+    due_date: string | null;
+    notes: string | null;
     items?: { description: string; amount: number; quantity: number }[];
   }
 ) {
-  const { items, ...invoiceData } = data;
-  const { data: invoice, error } = await supabase
-    .from("invoices")
-    .update(invoiceData)
-    .eq("id", invoiceId)
-    .select()
-    .single();
-  if (error) throw error;
-
-  if (items) {
-    // 既存明細を削除して再作成する。
-    // RLS で削除できない行があっても delete はエラーにならず 0 行で終わるため、そのまま insert すると
-    // 明細が重複する。削除件数が既存の明細件数に満たない場合は insert せずにエラーにする
-    const { data: existingItems, error: fetchError } = await supabase
-      .from("invoice_items")
-      .select("id")
-      .eq("invoice_id", invoiceId);
-    if (fetchError) throw fetchError;
-
-    const { data: deletedItems, error: deleteError } = await supabase
-      .from("invoice_items")
-      .delete()
-      .eq("invoice_id", invoiceId)
-      .select("id");
-    if (deleteError) throw deleteError;
-    if ((deletedItems ?? []).length < (existingItems ?? []).length) {
-      throw new Error("既存の明細を削除できませんでした（権限がない可能性があります）");
-    }
-
-    if (items.length > 0) {
-      const itemsData = items.map((item) => ({
-        ...item,
-        invoice_id: invoiceId,
-        team_id: invoice.team_id,
-      }));
-      const { error: insertError } = await supabase
-        .from("invoice_items")
-        .insert(itemsData);
-      if (insertError) throw insertError;
-    }
+  const { data: invoice, error } = await supabase.rpc("update_invoice_with_items", {
+    p_invoice_id: invoiceId,
+    p_title: data.title,
+    p_total_amount: data.total_amount,
+    p_due_date: data.due_date,
+    p_notes: data.notes,
+    p_items: data.items ?? null,
+  });
+  if (error) {
+    // 関数が意図的に投げた業務エラー（P0001）はメッセージが画面にそのまま出せる日本語のため、
+    // Error にして getErrorMessage でそのまま表示させる
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
   }
-
   return invoice as Invoice;
 }
 
