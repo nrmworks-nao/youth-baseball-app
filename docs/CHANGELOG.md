@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第6弾（連絡の既読時刻）
+
+- **連絡詳細を開くたびに既読時刻が更新されていた問題を修正**（`src/lib/supabase/queries/posts.ts` の `markAsRead`）: `post_read_status` への upsert に `ignoreDuplicates: true` を付け、2回目以降は既読時刻を上書きせず初回確認時のまま保持する
+
+---
+
 ## [Unreleased] - 2026-09-23 第5弾（`canViewLedger` の定数化・PC サイドバーの表示条件をメニューに統一・会費設定の閲覧に在籍条件）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `85b43ed`（`canViewLedger` の定数化・サイドバーの表示条件）/ `2468b71`（会費設定の閲覧の在籍条件）/ `409ee65`（CLAUDE.md の会計データの記述）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。第4弾の「既知の課題」のうち4件を解消した（同セクションに注記）。

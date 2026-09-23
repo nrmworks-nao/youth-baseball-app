@@ -306,13 +306,13 @@ export async function removeReaction(postId: string, userId: string) {
   if (error) throw error;
 }
 
-/** 既読登録 */
+/** 既読登録（2回目以降は既存の既読時刻を上書きせず、初回確認時のまま保持する） */
 export async function markAsRead(postId: string, userId: string) {
   const { error } = await supabase
     .from("post_read_status")
     .upsert(
       { post_id: postId, user_id: userId, read_at: new Date().toISOString() },
-      { onConflict: "post_id,user_id" }
+      { onConflict: "post_id,user_id", ignoreDuplicates: true }
     );
   if (error) throw error;
 }
