@@ -9,6 +9,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { supabase } from "@/lib/supabase/client";
 import { getMyInvoices, getMyPayments } from "@/lib/supabase/queries/accounting";
+import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Invoice, Payment } from "@/types";
 
 type PaymentWithInvoice = Payment & { invoices?: { title: string; total_amount: number } };
@@ -97,8 +98,8 @@ export default function MyPaymentsPage() {
                           <Badge variant={cfg.variant}>{cfg.label}</Badge>
                         </div>
                         <p className="text-xs text-gray-400">
-                          {inv.due_date ? `期限: ${inv.due_date}` : ""}
-                          {inv.paid_at ? ` · 支払日: ${inv.paid_at}` : ""}
+                          {inv.due_date ? `期限: ${formatJstDateSlash(inv.due_date)}` : ""}
+                          {inv.paid_at ? ` · 支払日: ${formatJstDateSlash(inv.paid_at)}` : ""}
                         </p>
                       </div>
                       <p className="text-sm font-bold text-gray-900">¥{inv.total_amount.toLocaleString()}</p>
@@ -127,7 +128,7 @@ export default function MyPaymentsPage() {
                       <div>
                         <p className="text-sm text-gray-900">{invoiceTitle || "直接入金"}</p>
                         <p className="text-xs text-gray-400">
-                          {payment.paid_at} · {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""}
+                          {formatJstDateSlash(payment.paid_at)} · {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""}
                         </p>
                       </div>
                       <p className="text-sm font-medium text-green-600">

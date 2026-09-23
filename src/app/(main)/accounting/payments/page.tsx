@@ -14,6 +14,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { supabase } from "@/lib/supabase/client";
 import { getPayments, getInvoices, createPayment, createLedgerEntry, updateInvoiceStatus } from "@/lib/supabase/queries/accounting";
+import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Payment, Invoice } from "@/types";
 
 type InvoiceWithUser = Invoice & { users?: { display_name: string } };
@@ -266,7 +267,7 @@ export default function PaymentsPage() {
                           {payment.confirmed_by && <Badge variant="primary">確認済</Badge>}
                         </div>
                         <p className="text-xs text-gray-500">
-                          {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""} · {payment.paid_at}
+                          {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""} · {formatJstDateSlash(payment.paid_at)}
                         </p>
                       </div>
                       <p className="text-sm font-bold text-green-600">

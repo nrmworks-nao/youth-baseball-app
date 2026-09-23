@@ -11,6 +11,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getInvoice, getInvoicePayments, cancelInvoice } from "@/lib/supabase/queries/accounting";
+import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Invoice, Payment, InvoiceItem } from "@/types";
 
 type InvoiceWithUser = Invoice & {
@@ -132,9 +133,9 @@ export default function InvoiceDetailPage() {
             </p>
             <div className="space-y-1 text-sm text-gray-600">
               <p>対象者: {userName}</p>
-              {invoice.due_date && <p>支払期限: {invoice.due_date}</p>}
-              <p>発行日: {invoice.issued_at ?? invoice.created_at?.split("T")[0]}</p>
-              {invoice.paid_at && <p>支払日: {invoice.paid_at.split("T")[0]}</p>}
+              {invoice.due_date && <p>支払期限: {formatJstDateSlash(invoice.due_date)}</p>}
+              <p>発行日: {formatJstDateSlash(invoice.issued_at ?? invoice.created_at)}</p>
+              {invoice.paid_at && <p>支払日: {formatJstDateSlash(invoice.paid_at)}</p>}
             </div>
             {invoice.notes && (
               <div className="rounded-lg bg-gray-50 p-3">
@@ -191,7 +192,7 @@ export default function InvoiceDetailPage() {
                           {payment.confirmed_by && <Badge variant="primary">確認済</Badge>}
                         </div>
                         <p className="text-xs text-gray-500">
-                          {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""} · {payment.paid_at}
+                          {payment.payment_method ? METHOD_LABELS[payment.payment_method] ?? payment.payment_method : ""} · {formatJstDateSlash(payment.paid_at)}
                         </p>
                       </div>
                       <p className="text-sm font-bold text-green-600">

@@ -114,3 +114,27 @@ export function formatJstDateLong(value: string | Date): string {
   const { year, month, day, weekday } = getJstParts(value);
   return `${year}年${month}月${day}日（${WEEKDAY_LABELS[weekday]}）`;
 }
+
+/** DB の DATE 型文字列（"YYYY-MM-DD"。タイムゾーンなし） */
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * 日付を "YYYY/MM/DD" 形式にする（請求の発行日・支払日・支払期限、入金日などの表示用）
+ *
+ * - TIMESTAMPTZ の ISO 文字列 / Date: JST に変換した日付
+ *   （例: "2026-09-22T16:00:00+00:00" => "2026/09/23"）
+ * - DATE 型の "YYYY-MM-DD": タイムゾーンを持たない暦日のため、変換せず日付部分をそのまま使う
+ *   （例: "2026-09-30" => "2026/09/30"）
+ *
+ * 日時として解釈できない値は空文字を返す。
+ */
+export function formatJstDateSlash(value: string | Date): string {
+  if (typeof value === "string") {
+    const dateOnly = DATE_ONLY_PATTERN.exec(value);
+    if (dateOnly) return `${dateOnly[1]}/${dateOnly[2]}/${dateOnly[3]}`;
+  }
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  const { year, month, day } = getJstParts(d);
+  return `${year}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+}

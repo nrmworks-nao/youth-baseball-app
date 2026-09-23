@@ -11,6 +11,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getInvoices } from "@/lib/supabase/queries/accounting";
+import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Invoice, InvoiceStatus } from "@/types";
 
 type InvoiceWithUser = Invoice & { users?: { display_name: string } };
@@ -126,7 +127,7 @@ export default function InvoicesPage() {
                     <p className="mt-1 text-xs text-gray-500">{userName}</p>
                     {invoice.due_date && (
                       <p className="mt-0.5 text-xs text-gray-400">
-                        期限: {invoice.due_date}
+                        期限: {formatJstDateSlash(invoice.due_date)}
                       </p>
                     )}
                   </div>

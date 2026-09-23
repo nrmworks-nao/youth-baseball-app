@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabase/client";
 import { getTeamMembers } from "@/lib/supabase/queries/members";
 import { createInvoice, getFeeSettings } from "@/lib/supabase/queries/accounting";
 import { sendNotification } from "@/lib/notifications/send";
+import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { TeamMember, FeeSetting } from "@/types";
 
 export default function CreateInvoicePage() {
@@ -134,7 +135,7 @@ export default function CreateInvoicePage() {
         team_id: currentTeam.id,
         notification_type: "payment",
         title: `新しい請求: ${title}`,
-        message_body: `¥${totalAmount.toLocaleString()} 期限: ${dueDate || "未設定"}`,
+        message_body: `¥${totalAmount.toLocaleString()} 期限: ${dueDate ? formatJstDateSlash(dueDate) : "未設定"}`,
         link: "/accounting/invoices",
         target_user_ids: targetMembers.map((m) => m.user_id),
         meta: { amount: totalAmount },
