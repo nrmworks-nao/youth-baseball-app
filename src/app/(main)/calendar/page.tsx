@@ -458,8 +458,13 @@ function CalendarPageInner() {
                         {!dayOff && counts && counts.parents > 0 && (
                           <span className="block leading-4 opacity-75 lg:leading-5">保護者{counts.parents}</span>
                         )}
+                        {/* 父の人数は切替ボタンと同じ青の太字バッジで強調する（白抜きのため過去の予定のグレー表示でも読める） */}
                         {showFatherCount && !dayOff && counts && counts.fathers > 0 && (
-                          <span className="block leading-4 opacity-75 lg:leading-5">父{counts.fathers}</span>
+                          <span className="block leading-4 lg:leading-5">
+                            <span className="whitespace-nowrap rounded bg-blue-600 px-1 font-bold text-white">
+                              父{counts.fathers}
+                            </span>
+                          </span>
                         )}
                       </Link>
                     );
@@ -546,7 +551,9 @@ function CalendarPageInner() {
                             {counts.players > 0 && <span>部員{counts.players}</span>}
                             {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
                             {showFatherCount && counts.fathers > 0 && (
-                              <span className="ml-1">父{counts.fathers}</span>
+                              <span className="ml-1 whitespace-nowrap rounded bg-blue-600 px-1 font-bold text-white">
+                                父{counts.fathers}
+                              </span>
                             )}
                           </p>
                         )}

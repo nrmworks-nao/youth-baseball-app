@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第7弾（カレンダーの父の人数表示）
+
+- **カレンダーの「父N」を青の太字バッジにして強調**（`src/app/(main)/calendar/page.tsx`）: 月表示・リスト表示とも、切替ボタン（👨 父の人数）と同じ `bg-blue-600` の白抜き・`font-bold`・`whitespace-nowrap` のバッジにし、部員・保護者の人数と区別できるようにした
+
+---
+
 ## [Unreleased] - 2026-09-23 第6弾（連絡の既読時刻）
 
 - **連絡詳細を開くたびに既読時刻が更新されていた問題を修正**（`src/lib/supabase/queries/posts.ts` の `markAsRead`）: `post_read_status` への upsert に `ignoreDuplicates: true` を付け、2回目以降は既読時刻を上書きせず初回確認時のまま保持する
