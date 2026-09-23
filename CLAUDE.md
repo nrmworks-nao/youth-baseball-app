@@ -49,7 +49,7 @@
 
 ```
 1. 機能要件の確認（docs/少年野球チーム管理アプリ_要件定義書_v3_0.md）
-2. featureブランチを作成
+2. main 上で作業（feature ブランチは作成しない）
 3. programmer-1（必要に応じて programmer-2 と並列）が実装
 4. Claude Code が変更ファイルパスから「担当領域に該当するレビュワー」のみを並列起動
    ※ 不要なレビュワーは呼ばない（コスト削減）
@@ -58,7 +58,7 @@
    programmer-1 が修正 → 再起動が必要なレビュワーのみ並列起動 → 5 に戻る
    ※ 前回純粋 APPROVE で担当領域に触れていないレビュワーは再起動しない
 6. 全レビュワーが純粋 APPROVE（Warning 0件）になったら doc-updater を起動
-7. doc-updater 完了後、PRをマージ
+7. doc-updater 完了後、main にコミットして push（push = 本番デプロイ）
 ```
 
 ⚠️ **doc-updater によるドキュメント更新が完了するまで、タスク完了を報告しないこと。**
@@ -133,7 +133,7 @@
 
 ### Warning 0件まで反復するルール
 
-本プロジェクトでは **`APPROVE_WITH_WARNINGS` でも反復を継続** します。Warning であっても次PR送りや先送りはせず、全レビュワーが純粋 `APPROVE`（Blocker / Critical / Warning すべて 0件）を返すまで programmer-1 が修正を繰り返します。
+本プロジェクトでは **`APPROVE_WITH_WARNINGS` でも反復を継続** します。Warning であっても次回送りや先送りはせず、全レビュワーが純粋 `APPROVE`（Blocker / Critical / Warning すべて 0件）を返すまで programmer-1 が修正を繰り返します。
 
 ### 反復上限
 
@@ -254,20 +254,21 @@ director / president / vice_president / captain / coach / treasurer / publicity 
 
 ## ブランチ戦略
 
-GitHub Flow を採用。
+**main に直接コミットして push する**（feature / fix / hotfix ブランチや PR は作成しない）。
 
-- `main`: 本番環境兼開発統合ブランチ
-- `feature/*`: 機能開発ブランチ
-- `fix/*`: バグ修正ブランチ
-- `hotfix/*`: 緊急修正ブランチ
+- `main`: 本番環境兼開発ブランチ（push すると Vercel に自動デプロイ）
 
 開発フロー:
 
-1. main から feature/xxx ブランチを作成
-2. Claude Code で実装
-3. push して GitHub で PR 作成
-4. PRをマージして main に統合
-5. Vercel に自動デプロイ
+1. main 上で Claude Code で実装
+2. 変更をコミット（機能ごと）
+3. `npm run build` が通ることを確認して `git push origin main`
+4. Vercel に自動デプロイ
+
+注意:
+
+- push = 本番デプロイ。build 確認・レビュー・ドキュメント更新を済ませてから push する
+- DB マイグレーションを含む変更は、**本番 DB への適用を先に済ませてから push する**（未作成のテーブル・カラムを参照して本番でエラーになるのを防ぐ）
 
 ---
 
@@ -323,7 +324,7 @@ GitHub Flow を採用。
 - RLS ポリシーなしの新テーブル作成
 - 子供の個人情報を外部公開可能な形で保存
 - `console.log` をコミットに残す
-- **Warning を「次PRで対応」として持ち越す**（本PR内で全て解消する）
+- **Warning を「次回対応」として持ち越す**（その変更内で全て解消する）
 
 ---
 
