@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-23（`bug_reports`〔バグ報告〕/ `product_requests`〔商品追加リクエスト〕テーブルと RLS を 4章・5章に追加〔いずれも本番未適用〕。`event_attendances.status` の「参加」判定ヘルパー〔`src/lib/utils/attendance-status.ts`〕とユーザー入力 URL の https 限定〔`src/lib/utils/url.ts`〕を 2章・4章・7.2 に反映）。前回更新 2026-09-01（チームカラー〔`teams.team_color`〕のテーマ適用フロー〔3.3〕・`games.inning_scores` の正規化境界〔3.4〕を追記。`scorebooks` INSERT ポリシーへの is_admin 追加、`team-assets` のポリシー整備〔`20260831000003` / `20260901000001`〕をマイグレーション一覧・Storage バケット一覧に反映）
+> 最終更新: 2026-09-23 第2弾（`invoice_items_delete` ポリシー〔`20260923000003`、本番適用済み〕を 4章・5章に追加し、`20260923000001` / `20260923000002` と `20260921000001`〔2026-09-21 適用、2026-09-23 確認〕を本番適用済みに更新。請求明細の置き換え〔`updateInvoice` の削除件数の検証〕と出欠の集計〔`getEventAttendanceSummary` / `getEventAttendanceCounts(teamId, eventIds)` と父の判定の共通関数〕のフローを 3.2 に、RLS の 0 行 delete への対処を 7.2 に、`formatJstDateSlash` を 2章に追記）。前回更新 2026-09-23（`bug_reports`〔バグ報告〕/ `product_requests`〔商品追加リクエスト〕テーブルと RLS を 4章・5章に追加〔同日に本番適用済み〕。`event_attendances.status` の「参加」判定ヘルパー〔`src/lib/utils/attendance-status.ts`〕とユーザー入力 URL の https 限定〔`src/lib/utils/url.ts`〕を 2章・4章・7.2 に反映）
 
 ---
 
@@ -126,7 +126,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -485,6 +485,51 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → 「最新の試合結果」カード → 各行 Link で /games/{id}
 ```
 
+#### 出欠の集計: イベント詳細とカレンダーの参加人数（F-CAL-002 / F-CAL-003 / F-CAL-004）
+
+```
+共通の判定（src/lib/supabase/queries/events.ts。モジュール内の非公開関数）
+  → classifyAttendanceRow(row, coachUserIds)
+      player_id あり = 選手 / 回答者が在籍中の director・coach = 監督・コーチ / それ以外 = 保護者
+  → getAttendingParentUserId(row, coachUserIds)
+      保護者区分 かつ isAttendingStatus(status)（attendance-status.ts、ADR-0049）なら user_id
+  → countFathersByEvent(teamId, イベント ID → 保護者区分の参加者の user_id 集合)
+      user_children（team_id 一致・relationship = '父'）を全イベント分まとめて 1 回だけ照会し、
+      イベントごとに user_id で重複排除して数える（ADR-0050 / ADR-0053）
+
+イベント詳細（src/app/(main)/calendar/[eventId]/page.tsx）
+  → getEventAttendanceSummary(eventId, teamId)
+    → Promise.all: event_attendances（当該イベント）/ players（母数）/ team_members（在籍中、区分と母数）
+    → dedupePlayerRows（同じ選手の行は最新の1件）→ 3区分に集計
+    → countFathersByEvent（1イベント分）→ fatherCount
+  → 保護者行に「（うち父 N人）」を常に表示（0人も表示）
+
+カレンダー（src/app/(main)/calendar/page.tsx）
+  → getEventAttendanceCounts(teamId, eventIds)  ※ 2026-09-23 に teamId 引数を追加
+    → Promise.all: event_attendances（全イベント・「参加」のみ）/ team_members（在籍中の director・coach）
+    → イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計
+    → countFathersByEvent（全イベント分を 1 回で照会）→ fathers
+    = クエリ 3 回（並列 2 + user_children 1。保護者区分の参加者がいなければ 2 回）
+  → 「👨 父の人数」切替（ページ内 state、既定 OFF）が ON のとき、
+    リスト表示・月表示の「部員N 保護者N」に「父N」を追加（0 のときは部員・保護者と同じく出さない）
+```
+
+#### 請求の編集と明細の置き換え（F-ACC-001）
+
+```
+請求編集（src/app/(main)/accounting/invoices/[invoiceId]/edit/page.tsx）
+  → updateInvoice(invoiceId, { title, total_amount, due_date, notes, items })
+    （src/lib/supabase/queries/accounting.ts、RLS 適用）
+    1. invoices を update（.select().single()。RLS で 0 行ならエラー）
+    2. invoice_items の既存件数を select
+    3. invoice_items を invoice_id で delete（.select("id") で削除行を取得）
+       → 削除件数 < 既存件数 なら insert せずに例外（RLS で削除できない行がある）
+         ※ DELETE は RLS で拒否されてもエラーにならず 0 行で終わるため、
+           検証しないと insert だけが成功して明細が重複する（20260923000003 以前の不具合）
+    4. invoice_items に新しい明細を insert
+    ※ 1〜4 は別リクエストでトランザクションではない（途中で失敗すると本体と明細が食い違う。RPC 化は残課題）
+```
+
 #### LINE通知・アプリ内通知（F-NOTIF-001〜003）
 
 ```
@@ -601,7 +646,7 @@ DB 側の表記ゆれ解消:
 | `photo_reports` | 不適切写真の報告（pending / resolved_deleted / resolved_dismissed、F-ALB-003） | Phase 5 追加（2026-08-10） |
 | `fee_settings` | 会費設定 | Phase 6 |
 | `invoices` | 請求 | Phase 6 |
-| `invoice_items` | 請求明細 | Phase 6 |
+| `invoice_items` | 請求明細。RLS: SELECT = director / treasurer / is_admin（チーム全体）と請求の対象者本人、INSERT = director / treasurer / is_admin、DELETE = 在籍中の director / treasurer / is_admin（`20260923000003`。請求編集の delete → insert で使う）、UPDATE なし（明細の編集は置き換えで行う） | Phase 6 |
 | `payments` | 入金記録 | Phase 6 |
 | `ledger_entries` | 収支台帳 | Phase 6 |
 | `shop_categories` | 商品カテゴリ | Phase 7 |
@@ -691,9 +736,10 @@ DB 側の表記ゆれ解消:
 | `20260912000003_permission_changes.sql` | イベント（`events` / `event_attachments` / `event-attachments` バケット）の INSERT・UPDATE・DELETE を「parent 以外の全ロール + is_admin」に拡大し、連絡投稿（`posts` / `post-images` バケットの INSERT）を「在籍中のチームメンバー全員」に拡大。`posts_update` / `posts_delete`（投稿者本人 or director / is_admin）は変更なし。UI 側の `usePermission.canCreateEvents` / `roles.ts` の `canPostRole` と一致させている。**本番適用済み（2026-09-12）** |
 | `20260912000004_push_subscriptions.sql` | `push_subscriptions` テーブル（Web Push の endpoint と暗号鍵）を新設。RLS は本人の行のみ操作可で、同チームのメンバーにも SELECT を開放しない（endpoint と鍵は端末への送信資格情報に当たるため。送信は service_role で読む）。登録・解除・送信は `/api/push/subscribe|unsubscribe|send` 経由で在籍を検証。404 / 410 を返した購読は API が削除する。**本番適用済み（2026-09-12）**（別途 Vercel 側の VAPID 環境変数設定が必要） |
 | `20260913000001_substitution_position_swap.sql` | `game_substitutions.sub_type` の CHECK に `'position_swap'`（出場中の選手同士の守備位置交換）を追加。学童野球の投球数制限による投手⇔野手の入れ替えを交代記録に残すため。**本番適用済み（2026-09-13、Supabase MCP の apply_migration で適用）** |
-| `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番未適用（デプロイ前に適用必須）** — `getEventAttendanceSummary` の `select` が新列を明示列挙しているため、未適用のままデプロイすると**すべてのイベント詳細の出欠集計が 400／PGRST204 になる** |
-| `20260923000001_bug_reports.sql` | `bug_reports` テーブルを新設（バグ報告）。`reported_by` / `fixed_by` は他の操作者カラムと同じく ON DELETE 未指定（RESTRICT）で、FK 制約名を明示。SELECT / INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK + `fixed_by IS NULL OR fixed_by = auth.uid()`）。全ポリシー `TO authenticated`、`BEGIN` / `COMMIT` で囲んだ冪等スタイル。**本番未適用（マージ前に適用必須）** — 未適用のままデプロイするとバグ報告ページが「サーバーの設定が最新ではありません」（PGRST205）になる |
-| `20260923000002_product_requests.sql` | `product_requests` テーブルを新設（ショップ商品追加リクエスト）。`product_url` に長さ（2000文字）と `LIKE 'https://%'`（大文字小文字を区別）の CHECK を付け、`javascript:` 等のスキームを DB でも拒否する（ADR-0052）。SELECT / INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK）。冪等。**本番未適用（マージ前に適用必須）** — 未適用のままデプロイすると商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる（商品・カテゴリタブは影響を受けない） |
+| `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番適用済み（2026-09-21 適用、2026-09-23 確認）**（`schema_migrations` の version `20260921112543`、name `practice_game_umpire_roles`。本番に `can_plate_umpire` / `can_base_umpire` の列があることも確認済み）。未適用の環境では、`getEventAttendanceSummary` の `select` が新列を明示列挙しているため、すべてのイベント詳細の出欠集計が 400／PGRST204 になる |
+| `20260923000001_bug_reports.sql` | `bug_reports` テーブルを新設（バグ報告）。`reported_by` / `fixed_by` は他の操作者カラムと同じく ON DELETE 未指定（RESTRICT）で、FK 制約名を明示。SELECT / INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK + `fixed_by IS NULL OR fixed_by = auth.uid()`）。全ポリシー `TO authenticated`、`BEGIN` / `COMMIT` で囲んだ冪等スタイル。**本番適用済み（2026-09-23）**（未適用の環境ではバグ報告ページが「サーバーの設定が最新ではありません」〔PGRST205〕になる） |
+| `20260923000002_product_requests.sql` | `product_requests` テーブルを新設（ショップ商品追加リクエスト）。`product_url` に長さ（2000文字）と `LIKE 'https://%'`（大文字小文字を区別）の CHECK を付け、`javascript:` 等のスキームを DB でも拒否する（ADR-0052）。SELECT / INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK）。冪等。**本番適用済み（2026-09-23）**（未適用の環境では商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる。商品・カテゴリタブは影響を受けない） |
+| `20260923000003_invoice_items_delete_policy.sql` | `invoice_items_delete`（DELETE・`TO authenticated`）を追加。主体条件はロール部分を `invoice_items_insert` と同じ `permission_group IN ('director', 'treasurer') OR is_admin = true`（`team_id` 一致）にし、在籍中（`is_active = true`）の条件を加えた（ADR-0054）。請求編集（`updateInvoice`）は既存明細を delete してから insert し直すが、DELETE ポリシーが無く delete が 0 行で終わり、編集のたびに明細が重複していた。UPDATE ポリシーは追加しない。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、Supabase MCP の apply_migration で適用。`schema_migrations` の version は `20260923014813`）** |
 
 ---
 
@@ -736,6 +782,7 @@ DB 側の表記ゆれ解消:
 - 子テーブル（`game_play_by_play` / `game_substitutions` など）の書き込みポリシーは、行の `team_id` だけでなく **親行（`games`）の `team_id` との一致を `EXISTS` で要求する**。外部キーは RLS を通らないため、`team_id` だけを条件にすると他チームの試合（公開試合なら anon にも見える）へ自チームの `team_id` のまま行を注入できてしまう（ADR-0046）
 - 報告・依頼系のテーブル（`photo_reports` / `bug_reports` / `product_requests`）は、INSERT で報告者列（`reported_by` / `requested_by`）を `auth.uid()` に限定してなりすましを防ぎ、UPDATE は USING と同条件の WITH CHECK を明示して更新後の `team_id` 差し替えを防ぐ。対応者を記録する列（`bug_reports.fixed_by`）は WITH CHECK で NULL か本人に限定する
 - ユーザーが入力した外部 URL（`product_requests.product_url`）は DB の CHECK（`LIKE 'https://%'`）と UI の `isHttpsUrl`（`src/lib/utils/url.ts`。小文字の `https://` 接頭辞 + `new URL` 検証）を同じ基準にし、表示時も https のみ `<a>` 化する（ADR-0052）
+- RLS で拒否された DELETE / UPDATE はエラーにならず 0 行で終わる。行を delete してから insert し直す置き換え処理（`updateInvoice` の請求明細）は、`.select("id")` で削除行数を取得し、既存件数に満たなければ insert せずに例外にする（検証しないと insert だけが成功して行が重複する。ADR-0054）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理

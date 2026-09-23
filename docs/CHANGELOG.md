@@ -6,6 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第2弾（請求の日付書式・`invoice_items` の DELETE ポリシー・カレンダーのフィルタ表記と父の人数の切替の移動）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `3b5473d`（請求の日付書式）/ `52c1e13`（`invoice_items` の DELETE ポリシー）/ `20a7901`（カレンダーのフィルタ表記・父の人数の移動）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。
+
+### Changed
+
+- **カレンダー表示フィルタの表記**（F-CAL-002、`src/app/(main)/calendar/page.tsx`）: ピルのラベルを「自分のみ」→「自分」、「子供のみ」→「子供」に変更（絞り込みの意味は変更なし。ADR-0051）
+- **父の人数の切替をイベント詳細からカレンダーへ移動**（F-CAL-002 / F-CAL-004、ADR-0053）:
+  - イベント詳細（`src/app/(main)/calendar/[eventId]/page.tsx`）: 出欠状況の「👨 父の人数」トグルと state を削除し、保護者行の「（うち父 N人）」を常に表示（0人も表示）
+  - カレンダー: 表示フィルタのピルと同じ行の右端（`ml-auto`）に「👨 父の人数」の切替を追加（`aria-pressed`、ピルと同じ高さ 36px、ページ内 state で既定 OFF）。ON のとき、リスト表示の「部員N 保護者N」の横と、月表示の各予定の人数の下に「父N」を表示する（0人のときは部員・保護者と同じく非表示）。行は `flex-wrap` にし、幅が足りない場合は切替だけが次の行に右寄せで折り返す（幅 320px では1行に収まることを headless Chrome の実測で確認）
+- **父の判定を共通関数に集約**（`src/lib/supabase/queries/events.ts`、ADR-0053）: `classifyAttendanceRow`（選手 / 監督・コーチ / 保護者の区分）・`getAttendingParentUserId`（保護者区分の「参加」回答者）・`countFathersByEvent`（`user_children.relationship = '父'` を全イベント分まとめて1回で照合）を切り出し、`getEventAttendanceSummary` の `fatherCount` とカレンダーの `fathers` で同じ処理を使う。同じイベントの父の人数はイベント詳細とカレンダーで一致する
+- **`getEventAttendanceCounts` のシグネチャ変更**: `getEventAttendanceCounts(eventIds)` → `getEventAttendanceCounts(teamId, eventIds)`。戻り値を `Record<string, EventAttendanceCounts>`（`players` / `parents` / `fathers`）にした。監督・コーチの判定用に在籍中の director・coach を `team_members` から取得するため、カレンダー1回の読み込みのクエリは 3 回（並列 2 + `user_children` 1）。`parents`（「保護者N」）は従来どおり監督・コーチも含み、`fathers` はイベント詳細と同じく監督・コーチを含めない（型コメントに明記）
+- 追加: `formatJstDateSlash`（`src/lib/utils/datetime.ts`）、型 `EventAttendanceCounts`（`events.ts`）
+
+### Fixed
+
+- **請求の日付が生の ISO 文字列・UTC の日付で表示されていた問題**（F-ACC-001 / F-ACC-002 / F-ACC-004）: 請求詳細の発行日（`issued_at`）と入金履歴の入金日（`payments.paid_at`）は ISO 文字列のまま、支払日（`invoices.paid_at`）は `split("T")[0]` で UTC の日付（JST とずれうる）で表示されていた。`formatJstDateSlash` を追加し、YYYY/MM/DD（JST）で表示する。TIMESTAMPTZ は JST に変換し、DATE 型の `due_date` は暦日をそのまま使う。同じ列を表示する請求一覧（期限）・入金管理（入金日）・マイ支払い（期限・支払日・入金日）・請求作成時の通知本文（期限）も同じ関数で揃えた
+- **請求を編集するたびに明細が重複していた問題**（F-ACC-001、`supabase/migrations/20260923000003_invoice_items_delete_policy.sql`、ADR-0054）: `updateInvoice` は既存明細を delete してから insert し直すが、`invoice_items` に DELETE ポリシーが無く、delete が RLS で 0 行（エラーなし）になって insert だけが成功していた。`invoice_items_delete` を追加し、`updateInvoice` は削除件数が既存件数に満たない場合は insert せずにエラーにする（本番の `invoice_items` は 2026-09-23 時点で2請求×各1行、同じ `invoice_id` の重複なし）
+
+### Security
+
+- `invoice_items_delete`（DELETE・`TO authenticated`）: ロール条件は `invoice_items_insert` と同じ director / treasurer / is_admin（`team_id` 一致）で、在籍中（`is_active = true`）の条件を追加。UPDATE ポリシーは追加しない。既存の `invoices_*` / `invoice_items_*` ポリシーは変更していない（在籍条件がないのは下記「既知の課題」）
+- 削除件数の検証により、DELETE ポリシーの無い環境や権限のないユーザーでも明細が黙って重複せず、エラーとして表面化する（fail-loud。ADR-0038 と同じ方針）
+
+### 本番適用（2026-09-23 実施済み）
+
+- [x] `20260923000003_invoice_items_delete_policy.sql` — Claude Code が Supabase MCP の `apply_migration` で適用済み（`schema_migrations` の version は `20260923014813`）。適用前の本番の `invoice_items` ポリシーは `invoice_items_insert` / `invoice_items_select_admin_treasurer` / `invoice_items_select_own` のみ（UPDATE / DELETE なし）であることを確認済み
+- [x] 前セクションの `20260923000001_bug_reports.sql` / `20260923000002_product_requests.sql` — 適用済み（2026-09-23。前セクションのチェックリストも更新）
+- [x] 2026-09-21 セクションの `20260921000001_practice_game_umpire_roles.sql` — 適用済み（2026-09-21 適用。2026-09-23 に Claude Code が読み取り専用で `supabase_migrations.schema_migrations` の version `20260921112543`〔name `practice_game_umpire_roles`〕と `event_attendances.can_plate_umpire` / `can_base_umpire` の存在を確認。2026-09-21 セクションと前セクションのチェックリストも更新）
+
+### 既知の課題（本PRのスコープ外）
+
+- 請求編集ページ（`src/app/(main)/accounting/invoices/[invoiceId]/edit/page.tsx`）の catch はエラー内容を捨てて「請求の更新に失敗しました」をページ全体のエラーとして出すため、`updateInvoice` の削除件数の検証で失敗した理由（「既存の明細を削除できませんでした」）が画面に出ず、フォームにも戻れない
+- 請求詳細・編集ページの `canEdit`（president / vice_president / treasurer + is_admin）と RLS（`invoices_update` は director / treasurer / is_admin）が一致しない。会長・副会長は編集・キャンセルボタンが出るのに更新が失敗し、監督は RLS 上は更新できるのにボタンが出ない
+- 請求の取得・更新・キャンセル（`getInvoice` / `updateInvoice` / `cancelInvoice`）は `invoiceId` だけで対象を決め、現在のチームの `team_id` との一致をクエリ側で確認していない（他チームの請求は RLS で遮断される）
+- `invoices_*` ポリシー（および `invoice_items_insert` / `invoice_items_select_admin_treasurer`）に在籍（`is_active`）の条件がなく、退団済みの監督・会計も RLS 上は請求を読み書きできる。`invoice_items_delete` だけ在籍条件があるため、退団済みの監督・会計が請求を編集すると本体の変更だけが残ってエラーになる（ADR-0054）
+- `updateInvoice` は本体の update → 明細の件数確認 → delete → insert が別リクエストで、トランザクションではない。途中で失敗すると本体と明細が食い違う。一括で行うには DB 関数（RPC）化が必要
+- `formatJstDateSlash` は `null` / `undefined` を受け取れない（呼び出し側で `&&` や三項演算子で分岐している）
+- カレンダーの `getEventAttendanceCounts` はチームの全イベント（全期間）の出欠を1回で取得するため、PostgREST の件数上限（既定 1000 行）を超えると参加人数が欠ける（今回追加した父の人数も同様）。表示月の範囲に絞るなどの対応が必要
+- 入金記録（`src/app/(main)/accounting/payments/page.tsx`）の入金日と収支台帳（`src/app/(main)/accounting/ledger/page.tsx`）の日付の初期値が `new Date().toISOString().split("T")[0]`（UTC の日付）のため、JST の 0〜9 時に開くと前日の日付になる
+
+---
+
 ## [Unreleased] - 2026-09-23（バグ報告・商品追加リクエスト・カレンダー表示フィルタ・父の参加人数表示）
 
 > ブランチ `feature/bug-reports-product-requests-calendar-filters`（分岐元 `6752155`）。コミット `dd7b3f9`（バグ報告）/ `457bf0b`（商品追加リクエスト）/ `92d2a4e`（カレンダー表示フィルタ）/ `8907226`（父の参加人数）/ `69a3d8c`（レビュー指摘対応）と本ドキュメント更新。reviewer のレビューを2回反復（#1 APPROVE_WITH_WARNINGS〔Warning 2件〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。
@@ -40,9 +83,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 本番適用（マージ前に必須）
 
-- [ ] `20260923000001_bug_reports.sql` — `bug_reports` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイするとバグ報告ページが「サーバーの設定が最新ではありません」（PGRST205）になる
-- [ ] `20260923000002_product_requests.sql` — `product_requests` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイすると商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる（商品・カテゴリタブは利用可能）
-- [ ] 前セクションの `20260921000001_practice_game_umpire_roles.sql` がまだ本番に適用されていない場合は、それも先に適用すること（未適用だとイベント詳細の出欠集計が 400 になり、本ブランチの父の人数表示も出ない）
+- [x] `20260923000001_bug_reports.sql` — **適用済み（2026-09-23）**。`bug_reports` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイするとバグ報告ページが「サーバーの設定が最新ではありません」（PGRST205）になる
+- [x] `20260923000002_product_requests.sql` — **適用済み（2026-09-23）**。`product_requests` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイすると商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる（商品・カテゴリタブは利用可能）
+- [x] 前セクションの `20260921000001_practice_game_umpire_roles.sql` — **本番適用済み（2026-09-21 適用、2026-09-23 確認）**。未適用の環境ではイベント詳細の出欠集計が 400 になり、本ブランチの父の人数表示も出ない
 
 ---
 
@@ -66,7 +109,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 本番適用（デプロイ前に必須）
 
-- [ ] `20260921000001_practice_game_umpire_roles.sql` — `getEventAttendanceSummary` の `select` が新カラムを明示列挙しているため、**本マイグレーションを本番へ適用してからデプロイすること**。未適用のままデプロイするとすべてのイベント詳細で出欠集計が 400（PGRST204）になる。列追加のみ・RLS 変更なし・冪等（`ADD COLUMN IF NOT EXISTS`）
+- [x] `20260921000001_practice_game_umpire_roles.sql` — **本番適用済み（2026-09-21 適用、2026-09-23 確認）**（`schema_migrations` の version `20260921112543`、`can_plate_umpire` / `can_base_umpire` の列が本番にあることを確認）。`getEventAttendanceSummary` の `select` が新カラムを明示列挙しているため、**本マイグレーションを本番へ適用してからデプロイすること**。未適用のままデプロイするとすべてのイベント詳細で出欠集計が 400（PGRST204）になる。列追加のみ・RLS 変更なし・冪等（`ADD COLUMN IF NOT EXISTS`）
 
 ### ドキュメント補記
 
