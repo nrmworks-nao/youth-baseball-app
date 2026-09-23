@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getInvoice, updateInvoice } from "@/lib/supabase/queries/accounting";
+import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { Invoice, InvoiceItem } from "@/types";
 
 type InvoiceWithUser = Invoice & {
@@ -33,7 +34,10 @@ export default function EditInvoicePage() {
 
   const [invoice, setInvoice] = useState<InvoiceWithUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // 読み込み失敗（ページ全体をエラー表示に置き換える）
   const [error, setError] = useState<string | null>(null);
+  // 送信失敗（入力内容を残したままボタン付近に表示する）
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -110,6 +114,7 @@ export default function EditInvoicePage() {
   const handleSubmit = async () => {
     if (!currentTeam) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const invoiceItems =
         items.length > 0
@@ -129,8 +134,8 @@ export default function EditInvoicePage() {
       });
 
       router.push(`/accounting/invoices/${invoiceId}`);
-    } catch {
-      setError("請求の更新に失敗しました");
+    } catch (err) {
+      setSubmitError(getErrorMessage(err));
       setSubmitting(false);
     }
   };
@@ -265,6 +270,12 @@ export default function EditInvoicePage() {
               合計: <span className="font-bold">¥{totalAmount.toLocaleString()}</span>
             </p>
           </Card>
+        )}
+
+        {submitError && (
+          <p role="alert" className="text-sm text-red-600">
+            {submitError}
+          </p>
         )}
 
         <Button
