@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23（バグ報告・商品追加リクエスト・カレンダー表示フィルタ・父の参加人数表示）
+
+> ブランチ `feature/bug-reports-product-requests-calendar-filters`（分岐元 `6752155`）。コミット `dd7b3f9`（バグ報告）/ `457bf0b`（商品追加リクエスト）/ `92d2a4e`（カレンダー表示フィルタ）/ `8907226`（父の参加人数）/ `69a3d8c`（レビュー指摘対応）と本ドキュメント更新。reviewer のレビューを2回反復（#1 APPROVE_WITH_WARNINGS〔Warning 2件〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。
+
+### Added
+
+- **バグ報告**（`src/app/(main)/bugs/page.tsx`、`src/lib/supabase/queries/bug-reports.ts`、`supabase/migrations/20260923000001_bug_reports.sql`。機能IDなし・FEATURE_MAPPING「仕様書外の追加実装」）: メンバーがアプリの不具合を報告できるページを追加。不具合の内容（最大2000文字、文字数カウンタ付き）を「報告する」で送信し、自分の報告一覧（日時・内容・ステータス〔未対応=赤 / 修正済み=緑〕）を表示する。サイト管理者（`is_admin`）にはチーム全体の報告一覧（報告者名付き）と「修正済みにする」ボタンを追加表示する。メニュー（ショップの下）と PC のサイドバーに「バグ報告」を追加
+- **ショップ商品追加リクエスト**（F-SHOP-007、`src/app/(main)/shop/page.tsx`、`src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/product-requests.ts`、`supabase/migrations/20260923000002_product_requests.sql`）: ショップ見出し横の「＋ 商品リクエスト」からインラインフォームを開き、商品名（最大200文字）と商品URL（`https://` のみ）を送信できるようにした（成功時はトースト「リクエストを送信しました」）。商品管理ページに3つ目のタブ「リクエスト」を追加し、リクエスト者名・商品名・URL・日時・ステータスの一覧と「承認」「却下」ボタン（未対応件数のバッジ付き）を表示する。承認後の商品登録は管理者が「商品」タブから手動で行う
+- **カレンダー表示フィルタ**（F-CAL-002、`src/app/(main)/calendar/page.tsx`、ADR-0051）: 「すべて / 自分のみ / 子供のみ」のピルを追加し、月表示とリスト表示の両方に同じ絞り込みを適用する。「自分のみ」は自分自身が「参加」と回答した予定、「子供のみ」は自分の子供が「参加」の予定。繰り返しイベントは親イベントの ID で照合する。該当0件・子供未登録のときは空状態メッセージを表示
+- **父の参加人数表示**（F-CAL-004、`src/app/(main)/calendar/[eventId]/page.tsx`、`src/app/(main)/calendar/[eventId]/members/page.tsx`、ADR-0050）: イベント詳細の出欠状況に「👨 父の人数」トグルを追加し、ON のとき保護者の参加人数に「（うち父 N人）」を添える（`EventAttendanceSummary.fatherCount`。保護者区分の参加者を `user_children.relationship = '父'` で照合）。参加者一覧では保護者セクションの見出しに「うち父 N人」、各保護者の行に続柄バッジ（父 / 母 など）を表示する
+- `src/lib/utils/attendance-status.ts`（`ATTENDING_DB_STATUSES` / `isAttendingStatus`）、`src/lib/utils/url.ts`（`isHttpsUrl`）、`events.ts` のクエリ関数 `getMyAttendingEventIds` / `getChildrenAttendingEventIds` / `getParentRelationships`、型 `BugReport` / `BugReportStatus` / `ProductRequest` / `ProductRequestStatus`（`src/types/index.ts`）
+
+### Changed
+
+- **出欠の「参加」判定を `attendance-status.ts` に集約**（ADR-0049）: `present`（現行の書き込み値）に加えて旧データの `attend` / `attending` も「参加」として扱う判定を、イベント詳細の集計（`getEventAttendanceSummary`）・カレンダーの部員 / 保護者の人数（`getEventAttendanceCounts`）・表示フィルタ・参加者一覧・出欠回答画面の既存回答の復元で共有するようにした。書き込み値（`present`）と既存データは変更していない
+- 商品管理ページのデータ取得に `currentTeam` を依存として追加し、リクエスト一覧の取得失敗は商品・カテゴリタブを巻き込まずリクエストタブ内のエラー表示（再読み込みボタン付き）にとどめるようにした
+
+### Fixed
+
+- **`attending` で保存された出欠が「未定」として扱われていた問題**: 本番 DB には旧データの `attending` 行が混在している（2026-09-23 時点で11件）が、イベント詳細の集計と参加者一覧では「未定」、カレンダーの参加人数では対象外、出欠回答画面では「未定」として復元されていた。上記の判定集約で「参加」として扱うようにした（既存イベントの集計値・カレンダーの人数が正しい値に変わる）
+
+### Security
+
+- `bug_reports` / `product_requests` の RLS: SELECT・INSERT は在籍チームメンバー（INSERT は報告者列を `auth.uid()` に限定）、UPDATE は在籍中のサイト管理者のみで USING と同条件の WITH CHECK を明示、DELETE ポリシーなし。`bug_reports` の UPDATE は `fixed_by` を NULL か本人に限定（管理者が他人を「修正した人」として記録できない）
+- `product_requests.product_url` は DB の CHECK（`LIKE 'https://%'`）と UI の `isHttpsUrl`（小文字の `https://` 接頭辞 + `new URL` 検証）を同じ基準にし、商品管理ページでも https の URL だけをリンク化する（`javascript:` 等のスキーム混入を防止。ADR-0052）
+
+### レビュー指摘対応（#1 → #2）
+
+- イベント詳細の「父の人数」トグルのタップ領域が高さ約22pxしかなかったため、カレンダー表示フィルタのピルと同じ大きさ（高さ36px）に揃えた（Warning）
+- `isHttpsUrl` が `new URL` の正規化で `HTTPS://...` を通していた一方、DB の CHECK は大文字小文字を区別するため INSERT が 23514 で失敗していた。UI 側を DB と同じ基準にした（Warning）
+- `bug_reports` の UPDATE ポリシーに `fixed_by` の制約を追加、商品リクエストの取得失敗を他タブから分離（Suggestion の採用分）
+
+### 本番適用（マージ前に必須）
+
+- [ ] `20260923000001_bug_reports.sql` — `bug_reports` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイするとバグ報告ページが「サーバーの設定が最新ではありません」（PGRST205）になる
+- [ ] `20260923000002_product_requests.sql` — `product_requests` テーブル・インデックス・RLS を作成（冪等、`BEGIN` / `COMMIT`）。未適用のままデプロイすると商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる（商品・カテゴリタブは利用可能）
+- [ ] 前セクションの `20260921000001_practice_game_umpire_roles.sql` がまだ本番に適用されていない場合は、それも先に適用すること（未適用だとイベント詳細の出欠集計が 400 になり、本ブランチの父の人数表示も出ない）
+
+---
+
 ## [Unreleased] - 2026-09-21（練習試合の出欠回答に球審・塁審の役割チェックを追加）
 
 > ブランチ `feature/practice-game-umpire-roles`（分岐元 `763045e`）。4レビュワー（code-reviewer / ui-reviewer / security-auditor / migration-reviewer）が純粋 APPROVE（Blocker / Critical / Warning すべて0件）。child-safety-reviewer は担当領域（`players` / `user_children` / キッズ・アルバム）に変更がないため対象外。

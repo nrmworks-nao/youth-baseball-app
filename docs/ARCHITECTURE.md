@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-01（チームカラー〔`teams.team_color`〕のテーマ適用フロー〔3.3〕・`games.inning_scores` の正規化境界〔3.4〕を追記。`scorebooks` INSERT ポリシーへの is_admin 追加、`team-assets` のポリシー整備〔`20260831000003` / `20260901000001`〕をマイグレーション一覧・Storage バケット一覧に反映）
+> 最終更新: 2026-09-23（`bug_reports`〔バグ報告〕/ `product_requests`〔商品追加リクエスト〕テーブルと RLS を 4章・5章に追加〔いずれも本番未適用〕。`event_attendances.status` の「参加」判定ヘルパー〔`src/lib/utils/attendance-status.ts`〕とユーザー入力 URL の https 限定〔`src/lib/utils/url.ts`〕を 2章・4章・7.2 に反映）。前回更新 2026-09-01（チームカラー〔`teams.team_color`〕のテーマ適用フロー〔3.3〕・`games.inning_scores` の正規化境界〔3.4〕を追記。`scorebooks` INSERT ポリシーへの is_admin 追加、`team-assets` のポリシー整備〔`20260831000003` / `20260901000001`〕をマイグレーション一覧・Storage バケット一覧に反映）
 
 ---
 
@@ -50,8 +50,9 @@ youth-baseball-app/
 │   │   │   │   └── reports/     # 不適切写真の報告一覧（管理者向け、F-ALB-003）
 │   │   │   ├── accounting/      # 会計管理
 │   │   │   ├── teams/           # チーム間連携
-│   │   │   ├── shop/            # ショップ
-│   │   │   ├── admin/shop/      # 商品管理（サイト管理者専用）
+│   │   │   ├── shop/            # ショップ（商品追加リクエストのフォームを含む、F-SHOP-007）
+│   │   │   ├── admin/shop/      # 商品管理（サイト管理者専用。商品 / カテゴリ / リクエストの3タブ）
+│   │   │   ├── bugs/            # バグ報告（全メンバーが報告、is_admin が修正済みに変更）
 │   │   │   ├── members/         # メンバー一覧
 │   │   │   ├── settings/        # チーム設定（公開ページ設定含む）
 │   │   │   ├── mypage/          # マイページ
@@ -103,6 +104,7 @@ youth-baseball-app/
 │   │   │   └── queries/         # ドメイン別クエリ関数
 │   │   │       ├── accounting.ts
 │   │   │       ├── albums.ts
+│   │   │       ├── bug-reports.ts
 │   │   │       ├── events.ts
 │   │   │       ├── games.ts
 │   │   │       ├── inter-team.ts
@@ -111,6 +113,7 @@ youth-baseball-app/
 │   │   │       ├── notifications.ts
 │   │   │       ├── players.ts
 │   │   │       ├── posts.ts
+│   │   │       ├── product-requests.ts
 │   │   │       ├── shop.ts
 │   │   │       ├── teams.ts
 │   │   │       └── users.ts
@@ -123,7 +126,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -568,7 +571,7 @@ DB 側の表記ゆれ解消:
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール | Phase 2 |
-| `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止 | Phase 2 |
+| `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止。`status` の「参加」は現行の書き込み値 `present` と旧データの `attend` / `attending` が混在するため、読み取り側の判定は `src/lib/utils/attendance-status.ts` の `isAttendingStatus` / `ATTENDING_DB_STATUSES` に集約する（ADR-0049） | Phase 2 |
 | `posts` | 連絡投稿 | Phase 2 |
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
@@ -615,6 +618,8 @@ DB 側の表記ゆれ解消:
 | `notifications` | アプリ内通知 | Phase 8 |
 | `event_attachments` | イベント添付画像（`event_id` / `team_id` / `image_url` / `sort_order` / `uploaded_by`。`event-attachments` バケットと対） | Phase 2 追加（2026-09-10） |
 | `push_subscriptions` | Web Push 通知の購読（ブラウザごとの `endpoint` と暗号鍵。登録・解除・送信はすべて service_role API 経由） | Phase 8 追加（2026-09-12） |
+| `bug_reports` | バグ報告（`team_id` / `reported_by` / `description`〔最大2000文字〕/ `status`〔`open` / `fixed`〕/ `fixed_by` / `fixed_at`）。RLS: SELECT・INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（WITH CHECK で `team_id` の差し替えを防ぎ、`fixed_by` は NULL か本人に限定）、DELETE なし。`users` への FK が2本あるため制約名（`bug_reports_reported_by_fkey` / `bug_reports_fixed_by_fkey`）を明示し、埋め込みで指定する | 追加（2026-09-23） |
+| `product_requests` | ショップ商品追加リクエスト（`team_id` / `requested_by` / `product_name`〔最大200文字〕/ `product_url`〔最大2000文字・`https://` 始まりの CHECK〕/ `status`〔`pending` / `approved` / `rejected`〕）。RLS: SELECT・INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（WITH CHECK 明示）、DELETE なし。承認しても `shop_products` への自動登録はしない | Phase 7 追加（2026-09-23） |
 
 ---
 
@@ -687,6 +692,8 @@ DB 側の表記ゆれ解消:
 | `20260912000004_push_subscriptions.sql` | `push_subscriptions` テーブル（Web Push の endpoint と暗号鍵）を新設。RLS は本人の行のみ操作可で、同チームのメンバーにも SELECT を開放しない（endpoint と鍵は端末への送信資格情報に当たるため。送信は service_role で読む）。登録・解除・送信は `/api/push/subscribe|unsubscribe|send` 経由で在籍を検証。404 / 410 を返した購読は API が削除する。**本番適用済み（2026-09-12）**（別途 Vercel 側の VAPID 環境変数設定が必要） |
 | `20260913000001_substitution_position_swap.sql` | `game_substitutions.sub_type` の CHECK に `'position_swap'`（出場中の選手同士の守備位置交換）を追加。学童野球の投球数制限による投手⇔野手の入れ替えを交代記録に残すため。**本番適用済み（2026-09-13、Supabase MCP の apply_migration で適用）** |
 | `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番未適用（デプロイ前に適用必須）** — `getEventAttendanceSummary` の `select` が新列を明示列挙しているため、未適用のままデプロイすると**すべてのイベント詳細の出欠集計が 400／PGRST204 になる** |
+| `20260923000001_bug_reports.sql` | `bug_reports` テーブルを新設（バグ報告）。`reported_by` / `fixed_by` は他の操作者カラムと同じく ON DELETE 未指定（RESTRICT）で、FK 制約名を明示。SELECT / INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK + `fixed_by IS NULL OR fixed_by = auth.uid()`）。全ポリシー `TO authenticated`、`BEGIN` / `COMMIT` で囲んだ冪等スタイル。**本番未適用（マージ前に適用必須）** — 未適用のままデプロイするとバグ報告ページが「サーバーの設定が最新ではありません」（PGRST205）になる |
+| `20260923000002_product_requests.sql` | `product_requests` テーブルを新設（ショップ商品追加リクエスト）。`product_url` に長さ（2000文字）と `LIKE 'https://%'`（大文字小文字を区別）の CHECK を付け、`javascript:` 等のスキームを DB でも拒否する（ADR-0052）。SELECT / INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK）。冪等。**本番未適用（マージ前に適用必須）** — 未適用のままデプロイすると商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる（商品・カテゴリタブは影響を受けない） |
 
 ---
 
@@ -727,6 +734,8 @@ DB 側の表記ゆれ解消:
 - チーム間のデータ漏洩防止: `team_id` ベースのRLSが第一の防衛線
 - メンバー管理系の書き込み（承認・拒否・退会・ロール変更）は RLS と `usePermission` / API 側認可ヘルパー（`canManageMembersRole`、`requireMemberManager`）の条件を一致させ、無音の0件更新（fail-silent）を避ける（クライアント側は更新行数を検証して fail-loud にする）
 - 子テーブル（`game_play_by_play` / `game_substitutions` など）の書き込みポリシーは、行の `team_id` だけでなく **親行（`games`）の `team_id` との一致を `EXISTS` で要求する**。外部キーは RLS を通らないため、`team_id` だけを条件にすると他チームの試合（公開試合なら anon にも見える）へ自チームの `team_id` のまま行を注入できてしまう（ADR-0046）
+- 報告・依頼系のテーブル（`photo_reports` / `bug_reports` / `product_requests`）は、INSERT で報告者列（`reported_by` / `requested_by`）を `auth.uid()` に限定してなりすましを防ぎ、UPDATE は USING と同条件の WITH CHECK を明示して更新後の `team_id` 差し替えを防ぐ。対応者を記録する列（`bug_reports.fixed_by`）は WITH CHECK で NULL か本人に限定する
+- ユーザーが入力した外部 URL（`product_requests.product_url`）は DB の CHECK（`LIKE 'https://%'`）と UI の `isHttpsUrl`（`src/lib/utils/url.ts`。小文字の `https://` 接頭辞 + `new URL` 検証）を同じ基準にし、表示時も https のみ `<a>` 化する（ADR-0052）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理
