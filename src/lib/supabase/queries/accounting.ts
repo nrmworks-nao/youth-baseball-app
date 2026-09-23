@@ -148,12 +148,24 @@ export async function updateInvoice(
   if (error) throw error;
 
   if (items) {
-    // 既存明細を削除して再作成
-    const { error: deleteError } = await supabase
+    // 既存明細を削除して再作成する。
+    // RLS で削除できない行があっても delete はエラーにならず 0 行で終わるため、そのまま insert すると
+    // 明細が重複する。削除件数が既存の明細件数に満たない場合は insert せずにエラーにする
+    const { data: existingItems, error: fetchError } = await supabase
+      .from("invoice_items")
+      .select("id")
+      .eq("invoice_id", invoiceId);
+    if (fetchError) throw fetchError;
+
+    const { data: deletedItems, error: deleteError } = await supabase
       .from("invoice_items")
       .delete()
-      .eq("invoice_id", invoiceId);
+      .eq("invoice_id", invoiceId)
+      .select("id");
     if (deleteError) throw deleteError;
+    if ((deletedItems ?? []).length < (existingItems ?? []).length) {
+      throw new Error("既存の明細を削除できませんでした（権限がない可能性があります）");
+    }
 
     if (items.length > 0) {
       const itemsData = items.map((item) => ({
