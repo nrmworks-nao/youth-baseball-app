@@ -1012,8 +1012,9 @@ export default function EventDetailPage() {
                 aria-pressed={showFatherCount}
                 onClick={() => setShowFatherCount((prev) => !prev)}
                 className={cn(
-                  "rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors",
-                  showFatherCount ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-500"
+                  // タップ領域はカレンダーの表示フィルタのピルと揃える（高さ 36px）
+                  "flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors",
+                  showFatherCount ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600"
                 )}
               >
                 <span aria-hidden="true">👨</span> 父の人数

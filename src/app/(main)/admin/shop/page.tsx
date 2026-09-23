@@ -92,6 +92,8 @@ export default function AdminShopPage() {
 
   // 商品リクエスト（チーム単位）
   const [requests, setRequests] = useState<ProductRequest[]>([]);
+  // リクエスト一覧の取得失敗（商品・カテゴリタブを巻き込まないよう、リクエストタブ内だけに表示）
+  const [requestsLoadError, setRequestsLoadError] = useState<string | null>(null);
   // 承認・却下の処理中 ID（連打防止）
   const [updatingRequestId, setUpdatingRequestId] = useState<string | null>(null);
   const [requestActionError, setRequestActionError] = useState<string | null>(null);
@@ -132,15 +134,26 @@ export default function AdminShopPage() {
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    setRequestsLoadError(null);
+    // リクエスト一覧の取得は失敗しても reject しない（product_requests 未作成の環境などで
+    // 商品・カテゴリの管理まで使えなくならないよう、エラーはリクエストタブ内に閉じ込める）
+    const requestsPromise: Promise<{ data: ProductRequest[]; error: string | null }> =
+      currentTeam
+        ? getProductRequests(currentTeam.id).then(
+            (data) => ({ data, error: null }),
+            (err: unknown) => ({ data: [], error: getErrorMessage(err) })
+          )
+        : Promise.resolve({ data: [], error: null });
     try {
-      const [prods, cats, reqs] = await Promise.all([
+      const [prods, cats, reqResult] = await Promise.all([
         getAllShopProducts(),
         getShopCategories(),
-        currentTeam ? getProductRequests(currentTeam.id) : Promise.resolve([]),
+        requestsPromise,
       ]);
       setProducts(prods);
       setCategories(cats);
-      setRequests(reqs);
+      setRequests(reqResult.data);
+      setRequestsLoadError(reqResult.error);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -741,7 +754,16 @@ export default function AdminShopPage() {
                 {requestActionError}
               </p>
             )}
-            {requests.length === 0 ? (
+            {requestsLoadError ? (
+              <div className="py-8 text-center">
+                <p role="alert" className="text-sm text-red-600">
+                  リクエストを読み込めませんでした。{requestsLoadError}
+                </p>
+                <Button size="sm" variant="outline" className="mt-3" onClick={fetchData}>
+                  再読み込み
+                </Button>
+              </div>
+            ) : requests.length === 0 ? (
               <p className="py-8 text-center text-sm text-gray-400">リクエストはありません</p>
             ) : (
               <div className="space-y-2">

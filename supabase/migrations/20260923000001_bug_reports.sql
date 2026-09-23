@@ -17,7 +17,9 @@
 --   SELECT: 在籍中（is_active = TRUE）のチームメンバー
 --   INSERT: 在籍中のチームメンバー（なりすまし防止のため reported_by = auth.uid() を要求）
 --   UPDATE: 在籍中のサイト管理者（is_admin = TRUE）のみ。
---           WITH CHECK を USING と同一条件で明示（更新後の行の team_id 差し替えを防止）
+--           WITH CHECK を USING と同一条件で明示（更新後の行の team_id 差し替えを防止）し、
+--           さらに fixed_by は NULL か本人（auth.uid()）に限定する
+--           （管理者が他人の ID を「修正した人」として記録できないようにする）
 --   DELETE: なし（報告の履歴は残す）
 --
 -- 適用手順（本番）: Supabase SQL Editor または Management API で本ファイルをそのまま実行する（冪等）。
@@ -70,7 +72,7 @@ CREATE POLICY "bug_reports_insert_member" ON bug_reports
     )
   );
 
--- UPDATE: 在籍中のサイト管理者（is_admin）のみ
+-- UPDATE: 在籍中のサイト管理者（is_admin）のみ。fixed_by は NULL か本人に限定
 DROP POLICY IF EXISTS "bug_reports_update_admin" ON bug_reports;
 CREATE POLICY "bug_reports_update_admin" ON bug_reports
   FOR UPDATE TO authenticated
@@ -89,6 +91,7 @@ CREATE POLICY "bug_reports_update_admin" ON bug_reports
         AND is_active = true
         AND is_admin = true
     )
+    AND (fixed_by IS NULL OR fixed_by = auth.uid())
   );
 
 COMMIT;
