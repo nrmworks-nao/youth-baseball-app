@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
+import { RankingBreakdownCard } from "@/components/features/ranking/ranking-breakdown-card";
 
 const StatsBarChart = dynamic(
   () => import("@/components/features/charts/BarChart").then((m) => ({ default: m.StatsBarChart })),
@@ -16,16 +18,22 @@ import {
   getTeamAllPlayerStats,
   getTeamFitnessRecords,
 } from "@/lib/supabase/queries/players";
+import { GAME_TYPE_LABEL } from "@/lib/constants/game-labels";
 import { METRIC_CONFIG, getVisibleMetrics } from "@/lib/utils/ranking-metrics";
 import {
-  calcBattingAverage,
-  calcOnBasePercentage,
-  calcSluggingPercentage,
-  calcOPS,
-} from "@/lib/utils/baseball";
+  MIN_AT_BATS,
+  buildFitnessRanking,
+  buildGameRanking,
+  buildPlayerBreakdown,
+  filterGameStats,
+  isFitnessMetric,
+  isRateMetric,
+} from "@/lib/utils/ranking-stats";
 import type {
-  PlayerGameStats,
-  PlayerFitnessRecord,
+  RankingEntry,
+  RankingFitnessRecord,
+  RankingGameCategory,
+  RankingGameStats,
   RankingMetric,
   RankingPeriod,
 } from "@/types";
@@ -36,7 +44,12 @@ const PERIOD_LABELS: Record<RankingPeriod, string> = {
   season: "今シーズン",
 };
 
-const MIN_AT_BATS = 10;
+/** 試合種別の絞り込み（大会にはリーグ戦も含める） */
+const GAME_CATEGORY_LABELS: Record<RankingGameCategory, string> = {
+  all: "すべて",
+  tournament: GAME_TYPE_LABEL.tournament,
+  practice: GAME_TYPE_LABEL.practice,
+};
 
 const MEDAL_STYLES = [
   "bg-yellow-100 text-yellow-700 border-yellow-300",
@@ -44,52 +57,17 @@ const MEDAL_STYLES = [
   "bg-orange-100 text-orange-700 border-orange-300",
 ];
 
-type StatsWithPlayer = PlayerGameStats & {
-  players: { id: string; name: string; grade?: number | null; card_photo_url?: string };
-};
-type FitnessWithPlayer = PlayerFitnessRecord & {
-  players: { id: string; name: string; grade?: number | null; card_photo_url?: string };
-};
-
-interface RankingEntry {
-  /** 選手ID（一覧の key。背番号は大会ごとにしか付かないため使わない） */
-  id: string;
-  name: string;
-  /** 学年（未設定なら null） */
-  grade?: number | null;
-  value: number;
-  at_bats?: number;
-  card_photo_url?: string;
-}
-
-function getSeasonRange(): { start: string; end: string } {
-  const now = new Date();
-  const year = now.getMonth() < 3 ? now.getFullYear() - 1 : now.getFullYear();
-  return {
-    start: `${year}-04-01`,
-    end: `${year + 1}-03-31`,
-  };
-}
-
-function getMonthRange(): { start: string; end: string } {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const lastDay = new Date(year, now.getMonth() + 1, 0).getDate();
-  return {
-    start: `${year}-${month}-01`,
-    end: `${year}-${month}-${lastDay}`,
-  };
-}
-
 export default function RankingPage() {
   const [metric, setMetric] = useState<RankingMetric>("batting_avg");
   const [period, setPeriod] = useState<RankingPeriod>("all");
+  const [category, setCategory] = useState<RankingGameCategory>("all");
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
-  const [allStats, setAllStats] = useState<StatsWithPlayer[]>([]);
-  const [fitnessRecords, setFitnessRecords] = useState<FitnessWithPlayer[]>([]);
+  const [allStats, setAllStats] = useState<RankingGameStats[]>([]);
+  const [fitnessRecords, setFitnessRecords] = useState<RankingFitnessRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const breakdownRef = useRef<HTMLDivElement>(null);
 
   // 監督が非表示に設定した指標を除外（F-RANK-002）
   const visibleMetrics = useMemo(
@@ -103,6 +81,8 @@ export default function RankingPage() {
   const effectiveMetric: RankingMetric | null = visibleMetrics.includes(metric)
     ? metric
     : (visibleMetrics[0] ?? null);
+  // 体力測定の指標は期間・試合種別の絞り込みと選手の内訳の対象外
+  const isFitness = effectiveMetric !== null && isFitnessMetric(effectiveMetric);
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
@@ -112,8 +92,8 @@ export default function RankingPage() {
           getTeamAllPlayerStats(currentTeam.id),
           getTeamFitnessRecords(currentTeam.id),
         ]);
-        setAllStats(stats as StatsWithPlayer[]);
-        setFitnessRecords(fitness as FitnessWithPlayer[]);
+        setAllStats(stats);
+        setFitnessRecords(fitness);
       } catch {
         setError("データの取得に失敗しました");
       } finally {
@@ -123,177 +103,44 @@ export default function RankingPage() {
     load();
   }, [currentTeam, teamLoading]);
 
+  // 期間・試合種別で絞り込んだ試合成績（ランキングと内訳で同じものを使う）
+  const filteredStats = useMemo(
+    () => filterGameStats(allStats, period, category, new Date()),
+    [allStats, period, category]
+  );
+
   const rankings = useMemo((): RankingEntry[] => {
     if (!effectiveMetric) return [];
-    const metric = effectiveMetric;
-    const isFitnessMetric = ["throw_distance", "sprint_50m"].includes(metric);
-
-    if (isFitnessMetric) {
-      // 体力指標: 各選手の最新記録を使用
-      const playerLatest = new Map<string, FitnessWithPlayer>();
-      for (const r of fitnessRecords) {
-        const existing = playerLatest.get(r.player_id);
-        if (!existing || r.measured_at > existing.measured_at) {
-          playerLatest.set(r.player_id, r);
-        }
-      }
-
-      const entries: RankingEntry[] = [];
-      for (const [, record] of playerLatest) {
-        const val = metric === "throw_distance" ? record.throw_distance : record.sprint_50m;
-        if (val == null) continue;
-        entries.push({
-          id: record.players.id,
-          name: record.players.name,
-          grade: record.players.grade,
-          value: val,
-          card_photo_url: record.players.card_photo_url,
-        });
-      }
-
-      // 50m走は昇順（小さいほど良い）、遠投は降順
-      if (metric === "sprint_50m") {
-        entries.sort((a, b) => a.value - b.value);
-      } else {
-        entries.sort((a, b) => b.value - a.value);
-      }
-      return entries;
+    if (isFitnessMetric(effectiveMetric)) {
+      return buildFitnessRanking(fitnessRecords, effectiveMetric);
     }
+    return buildGameRanking(filteredStats, effectiveMetric);
+  }, [filteredStats, fitnessRecords, effectiveMetric]);
 
-    // 打撃指標: 期間フィルタリング + 集計
-    let filteredStats = allStats;
-    if (period === "month") {
-      const { start, end } = getMonthRange();
-      filteredStats = allStats.filter((s) => {
-        const gameDate = (s as unknown as { games?: { game_date: string } }).games?.game_date;
-        if (!gameDate) return true;
-        return gameDate >= start && gameDate <= end;
-      });
-    } else if (period === "season") {
-      const { start, end } = getSeasonRange();
-      filteredStats = allStats.filter((s) => {
-        const gameDate = (s as unknown as { games?: { game_date: string } }).games?.game_date;
-        if (!gameDate) return true;
-        return gameDate >= start && gameDate <= end;
-      });
-    }
+  // 選択中の選手（体力測定の指標のとき・切替後のランキングにいないときは null）
+  const selectedEntry =
+    isFitness || selectedPlayerId === null
+      ? null
+      : (rankings.find((r) => r.id === selectedPlayerId) ?? null);
+  // 切替後のランキングにいない選手は選択そのものを解除する（条件を戻しても再選択されないようにする）。
+  // 内訳の表示は selectedEntry からレンダー時に導出しているため、解除の方法によらず古い内訳は描画されない。
+  // レンダー中に更新するのは、useEffect のように一度コミットしてから消すのではなく、
+  // 余分なコミットを挟まずに state を消すため（React はこのコンポーネントを子の描画前に再レンダーする）
+  if (selectedPlayerId !== null && selectedEntry === null) {
+    setSelectedPlayerId(null);
+  }
 
-    // 選手ごとに集計
-    const playerAgg = new Map<
-      string,
-      {
-        id: string;
-        name: string;
-        grade?: number | null;
-        card_photo_url?: string;
-        at_bats: number;
-        hits: number;
-        doubles: number;
-        triples: number;
-        home_runs: number;
-        rbis: number;
-        walks: number;
-        stolen_bases: number;
-        hbp: number;
-        sf: number;
-      }
-    >();
-
-    for (const s of filteredStats) {
-      const pid = s.player_id;
-      const existing = playerAgg.get(pid);
-      if (existing) {
-        existing.at_bats += s.at_bats;
-        existing.hits += s.hits;
-        existing.doubles += s.doubles;
-        existing.triples += s.triples;
-        existing.home_runs += s.home_runs;
-        existing.rbis += s.rbis;
-        existing.walks += s.walks;
-        existing.stolen_bases += s.stolen_bases;
-      } else {
-        playerAgg.set(pid, {
-          id: s.players.id,
-          name: s.players.name,
-          grade: s.players.grade,
-          card_photo_url: s.players.card_photo_url,
-          at_bats: s.at_bats,
-          hits: s.hits,
-          doubles: s.doubles,
-          triples: s.triples,
-          home_runs: s.home_runs,
-          rbis: s.rbis,
-          walks: s.walks,
-          stolen_bases: s.stolen_bases,
-          hbp: 0,
-          sf: 0,
-        });
-      }
-    }
-
-    const entries: RankingEntry[] = [];
-    for (const [, agg] of playerAgg) {
-      let value: number;
-      switch (metric) {
-        case "batting_avg":
-          if (agg.at_bats === 0) continue;
-          value = calcBattingAverage(agg.hits, agg.at_bats) ?? 0;
-          break;
-        case "home_runs":
-          value = agg.home_runs;
-          break;
-        case "rbis":
-          value = agg.rbis;
-          break;
-        case "stolen_bases":
-          value = agg.stolen_bases;
-          break;
-        case "ops": {
-          if (agg.at_bats === 0) continue;
-          const obp =
-            calcOnBasePercentage(agg.hits, agg.walks, agg.hbp, agg.at_bats, agg.sf) ?? 0;
-          const slg =
-            calcSluggingPercentage(
-              agg.hits,
-              agg.doubles,
-              agg.triples,
-              agg.home_runs,
-              agg.at_bats
-            ) ?? 0;
-          value = calcOPS(obp, slg);
-          break;
-        }
-        default:
-          continue;
-      }
-      entries.push({
-        id: agg.id,
-        name: agg.name,
-        grade: agg.grade,
-        value,
-        at_bats: agg.at_bats,
-        card_photo_url: agg.card_photo_url,
-      });
-    }
-
-    // 打率系は足切り
-    const isBattingRate = ["batting_avg", "ops"].includes(metric);
-    const filtered = isBattingRate
-      ? entries.filter((e) => (e.at_bats ?? 0) >= MIN_AT_BATS)
-      : entries;
-
-    filtered.sort((a, b) => b.value - a.value);
-    return filtered;
-  }, [allStats, fitnessRecords, effectiveMetric, period]);
+  // 選択中の選手の成績の内訳（ランキングと同じ絞り込み・集計から作るため合計はランキングの値と一致する）
+  const breakdown = useMemo(() => {
+    if (!selectedEntry || !effectiveMetric || isFitnessMetric(effectiveMetric)) return null;
+    return buildPlayerBreakdown(filteredStats, selectedEntry.id, effectiveMetric);
+  }, [filteredStats, selectedEntry, effectiveMetric]);
 
   const config = useMemo(
     () => (effectiveMetric ? METRIC_CONFIG[effectiveMetric] : null),
     [effectiveMetric]
   );
-  const isBattingMetric = useMemo(
-    () => effectiveMetric !== null && ["batting_avg", "ops"].includes(effectiveMetric),
-    [effectiveMetric]
-  );
+  const hasAtBatsCutoff = effectiveMetric !== null && isRateMetric(effectiveMetric);
 
   const chartData = useMemo(
     () =>
@@ -304,6 +151,21 @@ export default function RankingPage() {
       })),
     [rankings]
   );
+
+  /** 選手の選択を切り替える（選択したときだけ内訳カードまでスクロールする） */
+  const handleTogglePlayer = (playerId: string) => {
+    if (selectedEntry?.id === playerId) {
+      setSelectedPlayerId(null);
+      return;
+    }
+    // 内訳カードを DOM に反映してからスクロールする（指標・絞り込みの切替ではスクロールしない）
+    flushSync(() => setSelectedPlayerId(playerId));
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    breakdownRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} />;
@@ -332,12 +194,14 @@ export default function RankingPage() {
 
       <div className="space-y-4 p-4">
         {/* 期間 */}
-        <div className="flex gap-2">
+        <div role="group" aria-label="期間" className="flex gap-2">
           {(Object.entries(PERIOD_LABELS) as [RankingPeriod, string][]).map(
             ([key, label]) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setPeriod(key)}
+                aria-pressed={period === key}
                 className={`min-h-[44px] rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   period === key
                     ? "bg-green-600 text-white"
@@ -350,12 +214,37 @@ export default function RankingPage() {
           )}
         </div>
 
+        {/* 試合種別（試合成績の指標のみ。体力測定の指標では使わないため出さない） */}
+        {!isFitness && (
+          <div role="group" aria-label="試合種別" className="flex gap-2">
+            {(Object.entries(GAME_CATEGORY_LABELS) as [RankingGameCategory, string][]).map(
+              ([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setCategory(key)}
+                  aria-pressed={category === key}
+                  className={`min-h-[44px] rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    category === key
+                      ? "bg-green-600 text-white"
+                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            )}
+          </div>
+        )}
+
         {/* 指標切替（非表示設定された指標は除外） */}
-        <div className="flex flex-wrap gap-2">
+        <div role="group" aria-label="指標" className="flex flex-wrap gap-2">
           {visibleMetrics.map((key) => (
             <button
               key={key}
+              type="button"
               onClick={() => setMetric(key)}
+              aria-pressed={effectiveMetric === key}
               className={`min-h-[44px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 effectiveMetric === key
                   ? "bg-green-100 text-green-700 ring-1 ring-green-300"
@@ -367,7 +256,7 @@ export default function RankingPage() {
           ))}
         </div>
 
-        {isBattingMetric && (
+        {hasAtBatsCutoff && (
           <div className="text-xs text-gray-400">
             ※ 打席数{MIN_AT_BATS}以上の選手が対象
           </div>
@@ -379,30 +268,56 @@ export default function RankingPage() {
           </div>
         ) : (
           <>
+            {!isFitness && (
+              <p className="text-xs text-gray-500">
+                選手をタップすると、成績の内訳を表示します
+              </p>
+            )}
+
             {/* 上位3名ハイライト */}
             <div className="grid grid-cols-3 gap-2">
-              {rankings.slice(0, 3).map((r, i) => (
-                <Card
-                  key={r.id}
-                  className={`border ${MEDAL_STYLES[i]} text-center`}
-                >
-                  <CardContent className="p-3">
-                    <div className="text-lg font-bold">
+              {rankings.slice(0, 3).map((r, i) => {
+                const isSelected = selectedEntry?.id === r.id;
+                // button の中に置けるよう span（block）で組む
+                const content = (
+                  <>
+                    <span className="block text-lg font-bold">
                       {i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}
-                    </div>
-                    <div className="text-xs font-medium">{r.name}</div>
+                    </span>
+                    <span className="block text-xs font-medium">{r.name}</span>
                     {r.grade != null && (
-                      <div className="text-[10px] text-gray-500">({r.grade}年)</div>
+                      <span className="block text-[10px] text-gray-500">({r.grade}年)</span>
                     )}
-                    <div className="mt-1 text-lg font-bold">
+                    <span className="mt-1 block text-lg font-bold">
                       {config.format(r.value)}
                       {config.unit && (
                         <span className="text-xs font-normal">{config.unit}</span>
                       )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                    </span>
+                  </>
+                );
+                return (
+                  <Card
+                    key={r.id}
+                    className={`border ${MEDAL_STYLES[i]} text-center ${
+                      isSelected ? "ring-2 ring-green-600" : ""
+                    }`}
+                  >
+                    {isFitness ? (
+                      <CardContent className="p-3">{content}</CardContent>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePlayer(r.id)}
+                        aria-pressed={isSelected}
+                        className="block h-full min-h-[44px] w-full rounded-xl p-3"
+                      >
+                        {content}
+                      </button>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
 
             {/* 棒グラフ */}
@@ -439,39 +354,71 @@ export default function RankingPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rankings.map((r, i) => (
-                      <tr key={r.id} className="border-b border-gray-50">
-                        <td className="px-2 py-2 text-center">
-                          {i < 3 ? (
-                            <span
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${MEDAL_STYLES[i]}`}
-                            >
-                              {i + 1}
-                            </span>
-                          ) : (
-                            <span className="text-gray-500">{i + 1}</span>
+                    {rankings.map((r, i) => {
+                      const isSelected = selectedEntry?.id === r.id;
+                      const nameLabel = (
+                        <>
+                          <span className="font-medium text-gray-900">{r.name}</span>
+                          {r.grade != null && (
+                            <span className="text-xs text-gray-400">({r.grade}年)</span>
                           )}
-                        </td>
-                        <td className="px-2 py-2">
-                          <div className="flex items-center gap-1.5">
-                            <PlayerAvatar
-                              player={{ name: r.name, card_photo_url: r.card_photo_url }}
-                              size="sm"
-                            />
-                            <span className="font-medium text-gray-900">
-                              {r.name}
-                            </span>
-                            {r.grade != null && (
-                              <span className="text-xs text-gray-400">({r.grade}年)</span>
+                        </>
+                      );
+                      return (
+                        <tr
+                          key={r.id}
+                          // 行のどこをタップしても選択できるようにする（キーボード・支援技術は選手名のボタンで操作）
+                          onClick={isFitness ? undefined : () => handleTogglePlayer(r.id)}
+                          className={`border-b border-gray-50 ${
+                            isFitness
+                              ? ""
+                              : isSelected
+                                ? "cursor-pointer bg-green-50"
+                                : "cursor-pointer hover:bg-gray-50"
+                          }`}
+                        >
+                          <td className="px-2 py-2 text-center">
+                            {i < 3 ? (
+                              <span
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${MEDAL_STYLES[i]}`}
+                              >
+                                {i + 1}
+                              </span>
+                            ) : (
+                              <span className="text-gray-500">{i + 1}</span>
                             )}
-                          </div>
-                        </td>
-                        <td className="px-2 py-2 text-right font-bold text-gray-900">
-                          {config.format(r.value)}
-                          {config.unit}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className={isFitness ? "px-2 py-2" : "px-2 py-0"}>
+                            <div className="flex items-center gap-1.5">
+                              <PlayerAvatar
+                                player={{ name: r.name, card_photo_url: r.card_photo_url }}
+                                size="sm"
+                              />
+                              {isFitness ? (
+                                nameLabel
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    // 行（tr）の onClick と二重に切り替わらないようにする
+                                    e.stopPropagation();
+                                    handleTogglePlayer(r.id);
+                                  }}
+                                  aria-pressed={isSelected}
+                                  className="flex min-h-[44px] flex-1 items-center gap-1.5 text-left"
+                                >
+                                  {nameLabel}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-2 py-2 text-right font-bold text-gray-900">
+                            {config.format(r.value)}
+                            {config.unit}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </CardContent>
@@ -487,6 +434,17 @@ export default function RankingPage() {
               ：{config.description}
             </p>
           </div>
+        )}
+
+        {/* 選択中の選手の成績の内訳（画面の一番下） */}
+        {selectedEntry && breakdown && !isFitnessMetric(effectiveMetric) && (
+          <RankingBreakdownCard
+            ref={breakdownRef}
+            playerName={selectedEntry.name}
+            metric={effectiveMetric}
+            breakdown={breakdown}
+            conditionLabel={`${PERIOD_LABELS[period]}・${GAME_CATEGORY_LABELS[category]}`}
+          />
         )}
       </div>
     </div>

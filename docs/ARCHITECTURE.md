@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-23 第5弾（`fee_settings_select_team` に在籍条件を付けた `20260923000007`〔本番適用済み〕を 4章・5章に反映。`canViewLedger` の定数化と、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する方針を 7.1・7.2 に追記）。前回更新 2026-09-23 第4弾（会計5テーブル〔`fee_settings` / `invoices` / `invoice_items` / `payments` / `ledger_entries`〕の管理用 RLS を「在籍中のサイト管理者・監督・会長・副会長・会計」の5ロールに統一した `20260923000006`〔本番適用済み〕を 4章・5章に反映し、画面の判定〔`roles.ts` の `ACCOUNTING_MANAGER_GROUPS`〕と RLS を一致させる方針を 7.2 に追記）
+> 最終更新: 2026-09-23 第8弾（ランキングの集計と選手ごとの成績の内訳のデータフローを 3.2 に追加〔`getTeamAllPlayerStats` の `games!game_id` 結合、`ranking-stats.ts` の純粋関数、期間の境界 `getPeriodRange`〔JST〕の共用〕。2章のディレクトリ構成に `components/features/ranking/`・`ranking-stats.ts`・`game-records.ts` を追記し、CRON ジョブに足切りの `MIN_AT_BATS` の共有を注記。DB 変更なし）。前回更新 2026-09-23 第5弾（`fee_settings_select_team` に在籍条件を付けた `20260923000007`〔本番適用済み〕を 4章・5章に反映。`canViewLedger` の定数化と、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する方針を 7.1・7.2 に追記）
 
 ---
 
@@ -85,6 +85,7 @@ youth-baseball-app/
 │   │       ├── charts/          # グラフコンポーネント
 │   │       ├── kids/            # キッズ機能（PlayerCard等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
+│   │       ├── ranking/         # ランキングの選手ごとの成績の内訳カード（ranking-breakdown-card.tsx、F-RANK-001）
 │   │       ├── PlayerAvatar.tsx
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
@@ -126,7 +127,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -364,6 +365,7 @@ director / is_admin のみ表示: usePermission.canManagePlayers）
 Vercel Cron（vercel.json の crons で登録、GET で起動）
   → GET /api/cron/weekly-ranking（毎週月曜 9:00 UTC）
       直近7日間の試合成績からチームごとに指標別上位3名を算出
+      （打率・OPS の足切りはランキング画面と同じ MIN_AT_BATS〔src/lib/utils/ranking-stats.ts〕）
       → ranking_config.hidden_metrics の非表示指標を除外
       → LINEグループ + アプリ内通知（個人の ranking 通知設定でフィルタ）
   → GET /api/cron/monthly-review（毎月1日 9:00 UTC）
@@ -483,6 +485,32 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → 「試合中」カード（該当時のみグリッド全幅）
     → canManageScorebook() で遷移先を分岐: /games/{id}/live（続行）or /games/{id}（閲覧）
   → 「最新の試合結果」カード → 各行 Link で /games/{id}
+```
+
+#### ランキングの集計と選手ごとの成績の内訳（F-RANK-001 / F-RANK-002）
+
+```
+/ranking（クライアントコンポーネント、src/app/(main)/ranking/page.tsx）
+  → Promise.all で並列取得（クエリ 2 回）
+    → getTeamAllPlayerStats(teamId)
+        player_game_stats + players!player_id(...) + games!game_id(game_date, game_type,
+        opponent_name, tournament_name)。games が null の行（RLS で試合が見えない場合）は集計から除く
+    → getTeamFitnessRecords(teamId)（遠投・50m走）
+  → 以降は src/lib/utils/ranking-stats.ts の純粋関数（ADR-0059）
+    filterGameStats(stats, 期間, 試合種別, now)
+      期間 = getPeriodRange（game-records.ts。JST 基準、シーズンは 4/1〜翌3/31。対戦成績画面と共通）
+      試合種別 = すべて / 大会（tournament・league）/ 練習試合（practice）。期間と AND
+    → buildGameRanking（試合成績の指標）: 選手ごとに aggregatePlayerStats → calcMetricValue
+        打率・OPS は打数 MIN_AT_BATS（10）以上のみ。値の大きい順
+    → buildFitnessRanking（体力測定の指標）: 各選手の最新記録。50m走は昇順
+  → 選手をタップ（試合成績の指標のみ）
+    → buildPlayerBreakdown(同じ絞り込み結果, 選手ID, 指標)
+        その選手の全試合（値 0 も含む）を試合日の新しい順（同日は game_id 順）に並べ、
+        合計も aggregatePlayerStats → calcMetricValue で出す（= ランキングの値と一致）
+    → 画面の一番下に内訳カード（ranking-breakdown-card.tsx）。各行の試合日から /games/{gameId}
+    → タップで選択したときだけ flushSync → scrollIntoView（モバイルの固定ヘッダー約108px を scroll-mt-32 で避ける）
+  → 指標・期間・試合種別の切替で選手がランキングから外れた場合と、体力測定の指標に
+    切り替えた場合は、レンダー中に選択を解除する（条件を戻しても再選択しない）
 ```
 
 #### 出欠の集計: イベント詳細とカレンダーの参加人数（F-CAL-002 / F-CAL-003 / F-CAL-004）

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { sendGroupNotification } from "@/lib/line/notify";
 import { METRIC_CONFIG, getVisibleMetrics } from "@/lib/utils/ranking-metrics";
+import { MIN_AT_BATS } from "@/lib/utils/ranking-stats";
 import {
   calcBattingAverage,
   calcOnBasePercentage,
@@ -16,9 +17,6 @@ import type { RankingMetric, RankingConfig } from "@/types";
  * LINEグループ + アプリ内通知で配信する（vercel.json の crons で登録）
  * GET /api/cron/weekly-ranking（Vercel Cron は GET で起動）
  */
-
-// ランキングページ（ranking/page.tsx）と同じ足切りライン
-const MIN_AT_BATS = 10;
 
 // 週次通知の対象は試合成績ベースの指標のみ（体力測定系は週次の変動がないため除外）
 const GAME_METRICS: RankingMetric[] = [

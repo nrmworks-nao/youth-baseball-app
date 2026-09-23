@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-09-23 第5弾（ADR-0058 を追加。`canViewLedger` も `ACCOUNTING_MANAGER_GROUPS` で判定し、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する。会費設定のチーム全員向け SELECT に在籍条件を付ける。ADR-0057 のデメリット欄に解消済みの注記を追加）。前回更新 2026-09-23 第4弾（ADR-0057 を追加。会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳を、サイト管理者・監督・会長・副会長・会計の5ロールに統一し、画面の判定は `roles.ts` の `ACCOUNTING_MANAGER_GROUPS` に集約、RLS はポリシー名を変えずに条件だけ揃える〔ADR-0055 の決定2を置き換え〕）
+> 最終更新: 2026-09-23 第8弾（ADR-0059 を追加。ランキングの集計を `ranking-stats.ts` の純粋関数に切り出し、ランキングの値と選手ごとの内訳の合計を同じ経路で出す。期間の境界は `getPeriodRange`〔JST〕に統一し、足切りの `MIN_AT_BATS` を1か所にする。ADR-0060 を追加。Vitest の導入を npm 10.9.8 の内部エラーにより見送る）。前回更新 2026-09-23 第5弾（ADR-0058 を追加。`canViewLedger` も `ACCOUNTING_MANAGER_GROUPS` で判定し、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する。会費設定のチーム全員向け SELECT に在籍条件を付ける。ADR-0057 のデメリット欄に解消済みの注記を追加）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -1717,3 +1717,74 @@ ADR-0057 で会計のロールを5ロールに統一し、`canManageFees` / `can
 - ADR-0057（会計の5ロール統一。本 ADR でデメリットのうち `canViewLedger` の直書き・`fee_settings_select_team` の在籍条件を解消）
 - ADR-0055（請求まわりの在籍条件）
 - `src/lib/utils/roles.ts` の `ACCOUNTING_MANAGER_GROUPS`
+
+---
+
+## ADR-0059: ランキングの集計は `ranking-stats.ts` の純粋関数に切り出し、ランキングの値と選手ごとの内訳の合計を同じ経路で出す（期間の境界は `getPeriodRange`〔JST〕、足切りの `MIN_AT_BATS` は1か所）
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+F-RANK-001 に「試合種別の絞り込み」と「選手ごとの成績の内訳」を追加するにあたり、次の状態だった。
+
+- 内訳の要件は「合計がランキングに表示している値と一致すること」。変更前の集計はランキング画面（`src/app/(main)/ranking/page.tsx`）の `useMemo` の中に直接書かれていて、内訳を別に計算すると、足切りや OPS の扱いがずれて合計とランキングが食い違うおそれがあった。
+- 期間の絞り込みが効いていなかった。`getTeamAllPlayerStats` が `games` を結合しておらず、画面側の `(s as unknown as { games?: ... }).games?.game_date` が常に `undefined` になり、全件を通していた（「今月」「今シーズン」でも通算と同じ値）。
+- 画面の `getSeasonRange` / `getMonthRange` は端末のローカル時刻が基準だった。一方、対戦成績画面が使う `src/lib/utils/game-records.ts` の `getPeriodRange(period, now)` は、同じ境界（月初〜月末、4/1〜翌3/31）を JST 基準で持ち、コメントには「ランキング画面と同じ定義」とあった。
+- 打率・OPS の足切り（打数10）は、ランキング画面と週次ランキング通知（`src/app/api/cron/weekly-ranking/route.ts`）の2か所に別々に定義されていた。
+- 内訳を画面に出すには、選択中の選手が指標・期間・試合種別の切替でランキングから外れたときの扱いを決める必要があった。
+
+### 決定
+
+1. 絞り込み・集計・ランキング・内訳の生成を `src/lib/utils/ranking-stats.ts` の純粋関数にする（`filterGameStats` / `calcMetricValue` / `buildGameRanking` / `buildPlayerBreakdown` / `buildFitnessRanking` と判定関数）。ランキングと内訳は同じ `filterGameStats` の結果を入力にし、どちらも `aggregatePlayerStats`（`src/lib/utils/baseball.ts`。選手ページと共通）→ `calcMetricValue` で値を出す。`aggregatePlayerStats` は変更前と同じ計算関数を同じ引数の順で呼ぶため（死球・犠飛は 0）、ランキングの値・足切り・並び順は変わらない。体力測定の指標の処理も同じファイルへ中身を変えずに移す。
+2. 期間の境界は `game-records.ts` の `getPeriodRange(period, now)` を再利用し、画面の `getSeasonRange` / `getMonthRange` は削除する。基準日時 `now` は引数で受ける（テストで固定できるようにするため）。
+3. 試合種別は「すべて / 大会 / 練習試合」とし、大会には `tournament` と `league`、練習試合には `practice` を含める。ラベルは `src/lib/constants/game-labels.ts` の `GAME_TYPE_LABEL` を使う。
+4. `getTeamAllPlayerStats` の select に `games!game_id(game_date, game_type, opponent_name, tournament_name)` を加える（クエリの回数は増やさない）。`game_id` は NOT NULL の外部キーだが、埋め込みは RLS で試合が見えない場合に `null` になるため、型は `null` を許し、そうした行は試合日・種別で判定できず内訳にも出せないので集計から除く。
+5. `MIN_AT_BATS` は `ranking-stats.ts` の1か所だけに定義し、週次ランキング通知もそこから import する（通知側の集計ロジックは変えない）。
+6. 内訳の画面は次のようにする。
+   - 選択中の選手が切替後のランキングにいない場合と、体力測定の指標に切り替えた場合は、レンダー中に選択の state を解除する（条件を戻しても再選択しない）。内訳の表示は、既存の `effectiveMetric` と同じ方針でレンダー時に導出する（`selectedEntry`）。レンダー中に解除するのは、`useEffect` のように一度コミットしてから消すのではなく、余分なコミットを挟まずに state を消すため。
+   - 自動スクロールはタップで選択したときだけ行う（`flushSync` で DOM に反映してから `scrollIntoView`。視差効果を減らす設定ならアニメーションなし）。指標・絞り込みの切替ではスクロールしない。モバイルの固定ヘッダー（約108px）に隠れないよう `scroll-mt-32` を付ける。
+   - ランキング表の行は、行全体の `onClick`（ポインタ操作用）と、選手名の `button`（`aria-pressed`。キーボード・支援技術用）を併用する。上位3名はカード全体をボタンにする。
+   - 内訳の各行は、試合日を `next/link` にして試合詳細（`/games/[gameId]`）へ移動できるようにする。
+
+### 結果
+
+- **メリット**: ランキングの値と内訳の合計が同じ経路から出るため、構造的に一致する。期間の絞り込みが実際に効くようになり、境界の定義は対戦成績画面と同じ1つ（JST 基準）になった。足切りの定義も1か所になった。集計が React に依存しない純粋関数になり、単体テストを書きやすい（ただしテスト基盤は未導入。ADR-0060）。
+- **デメリット**: 期間の基準が端末のローカル時刻から JST に変わった（日本の端末では結果は同じ）。`ranking-stats.ts` が対戦成績用の `game-records.ts` に依存する。週次ランキング通知の集計（`buildTopEntries`）は別の実装のままで、共有するのは足切りの定数だけ（本塁打などで値が 0 の選手を除く条件も通知側にしかない）。`getTeamAllPlayerStats` はページングしていないため、PostgREST の上限（Supabase の既定は 1,000 行）を超えると一部の成績が集計にも内訳にも出ない（変更前から同じ）。同じ日の試合の並びは開始時刻ではなく `game_id` の順。`aggregatePlayerStats` は投手・守備の指標も計算するため、ランキングにとっては余分な計算が含まれる。
+- **代替案**: 内訳の計算を画面の `useMemo` に追加する（ランキングと内訳が別の経路になり、合計が食い違いうる）。`getSeasonRange` / `getMonthRange` を `now` 引数付きで移す（同じ境界の実装が2つ残り、端末のローカル時刻基準のまま）。選択の解除を `useEffect` で行う（一度コミットしてから消すことになる）。内訳を別ページやモーダルに出す（画面の一番下に出す指示のため採らない）。
+
+### 関連
+
+- ADR-0060（Vitest の導入の見送り）
+- `src/lib/utils/game-records.ts` の `getPeriodRange`、`src/lib/utils/baseball.ts` の `aggregatePlayerStats`
+- `src/components/features/ranking/ranking-breakdown-card.tsx`
+
+---
+
+## ADR-0060: 単体テスト基盤（Vitest）の導入は npm 10.9.8 の内部エラーにより見送り、package.json・lockfile は変更しない
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+`docs/requirements.md` 10.3 のテスト方針は「ユニットテスト: Vitest」だが、リポジトリにはテストランナーが入っていない（テストファイル 0 件、`package.json` に `test` スクリプトなし）。ランキングの集計を純粋関数にした（ADR-0059）のにあわせて、Vitest を devDependency で導入し、単体テストを追加しようとした。
+
+- vitest 5.x は Node ^22.12 / `@types/node` ^22 以上を要求し、プロジェクト（Node 20 以上、`@types/node` ^20）と合わないため、4.1 系を選んだ。
+- `npm install -D vitest@^4.1.11` と `npm install -D vitest@^4.1.11 vite@^7` のどちらも、`npm error Cannot read properties of null (reading 'edgesOut')`（`@npmcli/arborist` の依存解決処理 `#loadPeerSet`）で失敗した。npm のログでは、`@vitest/mocker` の peer 依存（`vite` ^6 || ^7 || ^8）が vite 8 に解決され、その optional な peer 依存 `@vitejs/devtools` → `@vitejs/devtools-vitest` → `vitest@*`（5.0.1）→ `@vitest/browser-playwright` 5.0.1 → `vitest` 4.1.11 と循環したところで npm が内部エラーになっている。環境は Node v22.23.1 / npm v10.9.8（nvm）/ WSL2。依存解決の段階で止まるため、`package.json`・`package-lock.json`・`node_modules` は変わらなかった。
+
+### 決定
+
+ユーザーの判断により、今回は Vitest の導入と単体テストの追加を見送る。`package.json`・`package-lock.json` は変更しない（`test` スクリプトも追加しない）。集計ロジックは純粋関数（`src/lib/utils/ranking-stats.ts`）にしておき、テスト基盤が入ればそのままテストを書けるようにする。今回の変更の確認は、リポジトリの外（作業用ディレクトリ）で Node 標準の `node:test` から実物のモジュールを実行して行った（CHANGELOG 2026-09-23 第8弾の「検証」）。
+
+### 結果
+
+- **メリット**: 依存関係と lockfile を、不具合のある状態の npm で書き換えずに済む。ランキングの変更は予定どおり進められた。
+- **デメリット**: リポジトリに自動テストがないままで、ランキングの集計の回帰を機械的に検出できない。テスト方針（Vitest）と実態が食い違ったまま。
+- **代替案**（いずれも未試行）: npm 11 系に上げてから導入する（環境全体に関わる）。`--legacy-peer-deps` で導入する（peer 依存が自動で入らなくなり、lockfile の中身がふだんと変わる）。vitest 3 系を使う。追加の依存がない `node:test` をリポジトリのテストに使う（`@/` エイリアスの解決にローダーが必要で、テスト方針の Vitest とは別物になる）。
+
+### 関連
+
+- ADR-0059（ランキングの集計の純粋関数化）
+- `docs/requirements.md` 10.3（テスト方針）

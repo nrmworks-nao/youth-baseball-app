@@ -560,6 +560,65 @@ export type RankingMetric =
 // ランキング期間
 export type RankingPeriod = "all" | "month" | "season";
 
+// ランキングの試合種別の絞り込み（大会 = tournament・league、練習試合 = practice）
+export type RankingGameCategory = "all" | "tournament" | "practice";
+
+// 体力測定の記録から算出するランキング指標
+export type RankingFitnessMetric = "throw_distance" | "sprint_50m";
+
+// 試合成績から算出するランキング指標
+export type RankingGameMetric = Exclude<RankingMetric, RankingFitnessMetric>;
+
+// ランキングで結合する選手情報（players!player_id）
+export interface RankingPlayerInfo {
+  id: string;
+  name: string;
+  number: number;
+  grade?: number | null;
+  card_photo_url?: string;
+}
+
+// ランキングで結合する試合情報（games!game_id）
+export type RankingGameInfo = Pick<
+  Game,
+  "game_date" | "game_type" | "opponent_name" | "tournament_name"
+>;
+
+// ランキング用の試合成績（getTeamAllPlayerStats の戻り値）
+export type RankingGameStats = PlayerGameStats & {
+  players: RankingPlayerInfo;
+  /** game_id は NOT NULL の外部キーだが、RLS で試合が見えない場合の埋め込みは null になる */
+  games: RankingGameInfo | null;
+};
+
+// 試合情報が取得できたランキング用の試合成績（期間・試合種別で絞り込んだ後の行）
+export type RankingGameStatsWithGame = RankingGameStats & { games: RankingGameInfo };
+
+// ランキング用の体力測定記録（getTeamFitnessRecords の戻り値）
+export type RankingFitnessRecord = PlayerFitnessRecord & { players: RankingPlayerInfo };
+
+// ランキングの1行
+export interface RankingEntry {
+  /** 選手ID（一覧の key。背番号は大会ごとにしか付かないため使わない） */
+  id: string;
+  name: string;
+  /** 学年（未設定なら null） */
+  grade?: number | null;
+  value: number;
+  at_bats?: number;
+  card_photo_url?: string;
+}
+
+// 選手ごとの成績の内訳（ランキングの根拠となった試合の一覧）
+export interface RankingBreakdown {
+  /** 集計に使った試合（試合日の新しい順） */
+  rows: RankingGameStatsWithGame[];
+  /** rows の合計（ランキングと同じ aggregatePlayerStats で集計） */
+  totals: AggregatedStats;
+  /** 合計から算出した指標値（ランキングの値と一致。打数 0 の打率・OPS は null） */
+  value: number | null;
+}
+
 // === キッズ機能 ===
 
 // カードランク

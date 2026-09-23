@@ -6,6 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第8弾（ランキングの試合種別の絞り込み・選手ごとの成績の内訳・期間の絞り込みの修正）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 2件: 自動スクロール後に内訳カードの上端がモバイルの固定ヘッダーに隠れる／ランキング用の体力測定の型が2か所に定義されている〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
+
+### Added
+
+- **試合種別の絞り込み**（F-RANK-001、`src/app/(main)/ranking/page.tsx`）: 期間（通算 / 今月 / 今シーズン）のピルの下に「すべて」「大会」「練習試合」のピルを追加した。大会は `games.game_type` が `tournament` と `league`、練習試合は `practice`。打率・本塁打・打点・盗塁・OPS に適用し、期間と組み合わせて（AND）絞り込む。遠投・50m走（体力測定の指標）を選んでいるときはピルを出さない（選んだ種別は保持する）
+- **選手ごとの成績の内訳**（F-RANK-001、`src/components/features/ranking/ranking-breakdown-card.tsx`）: 上位3名のカードかランキング表の行をタップすると、その選手を選択し（行をハイライト、もう一度タップで解除）、画面の一番下に「〇〇さんの成績の内訳」カードを出してそこまでスクロールする
+  - 現在の期間・試合種別で集計に使ったその選手の試合をすべて（値が 0 の試合も含む）試合日の新しい順に並べ、各行に試合日・種別（大会名があれば大会名、なければ試合種別）・対戦相手と、指標ごとの項目（打率: 打数・安打 / 本塁打 / 打点 / 盗塁 / OPS: 打数・安打・二塁打・三塁打・本塁打・四球）を表示する。最後の合計行はランキングの値と一致し、打率・OPS は合計から算出した値（例: 打率 0.357）もランキングと同じ形式で示す
+  - 各行の試合日から試合詳細（`/games/[gameId]`）へ移動できる
+  - 指標・期間・試合種別を切り替えると、内訳も切替後の条件で表示し直す。選手が切替後のランキングにいなくなった場合と、体力測定の指標に切り替えた場合は選択を解除する（条件を戻しても再選択しない）。切替ではスクロールしない
+  - 選手名のボタンと上位3名のカードは `aria-pressed` で選択状態を伝え、タップ領域は 44px 以上。スマホ幅で列が収まらない場合は表をカード内で横スクロールし（キーボードでもスクロールできるよう領域をフォーカス可能にした）、長い大会名・チーム名は幅 10rem で折り返す
+  - ランキングの上に「選手をタップすると、成績の内訳を表示します」の案内を出す
+
+### Fixed
+
+- **期間の絞り込みが効いていなかった**（F-RANK-001、`src/lib/supabase/queries/players.ts`）: `getTeamAllPlayerStats` が `games` を結合しておらず、画面側の試合日が常に `undefined` になって全件を通していたため、「今月」「今シーズン」を選んでも通算と同じ値だった。select に `games!game_id(game_date, game_type, opponent_name, tournament_name)` を加えて修正した（クエリの回数は変わらない）。RLS で試合が見えない場合の埋め込みの `null` は、集計から除く
+
+### Changed
+
+- **期間の基準を日本時間にした**（ADR-0059）: 画面の `getSeasonRange` / `getMonthRange`（端末のローカル時刻基準）を削除し、対戦成績画面と同じ `src/lib/utils/game-records.ts` の `getPeriodRange`（JST 基準。今月 = 月初〜月末、今シーズン = 4/1〜翌3/31）を使う。日本の端末では結果は変わらない
+- **ランキングの集計を純粋関数に切り出した**（`src/lib/utils/ranking-stats.ts`、ADR-0059）: 期間・試合種別の絞り込み（`filterGameStats`）、指標値の計算（`calcMetricValue`）、ランキング（`buildGameRanking` / `buildFitnessRanking`）、内訳（`buildPlayerBreakdown`）。ランキングの値と内訳の合計は、どちらも `aggregatePlayerStats`（`src/lib/utils/baseball.ts`）→ `calcMetricValue` を通す。足切り（打率・OPS は打数10以上）、OPS の死球・犠飛を 0 とする扱い、並び順、体力測定の指標の処理は変えていない
+- **足切りの定数を1か所にした**（F-RANK-002）: `MIN_AT_BATS` を `ranking-stats.ts` だけに定義し、週次ランキング通知（`src/app/api/cron/weekly-ranking/route.ts`）の重複定義と「ranking/page.tsx と同じ足切りライン」のコメントを削除して import に揃えた。通知の集計ロジックは変えていない
+- **型**（`src/types/index.ts`）: `RankingGameCategory` / `RankingGameMetric` / `RankingFitnessMetric` / `RankingPlayerInfo` / `RankingGameInfo` / `RankingGameStats` / `RankingGameStatsWithGame` / `RankingFitnessRecord` / `RankingEntry` / `RankingBreakdown` を追加した。`getTeamAllPlayerStats` は `RankingGameStats[]`、`getTeamFitnessRecords` は `RankingFitnessRecord[]`（中身は変更前と同じ型）を返すようにし、ランキング画面の `as unknown as` などのキャストとローカルの型定義をなくした
+- **ランキング画面のボタンの支援技術向け属性**: 期間・試合種別・指標のボタンに `type="button"` と `aria-pressed` を付け、各グループに `role="group"` と `aria-label`（期間 / 試合種別 / 指標）を付けた
+
+### 検証
+
+- `npx tsc --noEmit`・`npm run lint`・`npm run build` はいずれも成功（エラー・警告 0 件）
+- Vitest は導入できなかった（ADR-0060）。代わりにリポジトリの外で Node 標準の `node:test` から実物の `ranking-stats.ts` を実行し、11 件すべて成功した。期間（今月・今シーズンの境界日、JST の 3/31 23:59:59 と 4/1 00:00、通算）× 試合種別（すべて / 大会 / 練習試合）の組み合わせ、乱数データで変更前の画面の集計と値・並び順・足切りが一致すること（8,076 件）、全5指標で内訳の合計から算出した値がランキングの値と一致すること（7,412 件）、足切り（打数 9 は対象外・10 は対象）、内訳の並び順（試合日の新しい順）、体力測定の指標を確認した
+- 内訳カードを実物のコンポーネントから描画した模擬ページを headless Chrome で 320px・375px 幅で表示し、ページ全体が横スクロールしないこと（表はカード内でスクロール）、リンク・ボタンの高さが 44px 以上であること、固定ヘッダー（108px）の下で自動スクロール後のカード上端が 128px の位置に来ることを確認した
+
+### 既知の課題（本コミットのスコープ外）
+
+- 画面の注記は「※ 打席数10以上の選手が対象」だが、足切りは打数で判定している
+- 期間のピルは体力測定の指標（遠投・50m走）を選んでいるときも表示される（期間は体力測定の指標には効かない。変更前から同じ）
+- `getTeamAllPlayerStats` はページングしていないため、PostgREST の上限（Supabase の既定は 1,000 行）を超えると一部の成績がランキングにも内訳にも出ない（変更前から同じ）
+- 要件定義書 F-RANK-001 のうち、出塁率の指標、個別の大会ごとの切り替え（「大会別」）、足切り条件の設定（打数10で固定）は未実装
+- 週次ランキング通知の集計は画面とは別の実装のまま（共有するのは足切りの定数だけ）
+- 単体テスト基盤がない（Vitest の導入は npm 10.9.8 の内部エラーで見送り、ADR-0060）
+
+---
+
 ## [Unreleased] - 2026-09-23 第7弾（カレンダーの父の人数表示）
 
 - **カレンダーの「父N」を青の太字バッジにして強調**（`src/app/(main)/calendar/page.tsx`）: 月表示・リスト表示とも、切替ボタン（👨 父の人数）と同じ `bg-blue-600` の白抜き・`font-bold`・`whitespace-nowrap` のバッジにし、部員・保護者の人数と区別できるようにした

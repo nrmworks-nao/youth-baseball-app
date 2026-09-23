@@ -6,6 +6,8 @@ import type {
   PlayerMeasurement,
   PlayerFitnessRecord,
   ParentPlayerRelation,
+  RankingFitnessRecord,
+  RankingGameStats,
 } from "@/types";
 
 /** アクティブな選手一覧取得 */
@@ -157,16 +159,19 @@ export async function getTeamFitnessRecordsByDate(
   return data as PlayerFitnessRecord[];
 }
 
-/** チーム全選手の全試合成績取得（ランキング用） */
+/**
+ * チーム全選手の全試合成績取得（ランキング用）
+ * 期間・試合種別の絞り込みと内訳表示のため、試合日・種別・対戦相手・大会名を結合する
+ */
 export async function getTeamAllPlayerStats(teamId: string) {
   const { data, error } = await supabase
     .from("player_game_stats")
-    .select("*, players!player_id(id, name, number, grade, card_photo_url)")
+    .select(
+      "*, players!player_id(id, name, number, grade, card_photo_url), games!game_id(game_date, game_type, opponent_name, tournament_name)"
+    )
     .eq("team_id", teamId);
   if (error) throw error;
-  return data as (PlayerGameStats & {
-    players: { id: string; name: string; number: number; grade?: number | null; card_photo_url?: string };
-  })[];
+  return data as RankingGameStats[];
 }
 
 /** チーム全選手の体力測定取得（ランキング用） */
@@ -177,9 +182,7 @@ export async function getTeamFitnessRecords(teamId: string) {
     .eq("team_id", teamId)
     .order("measured_at", { ascending: false });
   if (error) throw error;
-  return data as (PlayerFitnessRecord & {
-    players: { id: string; name: string; number: number; grade?: number | null; card_photo_url?: string };
-  })[];
+  return data as RankingFitnessRecord[];
 }
 
 /** 選手情報更新 */
