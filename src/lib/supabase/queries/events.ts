@@ -492,25 +492,141 @@ export async function getAttendances(eventId: string) {
   }));
 }
 
-/** イベントごとの参加人数（部員・保護者）を一括取得 */
-export async function getEventAttendanceCounts(eventIds: string[]) {
+/** 出欠集計で「監督・コーチ」に分類する permission_group */
+const COACH_PERMISSION_GROUPS: ReadonlySet<string> = new Set(["director", "coach"]);
+
+/** 出欠行の区分（選手 / 監督・コーチ / 保護者） */
+type AttendanceGroupKey = "players" | "coaches" | "parents";
+
+/**
+ * 出欠行を区分に振り分ける
+ *
+ * player_id ありは選手。player_id なしは回答者（user_id）が在籍中の監督・コーチ
+ * （coachUserIds）なら監督・コーチ、それ以外は保護者（会長・会計等の役職者も含む）。
+ */
+function classifyAttendanceRow(
+  row: { player_id: string | null; user_id: string | null },
+  coachUserIds: ReadonlySet<string>
+): AttendanceGroupKey {
+  if (row.player_id !== null) return "players";
+  if (row.user_id !== null && coachUserIds.has(row.user_id)) return "coaches";
+  return "parents";
+}
+
+/**
+ * 「父の人数」の集計対象（保護者区分で「参加」回答した行）なら回答者の user_id を返す。対象外は null
+ *
+ * イベント詳細（getEventAttendanceSummary）とカレンダー（getEventAttendanceCounts）で
+ * 同じ判定を使い、同じイベントの父の人数が両画面で一致するようにする。
+ */
+function getAttendingParentUserId(
+  row: { player_id: string | null; user_id: string | null; status: string },
+  coachUserIds: ReadonlySet<string>
+): string | null {
+  if (classifyAttendanceRow(row, coachUserIds) !== "parents") return null;
+  if (!isAttendingStatus(row.status)) return null;
+  return row.user_id;
+}
+
+/**
+ * イベントごとの「保護者区分の参加者」の user_id 集合から、父の人数を数える
+ *
+ * 父 = user_children.relationship = '父' の保護者（team_id で照合）。同じ父が複数の子を持つ場合や
+ * 同じイベントに複数行ある場合も user_id で重複排除して 1 人と数える。
+ * user_children は全イベント分の user_id をまとめて 1 回だけ引く（イベント数に比例して増やさない）。
+ * 戻り値は parentUserIdsByEvent の全キーを含む（該当なしは 0）。
+ */
+async function countFathersByEvent(
+  teamId: string,
+  parentUserIdsByEvent: ReadonlyMap<string, ReadonlySet<string>>
+): Promise<Map<string, number>> {
+  const allUserIds = new Set<string>();
+  for (const userIds of parentUserIdsByEvent.values()) {
+    for (const userId of userIds) allUserIds.add(userId);
+  }
+
+  let fatherUserIds = new Set<string>();
+  if (allUserIds.size > 0) {
+    const { data, error } = await supabase
+      .from("user_children")
+      .select("user_id")
+      .eq("team_id", teamId)
+      .eq("relationship", "父")
+      .in("user_id", [...allUserIds]);
+    if (error) throw error;
+    fatherUserIds = new Set(((data ?? []) as { user_id: string }[]).map((r) => r.user_id));
+  }
+
+  const fathersByEvent = new Map<string, number>();
+  for (const [eventId, userIds] of parentUserIdsByEvent) {
+    let fathers = 0;
+    for (const userId of userIds) {
+      if (fatherUserIds.has(userId)) fathers++;
+    }
+    fathersByEvent.set(eventId, fathers);
+  }
+  return fathersByEvent;
+}
+
+/** カレンダー用のイベント別参加人数 */
+export interface EventAttendanceCounts {
+  /** 「参加」の選手数（同じ選手の行が複数あっても 1 人） */
+  players: number;
+  /** 「参加」の選手以外の回答行数（監督・コーチも含む） */
+  parents: number;
+  /**
+   * 保護者区分の「参加」回答者のうち「父」の人数。
+   * イベント詳細の fatherCount と同じ定義（監督・コーチは含めない）のため、parents とは対象範囲が異なる
+   */
+  fathers: number;
+}
+
+/**
+ * イベントごとの参加人数（部員・保護者・父）を一括取得する（カレンダー用）
+ *
+ * クエリは event_attendances と在籍中の監督・コーチ（team_members）を並列に 1 回ずつ、
+ * 父の照合用の user_children を全イベント分まとめて 1 回（保護者区分の参加者がいる場合のみ）。
+ */
+export async function getEventAttendanceCounts(
+  teamId: string,
+  eventIds: string[]
+): Promise<Record<string, EventAttendanceCounts>> {
   if (eventIds.length === 0) return {};
 
-  const { data, error } = await supabase
-    .from("event_attendances")
-    .select("event_id, player_id, user_id, status")
-    .in("event_id", eventIds)
-    .in("status", [...ATTENDING_DB_STATUSES]);
+  const [attRes, coachRes] = await Promise.all([
+    supabase
+      .from("event_attendances")
+      .select("event_id, player_id, user_id, status")
+      .in("event_id", eventIds)
+      .in("status", [...ATTENDING_DB_STATUSES]),
+    supabase
+      .from("team_members")
+      .select("user_id")
+      .eq("team_id", teamId)
+      .eq("is_active", true)
+      .in("permission_group", [...COACH_PERMISSION_GROUPS]),
+  ]);
+  if (attRes.error) throw attRes.error;
+  if (coachRes.error) throw coachRes.error;
 
-  if (error) throw error;
-  if (!data) return {};
+  const coachUserIds = new Set(
+    ((coachRes.data ?? []) as { user_id: string }[]).map((m) => m.user_id)
+  );
+  const rows = (attRes.data ?? []) as {
+    event_id: string;
+    player_id: string | null;
+    user_id: string | null;
+    status: string;
+  }[];
 
-  const counts: Record<string, { players: number; parents: number }> = {};
+  const counts: Record<string, EventAttendanceCounts> = {};
+  // 保護者区分の参加者の user_id（イベント別。父の人数の照合用）
+  const parentUserIdsByEvent = new Map<string, Set<string>>();
   // 同じ選手の回答行が複数あっても1人として数える（保護者が2人以上いる選手の二重カウント防止）
   const seenPlayers = new Set<string>();
-  for (const row of data) {
+  for (const row of rows) {
     if (!counts[row.event_id]) {
-      counts[row.event_id] = { players: 0, parents: 0 };
+      counts[row.event_id] = { players: 0, parents: 0, fathers: 0 };
     }
     if (row.player_id) {
       const key = `${row.event_id}:${row.player_id}`;
@@ -521,12 +637,24 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
     } else {
       counts[row.event_id].parents++;
     }
+
+    const parentUserId = getAttendingParentUserId(row, coachUserIds);
+    if (parentUserId !== null) {
+      const userIds = parentUserIdsByEvent.get(row.event_id) ?? new Set<string>();
+      userIds.add(parentUserId);
+      parentUserIdsByEvent.set(row.event_id, userIds);
+    }
+  }
+
+  const fathersByEvent = await countFathersByEvent(teamId, parentUserIdsByEvent);
+  for (const [eventId, fathers] of fathersByEvent) {
+    counts[eventId].fathers = fathers;
   }
   return counts;
 }
 
 /**
- * カレンダー表示フィルタ「自分のみ」用: 自分が「参加」回答したイベント ID の集合
+ * カレンダー表示フィルタ「自分」用: 自分が「参加」回答したイベント ID の集合
  *
  * 保護者自身の回答行（user_id = 自分 かつ player_id なし）だけを対象にする。
  * 保護者が子供の代理で回答した行（player_id あり）は含めない。
@@ -548,7 +676,7 @@ export async function getMyAttendingEventIds(
 }
 
 /**
- * カレンダー表示フィルタ「子供のみ」用: 指定した選手（自分の子供）が「参加」のイベント ID の集合
+ * カレンダー表示フィルタ「子供」用: 指定した選手（自分の子供）が「参加」のイベント ID の集合
  *
  * playerIds が空（子供が紐づいていない）の場合は空集合を返す。
  */
@@ -600,9 +728,6 @@ export interface EventAttendanceSummary {
   totalMembers: number;
   responseRate: number | null;
 }
-
-/** 出欠集計で「監督・コーチ」に分類する permission_group */
-const COACH_PERMISSION_GROUPS: ReadonlySet<string> = new Set(["director", "coach"]);
 
 /**
  * イベントの出欠集計を取得する（イベント詳細画面用）
@@ -689,21 +814,20 @@ export async function getEventAttendanceSummary(
   let canPlateUmpire = 0;
   let canBaseUmpire = 0;
   // 保護者区分で「参加」回答した user_id（父の人数の照合用）
-  const attendingParentUserIds: string[] = [];
+  const attendingParentUserIds = new Set<string>();
+  const groups: Record<AttendanceGroupKey, AttendanceGroupCounts> = {
+    players,
+    coaches,
+    parents,
+  };
 
   for (const row of rows) {
-    const group =
-      row.player_id !== null
-        ? players
-        : row.user_id !== null && coachUserIds.has(row.user_id)
-          ? coaches
-          : parents;
+    const group = groups[classifyAttendanceRow(row, coachUserIds)];
+    const parentUserId = getAttendingParentUserId(row, coachUserIds);
+    if (parentUserId !== null) attendingParentUserIds.add(parentUserId);
     // 参加判定は attendance-status.ts に集約（present / attend / attending）
     if (isAttendingStatus(row.status)) {
       group.attending++;
-      if (group === parents && row.user_id !== null) {
-        attendingParentUserIds.push(row.user_id);
-      }
       if (row.can_help_setup) canHelpSetup++;
       if (row.can_score) canScore++;
       if (row.can_first_aid) canFirstAid++;
@@ -718,20 +842,12 @@ export async function getEventAttendanceSummary(
   }
 
   // 父の人数: 保護者区分の参加者を user_children.relationship = '父' で照合する
-  // （同じ父が複数の子を持つ場合は user_id で重複排除）
-  let fatherCount = 0;
-  if (attendingParentUserIds.length > 0) {
-    const { data: fatherRows, error: fatherError } = await supabase
-      .from("user_children")
-      .select("user_id")
-      .eq("team_id", teamId)
-      .eq("relationship", "父")
-      .in("user_id", attendingParentUserIds);
-    if (fatherError) throw fatherError;
-    fatherCount = new Set(
-      ((fatherRows ?? []) as { user_id: string }[]).map((r) => r.user_id)
-    ).size;
-  }
+  // （カレンダーの getEventAttendanceCounts と同じ countFathersByEvent を使う）
+  const fathersByEvent = await countFathersByEvent(
+    teamId,
+    new Map([[eventId, attendingParentUserIds]])
+  );
+  const fatherCount = fathersByEvent.get(eventId) ?? 0;
 
   const playersResponded = players.attending + players.absent + players.undecided;
   const coachesResponded = coaches.attending + coaches.absent + coaches.undecided;

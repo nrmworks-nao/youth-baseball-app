@@ -17,6 +17,7 @@ import {
   getMyChildren,
   getMyAttendingEventIds,
   getChildrenAttendingEventIds,
+  type EventAttendanceCounts,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { expandRecurringEvents } from "@/lib/utils/recurrence";
@@ -38,15 +39,15 @@ import type { Event } from "@/types";
 
 type ViewMode = "month" | "list";
 
-/** 表示フィルタ（すべて / 自分が参加する予定のみ / 子供が参加する予定のみ） */
+/** 表示フィルタ（すべて / 自分が参加する予定 / 子供が参加する予定） */
 type CalendarFilter = "all" | "mine" | "children";
 
 const CALENDAR_FILTERS: readonly CalendarFilter[] = ["all", "mine", "children"];
 
 const CALENDAR_FILTER_LABELS: Record<CalendarFilter, string> = {
   all: "すべて",
-  mine: "自分のみ",
-  children: "子供のみ",
+  mine: "自分",
+  children: "子供",
 };
 
 
@@ -134,16 +135,18 @@ function CalendarPageInner() {
   // 日付セルクリック時に作成モーダルへ渡す初期日付（YYYY-MM-DD）。「+新規」からは空文字
   const [createInitialDate, setCreateInitialDate] = useState("");
   const [events, setEvents] = useState<Event[]>([]);
-  const [attendanceCounts, setAttendanceCounts] = useState<Record<string, { players: number; parents: number }>>({});
+  const [attendanceCounts, setAttendanceCounts] = useState<Record<string, EventAttendanceCounts>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 表示フィルタ（すべて / 自分のみ / 子供のみ）
+  // 表示フィルタ（すべて / 自分 / 子供）
   const [calendarFilter, setCalendarFilter] = useState<CalendarFilter>("all");
+  // 参加人数に「父」の人数（保護者区分の参加者のうち user_children.relationship = '父'）を表示するか
+  const [showFatherCount, setShowFatherCount] = useState(false);
   // 自分が「参加」回答したイベント ID / 自分の子供が「参加」のイベント ID（いずれも親イベントの ID）
   const [myEventIds, setMyEventIds] = useState<Set<string>>(() => new Set());
   const [childrenEventIds, setChildrenEventIds] = useState<Set<string>>(() => new Set());
-  // 自分に子供（選手）が紐づいているか（「子供のみ」の空状態メッセージの出し分け用）
+  // 自分に子供（選手）が紐づいているか（「子供」フィルタの空状態メッセージの出し分け用）
   const [hasChildren, setHasChildren] = useState(false);
 
   const year = currentDate.getFullYear();
@@ -172,7 +175,7 @@ function CalendarPageInner() {
       // 参加人数と、表示フィルタ用の「参加」イベント ID を一括取得
       const [counts, mine, ofChildren] = await Promise.all([
         data.length > 0
-          ? getEventAttendanceCounts(data.map((e) => e.id))
+          ? getEventAttendanceCounts(currentTeam.id, data.map((e) => e.id))
           : Promise.resolve({}),
         getMyAttendingEventIds(currentTeam.id, user.id),
         getChildrenAttendingEventIds(currentTeam.id, childPlayerIds),
@@ -333,28 +336,39 @@ function CalendarPageInner() {
         </button>
       </div>
 
-      {/* 表示フィルタ（すべて / 自分のみ / 子供のみ）。月表示・リスト表示で共通 */}
-      <div
-        role="group"
-        aria-label="表示する予定の絞り込み"
-        className="flex gap-2 overflow-x-auto bg-white px-4 pb-2"
-      >
-        {CALENDAR_FILTERS.map((filter) => (
-          <button
-            key={filter}
-            type="button"
-            aria-pressed={calendarFilter === filter}
-            onClick={() => setCalendarFilter(filter)}
-            className={cn(
-              "flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors",
-              calendarFilter === filter
-                ? "bg-green-600 text-white"
-                : "bg-gray-100 text-gray-600"
-            )}
-          >
-            {CALENDAR_FILTER_LABELS[filter]}
-          </button>
-        ))}
+      {/* 表示フィルタ（すべて / 自分 / 子供）と父の人数の表示切替。月表示・リスト表示で共通。
+          画面幅が足りない場合は切替ボタンだけが次の行（右寄せ）に折り返す */}
+      <div className="flex flex-wrap items-center gap-2 bg-white px-4 pb-2">
+        <div role="group" aria-label="表示する予定の絞り込み" className="flex gap-2">
+          {CALENDAR_FILTERS.map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              aria-pressed={calendarFilter === filter}
+              onClick={() => setCalendarFilter(filter)}
+              className={cn(
+                "flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors",
+                calendarFilter === filter
+                  ? "bg-green-600 text-white"
+                  : "bg-gray-100 text-gray-600"
+              )}
+            >
+              {CALENDAR_FILTER_LABELS[filter]}
+            </button>
+          ))}
+        </div>
+        {/* 参加人数に「父」の人数を加える切替（タップ領域はフィルタのピルと同じ高さ 36px） */}
+        <button
+          type="button"
+          aria-pressed={showFatherCount}
+          onClick={() => setShowFatherCount((prev) => !prev)}
+          className={cn(
+            "ml-auto flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors",
+            showFatherCount ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600"
+          )}
+        >
+          <span aria-hidden="true">👨</span> 父の人数
+        </button>
       </div>
 
       {/* 過去の予定トグル（リスト表示のみ） */}
@@ -444,6 +458,9 @@ function CalendarPageInner() {
                         {!dayOff && counts && counts.parents > 0 && (
                           <span className="block leading-4 opacity-75 lg:leading-5">保護者{counts.parents}</span>
                         )}
+                        {showFatherCount && !dayOff && counts && counts.fathers > 0 && (
+                          <span className="block leading-4 opacity-75 lg:leading-5">父{counts.fathers}</span>
+                        )}
                       </Link>
                     );
                   })}
@@ -528,6 +545,9 @@ function CalendarPageInner() {
                           <p className="mt-0.5 text-xs text-gray-500">
                             {counts.players > 0 && <span>部員{counts.players}</span>}
                             {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
+                            {showFatherCount && counts.fathers > 0 && (
+                              <span className="ml-1">父{counts.fathers}</span>
+                            )}
                           </p>
                         )}
                       </div>
