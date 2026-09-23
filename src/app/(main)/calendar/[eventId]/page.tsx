@@ -700,6 +700,8 @@ export default function EventDetailPage() {
   const [event, setEvent] = useState<Event | null>(null);
   const [attachments, setAttachments] = useState<EventAttachment[]>([]);
   const [attendanceSummary, setAttendanceSummary] = useState<EventAttendanceSummary | null>(null);
+  // 出欠状況で保護者の参加者のうち「父」の人数を表示するか
+  const [showFatherCount, setShowFatherCount] = useState(false);
   // 添付画像の拡大表示（null = 閉じている）
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -1002,17 +1004,42 @@ export default function EventDetailPage() {
       {!isDayOff(event.event_type) && attendanceSummary && (
         <Card>
           <CardContent className="pt-4">
-            <h2 className="mb-3 text-sm font-semibold text-gray-700">出欠状況</h2>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-gray-700">出欠状況</h2>
+              {/* 保護者の参加者のうち「父」の人数（user_children.relationship = '父'）の表示切替 */}
+              <button
+                type="button"
+                aria-pressed={showFatherCount}
+                onClick={() => setShowFatherCount((prev) => !prev)}
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors",
+                  showFatherCount ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-500"
+                )}
+              >
+                <span aria-hidden="true">👨</span> 父の人数
+              </button>
+            </div>
             <div className="space-y-2">
               {[
                 { label: "選手", counts: attendanceSummary.players },
                 { label: "監督・コーチ", counts: attendanceSummary.coaches },
-                { label: "保護者", counts: attendanceSummary.parents },
-              ].map(({ label, counts }) => (
+                {
+                  label: "保護者",
+                  counts: attendanceSummary.parents,
+                  fatherCount: attendanceSummary.fatherCount,
+                },
+              ].map(({ label, counts, fatherCount }) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="shrink-0 whitespace-nowrap text-sm font-medium text-gray-700">{label}</span>
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="font-medium text-green-600">参加 {counts.attending}</span>
+                  <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
+                    <span className="font-medium text-green-600">
+                      参加 {counts.attending}
+                      {showFatherCount && fatherCount !== undefined && (
+                        <span className="ml-1 font-medium text-blue-600">
+                          （うち父 {fatherCount}人）
+                        </span>
+                      )}
+                    </span>
                     <span className="font-medium text-red-600">欠席 {counts.absent}</span>
                     <span className="font-medium text-yellow-600">未定 {counts.undecided}</span>
                     <span className="font-medium text-gray-400">未回答 {counts.noResponse}</span>

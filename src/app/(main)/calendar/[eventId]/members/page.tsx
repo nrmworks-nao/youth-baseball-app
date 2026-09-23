@@ -12,19 +12,26 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import {
   getEvent,
   getAttendances,
+  getParentRelationships,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
+import { isAttendingStatus } from "@/lib/utils/attendance-status";
 import type { Event } from "@/types";
 
-const STATUS_MAP_FROM_DB: Record<string, string> = {
-  present: "attending",
+type UIAttendanceStatus = "attending" | "absent" | "undecided";
+
+/** 「参加」以外の DB ステータス → UI ステータス（参加判定は attendance-status.ts に集約） */
+const STATUS_MAP_FROM_DB: Record<string, UIAttendanceStatus> = {
   absent: "absent",
   pending: "undecided",
   late: "undecided",
 };
 
-type UIAttendanceStatus = "attending" | "absent" | "undecided";
+function toUiStatus(status: string): UIAttendanceStatus {
+  if (isAttendingStatus(status)) return "attending";
+  return STATUS_MAP_FROM_DB[status] ?? "undecided";
+}
 
 const STATUS_CONFIG: Record<UIAttendanceStatus, { label: string; color: string; bgColor: string }> = {
   attending: { label: "参加", color: "text-green-700", bgColor: "bg-green-100" },
@@ -76,6 +83,8 @@ export default function MembersPage() {
 
   const [event, setEvent] = useState<Event | null>(null);
   const [attendances, setAttendances] = useState<AttendanceRow[]>([]);
+  // 保護者の続柄（user_id → 父 / 母 など）。続柄バッジと父の人数表示に使う
+  const [relationshipMap, setRelationshipMap] = useState<Map<string, string>>(() => new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,8 +96,20 @@ export default function MembersPage() {
         getEvent(eventId),
         getAttendances(eventId),
       ]);
+      const rows = attendanceData as AttendanceRow[];
+      // 保護者自身の回答行（player_id なし）の user_id から続柄を引く
+      const parentUserIds = [
+        ...new Set(
+          rows
+            .filter((a) => a.player_id === null)
+            .map((a) => a.user_id)
+            .filter((id): id is string => id !== null)
+        ),
+      ];
+      const relationships = await getParentRelationships(eventData.team_id, parentUserIds);
       setEvent(eventData);
-      setAttendances(attendanceData as AttendanceRow[]);
+      setAttendances(rows);
+      setRelationshipMap(relationships);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -124,7 +145,7 @@ export default function MembersPage() {
     const absent: AttendanceRow[] = [];
     const undecided: AttendanceRow[] = [];
     for (const row of rows) {
-      const uiStatus = (STATUS_MAP_FROM_DB[row.status] || "undecided") as UIAttendanceStatus;
+      const uiStatus = toUiStatus(row.status);
       if (uiStatus === "attending") attending.push(row);
       else if (uiStatus === "absent") absent.push(row);
       else undecided.push(row);
@@ -134,6 +155,10 @@ export default function MembersPage() {
 
   const playerGroups = groupByStatus(playerAttendances);
   const parentGroups = groupByStatus(parentAttendances);
+  // 保護者の参加者のうち「父」の人数（このセクションに表示している行を対象に数える）
+  const parentFatherCount = parentGroups.attending.filter(
+    (a) => a.user_id !== null && relationshipMap.get(a.user_id) === "父"
+  ).length;
 
   return (
     <div className="space-y-4 p-4">
@@ -188,8 +213,15 @@ export default function MembersPage() {
       {/* 保護者セクション */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">保護者</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-base">保護者</CardTitle>
+              {parentAttendances.length > 0 && (
+                <span className="whitespace-nowrap text-xs font-medium text-blue-600">
+                  うち父 {parentFatherCount}人
+                </span>
+              )}
+            </div>
             <SummaryBar
               attending={parentGroups.attending.length}
               absent={parentGroups.absent.length}
@@ -205,15 +237,33 @@ export default function MembersPage() {
             <div className="space-y-2">
               {/* 参加 */}
               {parentGroups.attending.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="attending" eventType={event.event_type} />
+                <ParentRow
+                  key={a.id}
+                  attendance={a}
+                  status="attending"
+                  eventType={event.event_type}
+                  relationship={a.user_id !== null ? relationshipMap.get(a.user_id) : undefined}
+                />
               ))}
               {/* 欠席 */}
               {parentGroups.absent.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="absent" eventType={event.event_type} />
+                <ParentRow
+                  key={a.id}
+                  attendance={a}
+                  status="absent"
+                  eventType={event.event_type}
+                  relationship={a.user_id !== null ? relationshipMap.get(a.user_id) : undefined}
+                />
               ))}
               {/* 未定 */}
               {parentGroups.undecided.map((a) => (
-                <ParentRow key={a.id} attendance={a} status="undecided" eventType={event.event_type} />
+                <ParentRow
+                  key={a.id}
+                  attendance={a}
+                  status="undecided"
+                  eventType={event.event_type}
+                  relationship={a.user_id !== null ? relationshipMap.get(a.user_id) : undefined}
+                />
               ))}
             </div>
           )}
@@ -260,10 +310,13 @@ function ParentRow({
   attendance,
   status,
   eventType,
+  relationship,
 }: {
   attendance: AttendanceRow;
   status: UIAttendanceStatus;
   eventType: Event["event_type"];
+  /** 続柄（user_children.relationship。未設定なら非表示） */
+  relationship?: string;
 }) {
   const isInactive = status !== "attending";
   const displayName = attendance.users?.display_name || "不明";
@@ -281,6 +334,12 @@ function ParentRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-sm text-gray-700">{displayName}</span>
+            {/* 続柄バッジ（父 / 母 など。user_children.relationship が未設定なら出さない） */}
+            {relationship && (
+              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
+                {relationship}
+              </span>
+            )}
             {/* イベント種別に応じた役割だけバッジ表示（種別変更後に残った古いフラグは出さない） */}
             {showCommonRoles && attendance.can_help_setup && (
               <span className="text-xs text-orange-600" title="準備、荷物の運搬可能">

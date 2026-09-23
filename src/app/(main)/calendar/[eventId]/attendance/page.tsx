@@ -19,22 +19,29 @@ import {
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
+import { isAttendingStatus } from "@/lib/utils/attendance-status";
 import type { Event } from "@/types";
 
-const STATUS_MAP_TO_DB: Record<string, string> = {
+type UIAttendanceStatus = "attending" | "absent" | "undecided";
+
+const STATUS_MAP_TO_DB: Record<UIAttendanceStatus, string> = {
   attending: "present",
   absent: "absent",
   undecided: "pending",
 };
 
-const STATUS_MAP_FROM_DB: Record<string, string> = {
-  present: "attending",
+/** 「参加」以外の DB ステータス → UI ステータス（参加判定は attendance-status.ts に集約） */
+const STATUS_MAP_FROM_DB: Record<string, UIAttendanceStatus> = {
   absent: "absent",
   pending: "undecided",
   late: "undecided",
 };
 
-type UIAttendanceStatus = "attending" | "absent" | "undecided";
+/** 既存回答の復元用。旧データの attend / attending も「参加」として復元する */
+function toUiStatus(status: string): UIAttendanceStatus {
+  if (isAttendingStatus(status)) return "attending";
+  return STATUS_MAP_FROM_DB[status] ?? "undecided";
+}
 
 const STATUS_CONFIG: Record<UIAttendanceStatus, { label: string }> = {
   attending: { label: "参加" },
@@ -117,7 +124,7 @@ export default function AttendancePage() {
         (a) => a.user_id === user.id && !a.player_id
       );
       if (myAttendance) {
-        setMyLocalStatus((STATUS_MAP_FROM_DB[myAttendance.status] || "undecided") as UIAttendanceStatus);
+        setMyLocalStatus(toUiStatus(myAttendance.status));
         setMyNote(myAttendance.note || "");
         setMyCanHelpSetup(myAttendance.can_help_setup || false);
         setMyCanScore(myAttendance.can_score || false);
@@ -138,9 +145,7 @@ export default function AttendancePage() {
           const att = (attendanceData as AttendanceRow[]).find(
             (a) => a.player_id === child.players.id
           );
-          statuses[child.players.id] = att
-            ? (STATUS_MAP_FROM_DB[att.status] || "undecided") as UIAttendanceStatus
-            : null;
+          statuses[child.players.id] = att ? toUiStatus(att.status) : null;
           answered[child.players.id] = att != null;
         }
         setChildLocalStatuses(statuses);

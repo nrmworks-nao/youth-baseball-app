@@ -2,7 +2,7 @@ import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
 import { stripExif } from "@/lib/utils/image-resize";
 import { getJstStartOfToday } from "@/lib/utils/datetime";
-import { ATTENDING_DB_STATUSES } from "@/lib/utils/attendance-status";
+import { ATTENDING_DB_STATUSES, isAttendingStatus } from "@/lib/utils/attendance-status";
 import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
 
 /** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
@@ -583,6 +583,11 @@ export interface EventAttendanceSummary {
   coaches: AttendanceGroupCounts;
   /** 保護者（監督・コーチ以外のメンバー。会長・会計等の役職者も含む） */
   parents: AttendanceGroupCounts;
+  /**
+   * 保護者区分の「参加」回答者のうち「父」（user_children.relationship = '父'）の人数。
+   * 監督・コーチ区分の父は含めないため、常に fatherCount <= parents.attending
+   */
+  fatherCount: number;
   canHelpSetup: number;
   /** 役割チェック（「参加」回答者のうち各役割を担当可能な人数） */
   canScore: number;
@@ -683,6 +688,8 @@ export async function getEventAttendanceSummary(
   let canPitchCount = 0;
   let canPlateUmpire = 0;
   let canBaseUmpire = 0;
+  // 保護者区分で「参加」回答した user_id（父の人数の照合用）
+  const attendingParentUserIds: string[] = [];
 
   for (const row of rows) {
     const group =
@@ -691,9 +698,12 @@ export async function getEventAttendanceSummary(
         : row.user_id !== null && coachUserIds.has(row.user_id)
           ? coaches
           : parents;
-    // "attend" は旧データの表記ゆれ（getEventAttendanceCounts と同じ扱い）
-    if (row.status === "present" || row.status === "attend") {
+    // 参加判定は attendance-status.ts に集約（present / attend / attending）
+    if (isAttendingStatus(row.status)) {
       group.attending++;
+      if (group === parents && row.user_id !== null) {
+        attendingParentUserIds.push(row.user_id);
+      }
       if (row.can_help_setup) canHelpSetup++;
       if (row.can_score) canScore++;
       if (row.can_first_aid) canFirstAid++;
@@ -705,6 +715,22 @@ export async function getEventAttendanceSummary(
     } else {
       group.undecided++;
     }
+  }
+
+  // 父の人数: 保護者区分の参加者を user_children.relationship = '父' で照合する
+  // （同じ父が複数の子を持つ場合は user_id で重複排除）
+  let fatherCount = 0;
+  if (attendingParentUserIds.length > 0) {
+    const { data: fatherRows, error: fatherError } = await supabase
+      .from("user_children")
+      .select("user_id")
+      .eq("team_id", teamId)
+      .eq("relationship", "父")
+      .in("user_id", attendingParentUserIds);
+    if (fatherError) throw fatherError;
+    fatherCount = new Set(
+      ((fatherRows ?? []) as { user_id: string }[]).map((r) => r.user_id)
+    ).size;
   }
 
   const playersResponded = players.attending + players.absent + players.undecided;
@@ -727,6 +753,7 @@ export async function getEventAttendanceSummary(
     players,
     coaches,
     parents,
+    fatherCount,
     canHelpSetup,
     canScore,
     canFirstAid,
@@ -737,6 +764,32 @@ export async function getEventAttendanceSummary(
     totalMembers,
     responseRate,
   };
+}
+
+/**
+ * 保護者の続柄（user_children.relationship）を user_id ごとに取得する（参加者一覧の続柄バッジ用）
+ *
+ * 複数の子がいる保護者でも続柄は 1 つとみなし、最初に見つかった値を採用する。
+ * relationship が未設定の行は含めない。
+ */
+export async function getParentRelationships(
+  teamId: string,
+  userIds: string[]
+): Promise<Map<string, string>> {
+  const relationshipMap = new Map<string, string>();
+  if (userIds.length === 0) return relationshipMap;
+  const { data, error } = await supabase
+    .from("user_children")
+    .select("user_id, relationship")
+    .eq("team_id", teamId)
+    .in("user_id", userIds);
+  if (error) throw error;
+  for (const row of (data ?? []) as { user_id: string; relationship: string | null }[]) {
+    if (row.relationship && !relationshipMap.has(row.user_id)) {
+      relationshipMap.set(row.user_id, row.relationship);
+    }
+  }
+  return relationshipMap;
 }
 
 /** 自分の子供一覧を取得（リレーション参照を使わない分割クエリ） */
