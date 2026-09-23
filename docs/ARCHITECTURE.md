@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-23 第2弾（`invoice_items_delete` ポリシー〔`20260923000003`、本番適用済み〕を 4章・5章に追加し、`20260923000001` / `20260923000002` と `20260921000001`〔2026-09-21 適用、2026-09-23 確認〕を本番適用済みに更新。請求明細の置き換え〔`updateInvoice` の削除件数の検証〕と出欠の集計〔`getEventAttendanceSummary` / `getEventAttendanceCounts(teamId, eventIds)` と父の判定の共通関数〕のフローを 3.2 に、RLS の 0 行 delete への対処を 7.2 に、`formatJstDateSlash` を 2章に追記）。前回更新 2026-09-23（`bug_reports`〔バグ報告〕/ `product_requests`〔商品追加リクエスト〕テーブルと RLS を 4章・5章に追加〔同日に本番適用済み〕。`event_attendances.status` の「参加」判定ヘルパー〔`src/lib/utils/attendance-status.ts`〕とユーザー入力 URL の https 限定〔`src/lib/utils/url.ts`〕を 2章・4章・7.2 に反映）
+> 最終更新: 2026-09-23 第3弾（請求まわりの会計担当向けポリシーへの在籍条件の追加〔`20260923000004`〕と、請求更新の DB 関数 `update_invoice_with_items`〔`20260923000005`〕を 4章・5章に追加〔いずれも本番適用済み〕。請求編集のフローを RPC による1トランザクションに書き換え〔3.2〕、DB 関数の業務エラー〔P0001 と日本語メッセージ〕の扱いと置き換え処理の検証の置き場所を 7.2 に、日付入力の初期値に `formatJstDateInput` を使うことを 2章に追記）。前回更新 2026-09-23 第2弾（`invoice_items_delete` ポリシー〔`20260923000003`、本番適用済み〕を 4章・5章に追加し、`20260923000001` / `20260923000002` と `20260921000001`〔2026-09-21 適用、2026-09-23 確認〕を本番適用済みに更新。請求明細の置き換え〔`updateInvoice` の削除件数の検証〕と出欠の集計〔`getEventAttendanceSummary` / `getEventAttendanceCounts(teamId, eventIds)` と父の判定の共通関数〕のフローを 3.2 に、RLS の 0 行 delete への対処を 7.2 に、`formatJstDateSlash` を 2章に追記）
 
 ---
 
@@ -126,7 +126,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -519,15 +519,26 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
 ```
 請求編集（src/app/(main)/accounting/invoices/[invoiceId]/edit/page.tsx）
   → updateInvoice(invoiceId, { title, total_amount, due_date, notes, items })
-    （src/lib/supabase/queries/accounting.ts、RLS 適用）
-    1. invoices を update（.select().single()。RLS で 0 行ならエラー）
-    2. invoice_items の既存件数を select
-    3. invoice_items を invoice_id で delete（.select("id") で削除行を取得）
-       → 削除件数 < 既存件数 なら insert せずに例外（RLS で削除できない行がある）
-         ※ DELETE は RLS で拒否されてもエラーにならず 0 行で終わるため、
-           検証しないと insert だけが成功して明細が重複する（20260923000003 以前の不具合）
-    4. invoice_items に新しい明細を insert
-    ※ 1〜4 は別リクエストでトランザクションではない（途中で失敗すると本体と明細が食い違う。RPC 化は残課題）
+    （src/lib/supabase/queries/accounting.ts）
+    → supabase.rpc("update_invoice_with_items", { p_invoice_id, p_title, p_total_amount,
+                                                  p_due_date, p_notes, p_items })   ※ 1 リクエスト
+      public.update_invoice_with_items（20260923000005。PL/pgSQL・SECURITY INVOKER で RLS 適用、
+      関数全体が 1 トランザクション。例外で全部ロールバック。ADR-0056）
+        1. invoices を SELECT … FOR UPDATE で行ロックし status・team_id を取得
+           → 行なし（RLS で見えない・更新できない場合を含む）なら P0001「請求が見つかりません（権限がない可能性があります）」
+        2. status = 'paid' なら P0001「支払済みの請求は編集できません」
+        3. invoices を update（title / total_amount / due_date / notes。updated_at はトリガ）
+           → 0 行なら P0001「請求を更新できませんでした（権限がない可能性があります）」
+        4. p_items が NULL（JSON の null を含む）なら明細は触らない。配列なら:
+           既存件数を count → invoice_items を invoice_id で delete（GET DIAGNOSTICS で削除件数）
+           → 削除件数 ≠ 既存件数 なら P0001「既存の明細を削除できませんでした（権限がない可能性があります）」
+             ※ DELETE は RLS で拒否されてもエラーにならず 0 行で終わるため（ADR-0054）
+           → jsonb_to_recordset(p_items) で新しい明細を insert（team_id は対象請求のもの）
+        → 更新後の invoices 行を返す
+    → エラー: code = 'P0001' なら new Error(error.message)、それ以外は supabase-js のエラーをそのまま throw
+  → 成功: 請求詳細へ遷移
+  → 失敗: getErrorMessage(err) を submitError に入れ、フォームを残したまま
+          「請求を更新」ボタンの直上に表示（role="alert"。読み込み失敗の error とは別の state）
 ```
 
 #### LINE通知・アプリ内通知（F-NOTIF-001〜003）
@@ -645,9 +656,9 @@ DB 側の表記ゆれ解消:
 | `photo_likes` | 写真いいね | Phase 5 |
 | `photo_reports` | 不適切写真の報告（pending / resolved_deleted / resolved_dismissed、F-ALB-003） | Phase 5 追加（2026-08-10） |
 | `fee_settings` | 会費設定 | Phase 6 |
-| `invoices` | 請求 | Phase 6 |
-| `invoice_items` | 請求明細。RLS: SELECT = director / treasurer / is_admin（チーム全体）と請求の対象者本人、INSERT = director / treasurer / is_admin、DELETE = 在籍中の director / treasurer / is_admin（`20260923000003`。請求編集の delete → insert で使う）、UPDATE なし（明細の編集は置き換えで行う） | Phase 6 |
-| `payments` | 入金記録 | Phase 6 |
+| `invoices` | 請求。RLS: SELECT = 在籍中の director / treasurer / is_admin（チーム全体）と請求の対象者本人、INSERT / UPDATE = 在籍中の director / treasurer / is_admin（`20260923000004` で在籍条件を追加。UPDATE は WITH CHECK なし）、DELETE なし（取り消しは `status = 'cancelled'`）。請求の編集は DB 関数 `update_invoice_with_items`（`20260923000005`、SECURITY INVOKER）で明細の置き換えと1トランザクションで行う | Phase 6 |
+| `invoice_items` | 請求明細。RLS: SELECT = 在籍中の director / treasurer / is_admin（チーム全体）と請求の対象者本人、INSERT = 在籍中の director / treasurer / is_admin（`20260923000004` で在籍条件を追加）、DELETE = 在籍中の director / treasurer / is_admin（`20260923000003`。請求編集の delete → insert で使う）、UPDATE なし（明細の編集は `update_invoice_with_items` 内の置き換えで行う） | Phase 6 |
+| `payments` | 入金記録。RLS: SELECT = 在籍中の director / treasurer / is_admin（チーム全体）と支払者本人、INSERT / UPDATE = 在籍中の director / treasurer / is_admin（`20260923000004` で在籍条件を追加。UPDATE は WITH CHECK なし）、DELETE なし | Phase 6 |
 | `ledger_entries` | 収支台帳 | Phase 6 |
 | `shop_categories` | 商品カテゴリ | Phase 7 |
 | `shop_products` | 商品 | Phase 7 |
@@ -740,6 +751,8 @@ DB 側の表記ゆれ解消:
 | `20260923000001_bug_reports.sql` | `bug_reports` テーブルを新設（バグ報告）。`reported_by` / `fixed_by` は他の操作者カラムと同じく ON DELETE 未指定（RESTRICT）で、FK 制約名を明示。SELECT / INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK + `fixed_by IS NULL OR fixed_by = auth.uid()`）。全ポリシー `TO authenticated`、`BEGIN` / `COMMIT` で囲んだ冪等スタイル。**本番適用済み（2026-09-23）**（未適用の環境ではバグ報告ページが「サーバーの設定が最新ではありません」〔PGRST205〕になる） |
 | `20260923000002_product_requests.sql` | `product_requests` テーブルを新設（ショップ商品追加リクエスト）。`product_url` に長さ（2000文字）と `LIKE 'https://%'`（大文字小文字を区別）の CHECK を付け、`javascript:` 等のスキームを DB でも拒否する（ADR-0052）。SELECT / INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK）。冪等。**本番適用済み（2026-09-23）**（未適用の環境では商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる。商品・カテゴリタブは影響を受けない） |
 | `20260923000003_invoice_items_delete_policy.sql` | `invoice_items_delete`（DELETE・`TO authenticated`）を追加。主体条件はロール部分を `invoice_items_insert` と同じ `permission_group IN ('director', 'treasurer') OR is_admin = true`（`team_id` 一致）にし、在籍中（`is_active = true`）の条件を加えた（ADR-0054）。請求編集（`updateInvoice`）は既存明細を delete してから insert し直すが、DELETE ポリシーが無く delete が 0 行で終わり、編集のたびに明細が重複していた。UPDATE ポリシーは追加しない。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、Supabase MCP の apply_migration で適用。`schema_migrations` の version は `20260923014813`）** |
+| `20260923000004_accounting_rls_active_member.sql` | 請求まわりの会計担当向けポリシー8本（`invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update` / `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `payments_select_admin_treasurer` / `payments_insert` / `payments_update`）の `team_members` サブクエリに `AND is_active = true` を追加し、`TO authenticated` を付けた（変更前はすべて `roles = {public}`。anon は `auth.uid()` が NULL で元々どれにも一致しない）。ロール条件（`permission_group IN ('director', 'treasurer') OR is_admin = true`）は変えず、UPDATE の2本は従来どおり WITH CHECK なし。保護者本人向けの `*_select_own` 3本・`invoice_items_delete`・`fee_settings` / `ledger_entries` は対象外（ADR-0055）。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、Supabase MCP の apply_migration で適用。適用前に退団済みの director / treasurer / is_admin が 0 人であることを確認）** |
+| `20260923000005_update_invoice_with_items.sql` | DB 関数 `public.update_invoice_with_items(p_invoice_id uuid, p_title text, p_total_amount integer, p_due_date date, p_notes text, p_items jsonb) RETURNS public.invoices` を追加。請求本体の更新と明細の置き換えを1トランザクションで行う（`FOR UPDATE` で行ロック → 支払済みは拒否 → 本体を update → `p_items` が配列なら既存明細を削除〔削除件数が既存件数と一致しなければ例外〕して `jsonb_to_recordset` で insert。`p_items` が NULL なら明細は変更しない）。`LANGUAGE plpgsql`・`VOLATILE`・`SECURITY INVOKER`（RLS をそのまま適用）・`SET search_path = pg_catalog, public`。業務エラーは `ERRCODE = 'P0001'` と画面にそのまま出せる日本語の MESSAGE。EXECUTE は `authenticated` のみ（PUBLIC と anon から剥がす）。`CREATE OR REPLACE` で冪等（ADR-0056）。**本番適用済み（2026-09-23、apply_migration で `20260923000004` の後に適用。関数本文の md5 がリポジトリと一致・SECURITY INVOKER・anon の EXECUTE 不可を確認）** |
 
 ---
 
@@ -782,7 +795,8 @@ DB 側の表記ゆれ解消:
 - 子テーブル（`game_play_by_play` / `game_substitutions` など）の書き込みポリシーは、行の `team_id` だけでなく **親行（`games`）の `team_id` との一致を `EXISTS` で要求する**。外部キーは RLS を通らないため、`team_id` だけを条件にすると他チームの試合（公開試合なら anon にも見える）へ自チームの `team_id` のまま行を注入できてしまう（ADR-0046）
 - 報告・依頼系のテーブル（`photo_reports` / `bug_reports` / `product_requests`）は、INSERT で報告者列（`reported_by` / `requested_by`）を `auth.uid()` に限定してなりすましを防ぎ、UPDATE は USING と同条件の WITH CHECK を明示して更新後の `team_id` 差し替えを防ぐ。対応者を記録する列（`bug_reports.fixed_by`）は WITH CHECK で NULL か本人に限定する
 - ユーザーが入力した外部 URL（`product_requests.product_url`）は DB の CHECK（`LIKE 'https://%'`）と UI の `isHttpsUrl`（`src/lib/utils/url.ts`。小文字の `https://` 接頭辞 + `new URL` 検証）を同じ基準にし、表示時も https のみ `<a>` 化する（ADR-0052）
-- RLS で拒否された DELETE / UPDATE はエラーにならず 0 行で終わる。行を delete してから insert し直す置き換え処理（`updateInvoice` の請求明細）は、`.select("id")` で削除行数を取得し、既存件数に満たなければ insert せずに例外にする（検証しないと insert だけが成功して行が重複する。ADR-0054）
+- RLS で拒否された DELETE / UPDATE はエラーにならず 0 行で終わる。行を delete してから insert し直す置き換え処理（請求明細）は、削除件数を既存件数と突き合わせ、一致しなければ insert せずに例外にする（検証しないと insert だけが成功して行が重複する。ADR-0054）。請求明細では、この検証を DB 関数 `update_invoice_with_items` の中で行う（`GET DIAGNOSTICS … ROW_COUNT`。ADR-0056）
+- 複数のテーブルをまとめて書き換える処理で途中失敗を許さない場合は、PL/pgSQL の DB 関数（RPC）にまとめて1トランザクションにする。関数は `SECURITY INVOKER`（呼び出したユーザーの RLS をそのまま適用し、関数内で権限を判定し直さない）と `SET search_path = pg_catalog, public` を基本とし、EXECUTE は必要なロール（`authenticated`）だけに付けて PUBLIC と anon から剥がす。関数が意図的に投げる業務エラーは `ERRCODE = 'P0001'` と画面にそのまま出せる日本語の MESSAGE にし、アプリ側は `code === "P0001"` のときだけ `new Error(error.message)` にして `getErrorMessage` で表示する。それ以外のエラーは `handleSupabaseError` のコード分類で汎用メッセージにし、DB 内部のメッセージを画面に出さない（`update_invoice_with_items`。ADR-0056）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理

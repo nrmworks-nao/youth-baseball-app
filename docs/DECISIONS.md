@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-09-23 第2弾（ADR-0053・0054 を追加。父の人数の判定を共通関数に集約してイベント詳細とカレンダーで値を一致させ、表示の切替をカレンダーへ移す〔ADR-0050 の決定3を置き換え〕。請求明細の置き換えは `invoice_items` の DELETE ポリシー〔DELETE のみ在籍条件付き〕と削除件数の検証で重複を防ぐ）。前回更新 2026-09-23（ADR-0049〜0052 を追加。出欠の「参加」判定ヘルパーによる集計の統一、父の人数を保護者区分に限定、カレンダー表示フィルタの親イベント単位の照合、ユーザー入力 URL の https 限定を DB と UI で同じ基準にする）
+> 最終更新: 2026-09-23 第3弾（ADR-0055・0056 を追加。請求まわりの会計担当向けポリシーにロール条件を変えずに在籍条件を足す〔権限の食い違いはユーザーの判断待ち〕。請求の更新は DB 関数 `update_invoice_with_items`〔SECURITY INVOKER〕で1トランザクションにし、業務エラーは P0001 と日本語メッセージで返して画面にそのまま出す〔ADR-0054 の決定2・3を置き換え〕）。前回更新 2026-09-23 第2弾（ADR-0053・0054 を追加。父の人数の判定を共通関数に集約してイベント詳細とカレンダーで値を一致させ、表示の切替をカレンダーへ移す〔ADR-0050 の決定3を置き換え〕。請求明細の置き換えは `invoice_items` の DELETE ポリシー〔DELETE のみ在籍条件付き〕と削除件数の検証で重複を防ぐ）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -1564,3 +1564,75 @@ ADR-0050 でイベント詳細の出欠状況に「👨 父の人数」トグル
 
 - ADR-0038（削除は `.select("id")` で行数を検証し、0行なら fail-loud にする）
 - `supabase/migrations/20260907000002_fix_games_delete_policy.sql`（在籍条件と `TO authenticated` を付けた DELETE ポリシーの前例）
+
+---
+
+## ADR-0055: 請求まわり（`invoices` / `invoice_items` / `payments`）の会計担当向けポリシーは、ロール条件を変えずに在籍条件だけを足す
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+ADR-0054 で `invoice_items_delete` だけに在籍条件（`is_active = true`）を付け、`invoices_*` / `invoice_items_*` / `payments_*` の残りのポリシーへの追加は別途の課題とした。これらのポリシー（`20260403000001` で定義。本番の定義も同じで、すべて `roles = {public}`）は `team_members` のサブクエリに在籍条件がなく、`is_active = false` の行（退団済み・承認待ち）しか持たないユーザーでも、その行が director / treasurer / is_admin なら請求・明細・入金を閲覧・作成・更新できた。また DELETE だけ在籍条件があるため、退団済みの監督・会計が請求を編集すると本体の変更だけが残ってエラーになっていた。
+
+一方、どのロールが請求を操作できるべきかは、要件定義書の §2.2（マトリクス「会費設定・請求作成」= サイト管理者 / 会長 / 副会長 / 会計）と §5.1（「会計・会長・監督のみ書き込み可」）で食い違っており、画面（編集・キャンセルボタンは president / vice_president / treasurer、作成・会費設定・入金記録ページは director / treasurer）と RLS（director / treasurer / is_admin）もそれぞれ異なる。この結論はまだ出ていない。
+
+### 決定
+
+1. `20260923000004_accounting_rls_active_member.sql` で、会計担当向けの8本（`invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update` / `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `payments_select_admin_treasurer` / `payments_insert` / `payments_update`）の `team_members` サブクエリに `AND is_active = true` を足す。
+2. **ロール条件（`permission_group IN ('director', 'treasurer') OR is_admin = true`、`team_id` 一致）は変えない**。権限の食い違いはユーザーの判断を待ち、今回は「在籍していない人が操作できる」穴だけを塞ぐ。
+3. `20260923000003` に合わせて `TO authenticated` を付ける。anon は `auth.uid()` が NULL でどのポリシーにも一致しないため、実質的な挙動は変わらない。
+4. UPDATE の2本は現状どおり WITH CHECK を付けない（USING が更新後の行のチェックにも使われる現状の挙動を維持し、今回の変更を在籍条件だけに限定する）。
+5. 保護者本人向けの `*_select_own` の3本、`invoice_items_delete`、`fee_settings` / `ledger_entries` のポリシーは変更しない。
+6. 本番へ適用する前に、在籍条件の追加で権限を失う人（退団済みの director / treasurer / is_admin）が 0 人であることを確認する（2026-09-23 に確認済み）。
+
+### 結果
+
+- **メリット**: 請求・明細・入金について、読み書きできるのが在籍中の会計担当だけになる。本体・明細・入金で在籍条件が揃い、ADR-0054 のデメリット（退団済みの監督・会計が編集すると本体の変更だけが残る）がなくなる。ロール条件に手を入れないため、権限の結論が出る前でも安全に適用でき、既存の在籍中のユーザーの挙動は変わらない。
+- **デメリット**: ロールの食い違い（会長・副会長にはボタンが出るのに RLS で失敗する、監督は RLS 上は操作できるのにボタンが出ない）は残る。`fee_settings` / `ledger_entries` は在籍条件がないまま（リポジトリの定義上）で、会計のテーブル間で条件が揃っていない。
+- **代替案**: ロール条件も要件定義書に合わせて同時に直す（どちらの記述に揃えるか結論が出ておらず、判断を先取りすることになる）。`fee_settings` / `ledger_entries` も含めて会計全体に在籍条件を付ける（今回の指示の範囲外で、本番の現状の定義も確認していない）。UPDATE に WITH CHECK を明示する（挙動は同じだが、変更の範囲を在籍条件に限定するため見送り）。
+
+### 関連
+
+- ADR-0054（`invoice_items_delete` だけに在籍条件を付けた判断。本 ADR で残りのポリシーにも揃えた）
+- ADR-0056（請求更新の RPC 化。SECURITY INVOKER のため本 ADR のポリシーがそのまま効く）
+- `supabase/migrations/20260923000003_invoice_items_delete_policy.sql`（在籍条件と `TO authenticated` の書式の前例）
+
+---
+
+## ADR-0056: 請求の更新は DB 関数 `update_invoice_with_items`（SECURITY INVOKER）で1トランザクションにし、業務エラーは P0001 と日本語メッセージで返して画面にそのまま表示する
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+請求編集（`src/lib/supabase/queries/accounting.ts` の `updateInvoice`）は、「`invoices` の update → `invoice_items` の既存件数の取得 → delete → insert」を別々のリクエストで実行していた（ADR-0054 の決定3で順序を維持し、トランザクション化は範囲外とした）。supabase-js（PostgREST）はリクエストをまたぐトランザクションを持たないため、途中で失敗すると、本体だけ更新されて明細は古いまま、明細を削除した後に insert が失敗して明細が消える、といった中途半端な状態が残る。
+
+また、請求編集ページはエラーの内容を捨てて固定文言をページ全体に出していたため、削除件数の検証（ADR-0054 の決定2）のように理由を伝えたいエラーも画面に出なかった。`getErrorMessage`（`src/lib/supabase/error-handler.ts`）は `Error` インスタンスならそのメッセージを、supabase-js の素のエラーオブジェクトならエラーコードで分類した汎用メッセージを返す。
+
+### 決定
+
+1. 本体の更新と明細の置き換えを PL/pgSQL 関数 `public.update_invoice_with_items(p_invoice_id uuid, p_title text, p_total_amount integer, p_due_date date, p_notes text, p_items jsonb) RETURNS public.invoices` にまとめ（`20260923000005_update_invoice_with_items.sql`）、`updateInvoice` は `supabase.rpc` を1回呼ぶだけにする。関数全体が1トランザクションで、途中の例外で全部ロールバックされる。
+2. **`SECURITY INVOKER`** とし、呼び出したユーザーの RLS（`invoices_update` / `invoice_items_delete` / `invoice_items_insert` など。ADR-0055）をそのまま効かせる。関数内で権限を判定し直さない。`SET search_path = pg_catalog, public` で search_path を固定し（`player_has_records` と同じ流儀）、EXECUTE は `authenticated` のみ（`anon` と PUBLIC から明示的に剥がす）。
+3. 処理の順序:
+   1. 対象の請求を `SELECT … FOR UPDATE` で行ロックし、`status` と `team_id` を取得する。RLS 下の `FOR UPDATE` は SELECT と UPDATE の両方の USING を満たす行だけを返すため、保護者本人（`invoices_select_own` のみ）・退団者・他チームのユーザーは「見つからない」になる。
+   2. 支払済み（`status = 'paid'`）は拒否する（入金処理と競合して支払済みになった請求を書き換えない。ロックしてから確認する）。キャンセル済みは今回の要件外のため止めない。
+   3. 本体を update し、0 行なら例外にする。`updated_at` はトリガに任せる。
+   4. `p_items` が NULL（JSON の null を含む）なら明細は触らない。配列でなければ例外。配列なら既存件数を数えてから全削除し、`GET DIAGNOSTICS … ROW_COUNT` の削除件数が既存件数と一致しなければ例外にする（ADR-0054 の決定2の検証を関数側に移したもの。RLS で消せない行があっても DELETE はエラーにならないため）。その後 `jsonb_to_recordset` で明細を insert する（`team_id` は対象請求のもの）。
+4. **業務エラーの伝え方**: 関数が意図的に投げるエラーは `ERRCODE = 'P0001'`（raise_exception）とし、MESSAGE は画面にそのまま出せる日本語にする（「請求が見つかりません（権限がない可能性があります）」「支払済みの請求は編集できません」など）。アプリ側（`updateInvoice`）は `error.code === "P0001"` のときだけ `new Error(error.message)` にして投げ、画面は `getErrorMessage` でそのメッセージを表示する。P0001 以外（RLS の 42501、NOT NULL 違反の 23502 など）は従来どおり supabase-js のエラーをそのまま投げ、`handleSupabaseError` のコード分類で汎用メッセージにする（DB 内部のメッセージを画面に出さない）。
+5. 請求編集ページは送信エラーを読み込みエラーと別の state（`submitError`）に持ち、フォームを残したまま「請求を更新」ボタンの直上に表示する（`role="alert"`）。
+6. 本 ADR は ADR-0054 の決定2（TS 側での削除件数の検証）と決定3（別リクエストのまま順序を維持する）を置き換える。決定1（`invoice_items_delete` ポリシー）はそのまま有効で、関数の DELETE もこのポリシーで判定される。
+
+### 結果
+
+- **メリット**: 更新が「全部成功」か「何も変わらない」のどちらかになり、本体と明細の食い違いが起きない。リクエストが4回から1回に減る。権限は RLS に一本化されたまま（SECURITY INVOKER）なので、ポリシーを変えれば関数の挙動も追従する。失敗の理由（権限がない・支払済みなど）が画面に出て、入力内容も消えない。
+- **デメリット**: 請求更新の処理が SQL（マイグレーション）に移るため、変更には DB への適用が必要になり、関数が無い環境では請求の更新がすべて失敗する（PGRST202）。この Supabase クライアントは Database 型を持たないため、RPC の引数・戻り値に型の検査が効かない（戻り値は `Invoice` へのキャスト）。P0001 の MESSAGE を画面にそのまま出す約束のため、関数側の文言は利用者向けの日本語で保つ必要がある（P0001 は PL/pgSQL の `RAISE EXCEPTION` の既定のコードでもあり、今後この関数の中で英語の例外を投げるとそのまま画面に出る）。「見つからない」には権限がない場合も含まれ、原因を区別しない（他チームの請求の有無を漏らさないため）。
+- **代替案**: API Route で service_role を使って順に実行する（トランザクションにならず、RLS を迂回して権限判定を自前で持つことになる）。`SECURITY DEFINER` にして関数内で権限を判定する（RLS と二重管理になり、ずれの原因になる）。明細を差分で update / insert / delete する（UPDATE ポリシーの追加が必要で、途中失敗の問題は残る）。業務エラーを独自のエラーコード（`P0002` 以降や `SQLSTATE` のクラス）で分類してアプリ側で文言を持つ（文言が DB とアプリの2か所に分かれる）。
+
+### 関連
+
+- ADR-0054（削除件数の検証と `invoice_items_delete`。本 ADR で決定2・3を置き換え）
+- ADR-0055（請求まわりの在籍条件。本関数は SECURITY INVOKER のためこのポリシーで判定される）
+- ADR-0038（fail-loud の方針）

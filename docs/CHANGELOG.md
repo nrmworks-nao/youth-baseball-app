@@ -6,6 +6,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第3弾（請求編集のエラー表示・請求まわりの RLS の在籍条件・請求更新のトランザクション化・日付入力の初期値の JST 化）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `e4216b1`（請求編集のエラー表示）/ `28c0508`（請求まわりの RLS の在籍条件）/ `416a023`（請求更新の1トランザクション化）/ `f265ada`（日付入力の初期値の JST 化）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。前セクション（第2弾）の「既知の課題」のうち4件を解消した（同セクションに注記）。
+
+### Changed
+
+- **請求更新を DB 関数（RPC）で1トランザクションにした**（F-ACC-001、`supabase/migrations/20260923000005_update_invoice_with_items.sql`、ADR-0056）: `updateInvoice`（`src/lib/supabase/queries/accounting.ts`）は、従来の「`invoices` の update → `invoice_items` の既存件数の取得 → delete → insert」を別々のリクエストで行う処理をやめ、`supabase.rpc("update_invoice_with_items", …)` を1回呼ぶだけにした。関数 `public.update_invoice_with_items(p_invoice_id, p_title, p_total_amount, p_due_date, p_notes, p_items)` は次の順に処理し、途中で例外が起きると全体がロールバックされる
+  1. 対象の請求を `SELECT … FOR UPDATE` で行ロックし、`status` と `team_id` を取得する（RLS で見えない・更新できない請求は「見つからない」扱い）
+  2. 支払済み（`status = 'paid'`）なら拒否する（編集画面でも弾いているが、RPC を直接呼ばれた場合の歯止め）
+  3. `invoices` の件名・金額・期限・備考を更新する（`updated_at` はトリガ `set_updated_at_invoices` が付ける。更新が 0 行なら例外）
+  4. `p_items` が配列なら既存明細を全削除し（削除件数が既存件数と一致しなければ例外。従来 TS 側にあった ADR-0054 の検証を関数側に移した）、`jsonb_to_recordset` で新しい明細を insert する。`p_items` が NULL（JSON の null を含む）なら明細は変更しない
+- **`updateInvoice` の引数**: `title` / `total_amount` / `due_date` / `notes` を必須にした（呼び出し元は請求編集ページの1か所のみで、常に全項目を渡している）。`items` は省略可能で、省略時は `p_items: null`（明細を変更しない）
+- **DB 関数の業務エラーの伝え方**（ADR-0056）: 関数が意図的に投げるエラーは `ERRCODE = 'P0001'`（raise_exception）とし、MESSAGE を画面にそのまま出せる日本語にした（「請求が見つかりません（権限がない可能性があります）」「支払済みの請求は編集できません」「請求を更新できませんでした（権限がない可能性があります）」「既存の明細を削除できませんでした（権限がない可能性があります）」「明細の形式が正しくありません」）。`updateInvoice` はエラーの `code` が `P0001` のときだけ `new Error(error.message)` にして投げ、画面は `getErrorMessage` でそのメッセージを表示する。P0001 以外（RLS の 42501、NOT NULL 違反など）は従来どおり supabase-js のエラーをそのまま投げ、`handleSupabaseError` のコード分類で汎用メッセージになる
+
+### Fixed
+
+- **請求編集で更新に失敗すると入力内容が消え、失敗の理由も分からなかった問題**（F-ACC-001、`src/app/(main)/accounting/invoices/[invoiceId]/edit/page.tsx`）: 送信時の catch がエラーを捨てて「請求の更新に失敗しました」をページ全体のエラー表示（`ErrorDisplay`）として出していたため、フォームが消えて入力をやり直す必要があった。送信エラー用の `submitError` を読み込みエラー（`error`）と分け、フォームを残したまま「請求を更新」ボタンの直上に `getErrorMessage(err)` の内容を表示する（`role="alert"`、`text-sm text-red-600`。投稿編集ページと同じ表示）。送信を始めるたびに前回のエラーは消す
+- **請求の更新が途中で失敗すると本体と明細が食い違っていた問題**（F-ACC-001）: 上記の RPC 化により、本体の更新・明細の削除・明細の作成のどこで失敗しても何も変更されない（例: 明細の insert が失敗して明細が消えたままになる、本体だけ更新されて明細は古いまま、が起きない）
+- **日付入力の初期値が UTC の今日になっていた問題**（F-ACC-002 / F-ACC-003 / F-KIDS-004 / F-KIDS-007 / F-KIDS-009）: `new Date().toISOString().split("T")[0]`（または `.slice(0, 10)`）は UTC の日付のため、JST の 0:00〜9:00 には前日になっていた。既存の `formatJstDateInput(new Date())`（`src/lib/utils/datetime.ts`）に置き換えた。対象は次の7か所
+  - 入金記録（`src/app/(main)/accounting/payments/page.tsx`）の入金日: 初期値と送信後のリセット
+  - 収支台帳（`src/app/(main)/accounting/ledger/page.tsx`）の日付: 初期値と送信後のリセット
+  - 表彰の作成（`src/app/(main)/kids/awards/create/page.tsx`）の `awarded_at`
+  - チームチャレンジの作成（`src/app/(main)/kids/team-challenge/page.tsx`）の `start_date`
+  - ベストプレーの手動追加（`src/app/(main)/kids/best-plays/page.tsx`）で試合を選ばなかったときの日付
+  - 対象外（変更なし）: 週間ランキングの cron（`src/app/api/cron/weekly-ranking/route.ts`。集計期間の計算で、実行時刻〔月曜 09:00 UTC = 18:00 JST〕では UTC と JST の日付が一致する）、`src/lib/utils/recurrence.ts`（JST の壁時計の Date から ID を作る処理）、`src/lib/supabase/milestones.ts`（記念日の計算で「今日」ではない）
+
+### Security
+
+- **請求まわりの会計担当向けポリシーに在籍条件を追加**（F-ACC-001 / F-ACC-002、`supabase/migrations/20260923000004_accounting_rls_active_member.sql`、ADR-0055）: `invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update` / `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `payments_select_admin_treasurer` / `payments_insert` / `payments_update` の8本の `team_members` サブクエリに `AND is_active = true` を追加し、`TO authenticated` を付けた。ロール条件（`permission_group IN ('director', 'treasurer') OR is_admin = true`、`team_id` 一致）は変えていない。これで、退団済み・承認待ち（`is_active = false`）の行しか持たないユーザーは、その行が会計担当でも請求・明細・入金を閲覧・作成・更新できない。ADR-0054 で残っていた「`invoice_items_delete` だけ在籍条件があるため、退団済みの監督・会計が編集すると本体の変更だけが残ってエラーになる」状態も解消した（本体・明細の条件が揃い、RPC 化で部分更新も起きない）
+  - 変更前の本番の定義は `20260403000001` と同じで、すべて `roles = {public}` だった。anon は `auth.uid()` が NULL でサブクエリが一致しないため、`TO authenticated` による実質的な挙動の変化はない
+  - UPDATE の2本（`invoices_update` / `payments_update`）は従来どおり WITH CHECK を付けない（USING が更新後の行のチェックにも使われる挙動を維持）
+  - 対象外（変更なし）: 保護者本人向けの `invoices_select_own` / `invoice_items_select_own` / `payments_select_own`、`invoice_items_delete`（`20260923000003` で在籍条件あり）、`fee_settings` / `ledger_entries` のポリシー
+- **`update_invoice_with_items` の権限**（ADR-0056）: `SECURITY INVOKER` で呼び出したユーザーの RLS（`invoices_update` / `invoice_items_delete` / `invoice_items_insert` など）をそのまま効かせ、関数内で権限判定を重複実装しない。`SET search_path = pg_catalog, public` で search_path を固定。EXECUTE は `authenticated` のみ（Supabase の既定の権限で付与される `anon` と PUBLIC から明示的に剥がした）
+
+### 検証
+
+- ローカルの使い捨て PostgreSQL 16 に、本番の変更前と同じポリシー（`20260403000001` の定義と `20260923000003`）を再現してから `20260923000004` → `20260923000005` を2回ずつ適用し、冪等であることを確認した。退団済みの会計・退団済みのサイト管理者・保護者本人・他チームの会計・anon の拒否、支払済みの拒否、`p_items` が NULL / 配列 / 空配列 / 配列以外のときの動作、明細の insert 失敗時と削除件数の不一致時に本体の更新ごとロールバックされることを確認した
+- 本番では下記「本番適用」のとおり確認した
+
+### 本番適用（2026-09-23 実施済み）
+
+- [x] `20260923000004_accounting_rls_active_member.sql` — Claude Code が Supabase MCP の `apply_migration` で適用済み。`pg_policies` で対象の8本すべてに `is_active = true` と `{authenticated}` が入り、保護者本人向けの `_own` 3本は変わっていないことを確認。適用前に、在籍条件の追加で権限を失う人（退団済みの director / treasurer / is_admin）が 0 人であることを確認
+- [x] `20260923000005_update_invoice_with_items.sql` — 同じく `apply_migration` で適用済み（`20260923000004` の後）。関数本文の md5 がリポジトリのファイルと一致すること、`SECURITY INVOKER` であること、anon が EXECUTE できないことを確認。本番で「在籍中の会計が同じ内容で更新 → 明細 1 件 → 1 件」と「支払済みの請求は P0001 で拒否」を確認し、確認後に例外で強制的にロールバックした（データの変化なし）
+- 適用後に `main` へ push する（`update_invoice_with_items` が無い環境では PostgREST が関数を見つけられず〔PGRST202〕、請求の更新がすべて失敗するため、関数の適用が先）
+
+### 既知の課題（本コミット群のスコープ外）
+
+- **請求の編集・キャンセル権限の食い違い（ユーザーの判断待ち）**: 要件定義書・画面・RLS の三者で、請求を操作できるロールが一致していない。どれに揃えるかの結論が出ていないため、要件定義書・コード・RLS のいずれも変更していない
+  - 要件定義書 §2.2 の権限マトリクス「会費設定・請求作成」: サイト管理者 / 会長 / 副会長 / 会計（監督は「-」）
+  - 要件定義書 §5.1: 「会計データ（invoices, payments, ledger_entries）は会計・会長・監督ロールのみ書き込み可」（§2.2 のマトリクスと食い違う）
+  - 画面: 請求詳細（`src/app/(main)/accounting/invoices/[invoiceId]/page.tsx`）の編集・キャンセルボタンと請求編集ページの `canEdit`、およびメニューの「会計」の表示に使う `usePermission.canManageFees` は president / vice_president / treasurer（+ is_admin）。一方、請求作成（`invoices/create`）・会費設定（`fees`）・入金記録（`payments`）の各ページは director / treasurer（+ is_admin）
+  - RLS（`invoices_*` / `invoice_items_*` / `payments_*`）: 在籍中の director / treasurer / is_admin
+  - 結果として、会長・副会長は編集・キャンセルボタンが出るが、保存すると「請求が見つかりません（権限がない可能性があります）」（今回のエラー表示の改善で理由は画面に出るようになった）、キャンセルは RLS で失敗する。監督は RLS 上は更新できるのに、請求詳細に編集・キャンセルボタンが出ない
+- `fee_settings_*` / `ledger_entries_*` のポリシーは今回の対象外で、リポジトリの定義（`20260403000001`）では在籍条件がない（本番の定義はこの作業では確認していない）
+- 第2弾の既知の課題のうち、請求の取得・更新・キャンセルが `invoiceId` だけで対象を決めている点（`update_invoice_with_items` も同じ。他チームの請求は RLS で遮断される）、`formatJstDateSlash` が `null` / `undefined` を受け取れない点、カレンダーの `getEventAttendanceCounts` の件数上限は引き続き未対応
+
+---
+
 ## [Unreleased] - 2026-09-23 第2弾（請求の日付書式・`invoice_items` の DELETE ポリシー・カレンダーのフィルタ表記と父の人数の切替の移動）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `3b5473d`（請求の日付書式）/ `52c1e13`（`invoice_items` の DELETE ポリシー）/ `20a7901`（カレンダーのフィルタ表記・父の人数の移動）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。
@@ -37,6 +95,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [x] 2026-09-21 セクションの `20260921000001_practice_game_umpire_roles.sql` — 適用済み（2026-09-21 適用。2026-09-23 に Claude Code が読み取り専用で `supabase_migrations.schema_migrations` の version `20260921112543`〔name `practice_game_umpire_roles`〕と `event_attendances.can_plate_umpire` / `can_base_umpire` の存在を確認。2026-09-21 セクションと前セクションのチェックリストも更新）
 
 ### 既知の課題（本PRのスコープ外）
+
+> **2026-09-23 第3弾で更新: 以下のうち、請求編集ページのエラー表示（1件目）、`invoices_*` ほかの在籍条件（4件目）、`updateInvoice` のトランザクション化（5件目）、入金記録・収支台帳の日付の初期値（8件目）は解消済み。** 請求の編集ボタンの表示条件と RLS の食い違い（2件目）はユーザーの判断待ち。詳細は [Unreleased] - 2026-09-23 第3弾セクションおよび ADR-0055 / ADR-0056 を参照。
 
 - 請求編集ページ（`src/app/(main)/accounting/invoices/[invoiceId]/edit/page.tsx`）の catch はエラー内容を捨てて「請求の更新に失敗しました」をページ全体のエラーとして出すため、`updateInvoice` の削除件数の検証で失敗した理由（「既存の明細を削除できませんでした」）が画面に出ず、フォームにも戻れない
 - 請求詳細・編集ページの `canEdit`（president / vice_president / treasurer + is_admin）と RLS（`invoices_update` は director / treasurer / is_admin）が一致しない。会長・副会長は編集・キャンセルボタンが出るのに更新が失敗し、監督は RLS 上は更新できるのにボタンが出ない
