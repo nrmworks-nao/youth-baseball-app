@@ -10,7 +10,14 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getEvents, getEventAttendanceCounts } from "@/lib/supabase/queries/events";
+import { supabase } from "@/lib/supabase/client";
+import {
+  getEvents,
+  getEventAttendanceCounts,
+  getMyChildren,
+  getMyAttendingEventIds,
+  getChildrenAttendingEventIds,
+} from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { expandRecurringEvents } from "@/lib/utils/recurrence";
 import {
@@ -30,6 +37,17 @@ import { CreateEventModal } from "@/components/features/calendar/create-event-mo
 import type { Event } from "@/types";
 
 type ViewMode = "month" | "list";
+
+/** 表示フィルタ（すべて / 自分が参加する予定のみ / 子供が参加する予定のみ） */
+type CalendarFilter = "all" | "mine" | "children";
+
+const CALENDAR_FILTERS: readonly CalendarFilter[] = ["all", "mine", "children"];
+
+const CALENDAR_FILTER_LABELS: Record<CalendarFilter, string> = {
+  all: "すべて",
+  mine: "自分のみ",
+  children: "子供のみ",
+};
 
 
 function formatTime(dateStr: string) {
@@ -120,6 +138,14 @@ function CalendarPageInner() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // 表示フィルタ（すべて / 自分のみ / 子供のみ）
+  const [calendarFilter, setCalendarFilter] = useState<CalendarFilter>("all");
+  // 自分が「参加」回答したイベント ID / 自分の子供が「参加」のイベント ID（いずれも親イベントの ID）
+  const [myEventIds, setMyEventIds] = useState<Set<string>>(() => new Set());
+  const [childrenEventIds, setChildrenEventIds] = useState<Set<string>>(() => new Set());
+  // 自分に子供（選手）が紐づいているか（「子供のみ」の空状態メッセージの出し分け用）
+  const [hasChildren, setHasChildren] = useState(false);
+
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
@@ -128,13 +154,32 @@ function CalendarPageInner() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getEvents(currentTeam.id);
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error("ログインが必要です");
+
+      const [data, children] = await Promise.all([
+        getEvents(currentTeam.id),
+        getMyChildren(user.id, currentTeam.id),
+      ]);
       setEvents(data);
-      // 参加人数を一括取得
-      if (data.length > 0) {
-        const counts = await getEventAttendanceCounts(data.map((e) => e.id));
-        setAttendanceCounts(counts);
-      }
+      const childPlayerIds = children
+        .map((c) => c.player_id)
+        .filter((id): id is string => id !== null);
+      setHasChildren(childPlayerIds.length > 0);
+
+      // 参加人数と、表示フィルタ用の「参加」イベント ID を一括取得
+      const [counts, mine, ofChildren] = await Promise.all([
+        data.length > 0
+          ? getEventAttendanceCounts(data.map((e) => e.id))
+          : Promise.resolve({}),
+        getMyAttendingEventIds(currentTeam.id, user.id),
+        getChildrenAttendingEventIds(currentTeam.id, childPlayerIds),
+      ]);
+      setAttendanceCounts(counts);
+      setMyEventIds(mine);
+      setChildrenEventIds(ofChildren);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -176,13 +221,36 @@ function CalendarPageInner() {
     return eventYear === year && eventMonth === month + 1;
   });
 
+  // 表示フィルタを適用（月表示・リスト表示で共通）。
+  // 繰り返しイベントの occurrence は parent_event_id に元イベントの ID を持ち、
+  // 出欠回答は元イベントの ID で保存されるため、親の ID で照合する
+  const isFilterActive = calendarFilter !== "all";
+  const filteredMonthEvents = isFilterActive
+    ? monthEvents.filter((e) => {
+        const baseId = e.parent_event_id ?? e.id;
+        return calendarFilter === "mine"
+          ? myEventIds.has(baseId)
+          : childrenEventIds.has(baseId);
+      })
+    : monthEvents;
+
+  // フィルタ適用後に 0 件のときの空状態メッセージ（フィルタなし・該当ありは null）
+  const filterEmptyMessage =
+    !isFilterActive || filteredMonthEvents.length > 0
+      ? null
+      : calendarFilter === "children" && !hasChildren
+        ? "お子さんが登録されていないため、表示できる予定はありません"
+        : calendarFilter === "mine"
+          ? "この月に自分が参加する予定はありません"
+          : "この月に子供が参加する予定はありません";
+
   // リスト表示用: 過去の予定を非表示にする場合は今日以降のみ
   const listEvents = showPastEvents
-    ? monthEvents
-    : monthEvents.filter((e) => !isPastEvent(e.start_at));
+    ? filteredMonthEvents
+    : filteredMonthEvents.filter((e) => !isPastEvent(e.start_at));
 
   const getEventsForDay = (day: number) => {
-    return monthEvents.filter((e) => getJstParts(e.start_at).day === day);
+    return filteredMonthEvents.filter((e) => getJstParts(e.start_at).day === day);
   };
 
   const openCreateModal = (initialDate = "") => {
@@ -263,6 +331,30 @@ function CalendarPageInner() {
             <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
           </svg>
         </button>
+      </div>
+
+      {/* 表示フィルタ（すべて / 自分のみ / 子供のみ）。月表示・リスト表示で共通 */}
+      <div
+        role="group"
+        aria-label="表示する予定の絞り込み"
+        className="flex gap-2 overflow-x-auto bg-white px-4 pb-2"
+      >
+        {CALENDAR_FILTERS.map((filter) => (
+          <button
+            key={filter}
+            type="button"
+            aria-pressed={calendarFilter === filter}
+            onClick={() => setCalendarFilter(filter)}
+            className={cn(
+              "flex-shrink-0 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-medium transition-colors",
+              calendarFilter === filter
+                ? "bg-green-600 text-white"
+                : "bg-gray-100 text-gray-600"
+            )}
+          >
+            {CALENDAR_FILTER_LABELS[filter]}
+          </button>
+        ))}
       </div>
 
       {/* 過去の予定トグル（リスト表示のみ） */}
@@ -369,13 +461,18 @@ function CalendarPageInner() {
               );
             })}
           </div>
+          {filterEmptyMessage && (
+            <p className="py-4 text-center text-sm text-gray-400">{filterEmptyMessage}</p>
+          )}
         </div>
       )}
 
       {/* リスト表示 */}
       {viewMode === "list" && (
         <div className="space-y-2 p-4">
-          {monthEvents.length === 0 ? (
+          {filterEmptyMessage ? (
+            <p className="py-8 text-center text-sm text-gray-400">{filterEmptyMessage}</p>
+          ) : filteredMonthEvents.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">予定はありません</p>
           ) : listEvents.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">

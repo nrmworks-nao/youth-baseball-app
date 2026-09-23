@@ -2,6 +2,7 @@ import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
 import { stripExif } from "@/lib/utils/image-resize";
 import { getJstStartOfToday } from "@/lib/utils/datetime";
+import { ATTENDING_DB_STATUSES } from "@/lib/utils/attendance-status";
 import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
 
 /** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
@@ -499,7 +500,7 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
     .from("event_attendances")
     .select("event_id, player_id, user_id, status")
     .in("event_id", eventIds)
-    .in("status", ["present", "attend"]);
+    .in("status", [...ATTENDING_DB_STATUSES]);
 
   if (error) throw error;
   if (!data) return {};
@@ -522,6 +523,48 @@ export async function getEventAttendanceCounts(eventIds: string[]) {
     }
   }
   return counts;
+}
+
+/**
+ * カレンダー表示フィルタ「自分のみ」用: 自分が「参加」回答したイベント ID の集合
+ *
+ * 保護者自身の回答行（user_id = 自分 かつ player_id なし）だけを対象にする。
+ * 保護者が子供の代理で回答した行（player_id あり）は含めない。
+ * 出欠は繰り返しイベントでも元イベント（親）の ID で保存されるため、返す ID は親イベントの ID。
+ */
+export async function getMyAttendingEventIds(
+  teamId: string,
+  userId: string
+): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("event_attendances")
+    .select("event_id")
+    .eq("team_id", teamId)
+    .eq("user_id", userId)
+    .is("player_id", null)
+    .in("status", [...ATTENDING_DB_STATUSES]);
+  if (error) throw error;
+  return new Set(((data ?? []) as { event_id: string }[]).map((r) => r.event_id));
+}
+
+/**
+ * カレンダー表示フィルタ「子供のみ」用: 指定した選手（自分の子供）が「参加」のイベント ID の集合
+ *
+ * playerIds が空（子供が紐づいていない）の場合は空集合を返す。
+ */
+export async function getChildrenAttendingEventIds(
+  teamId: string,
+  playerIds: string[]
+): Promise<Set<string>> {
+  if (playerIds.length === 0) return new Set();
+  const { data, error } = await supabase
+    .from("event_attendances")
+    .select("event_id")
+    .eq("team_id", teamId)
+    .in("player_id", playerIds)
+    .in("status", [...ATTENDING_DB_STATUSES]);
+  if (error) throw error;
+  return new Set(((data ?? []) as { event_id: string }[]).map((r) => r.event_id));
 }
 
 /** 出欠集計のグループ別（選手 / 監督・コーチ / 保護者）内訳 */
