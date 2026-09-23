@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第5弾（`canViewLedger` の定数化・PC サイドバーの表示条件をメニューに統一・会費設定の閲覧に在籍条件）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `85b43ed`（`canViewLedger` の定数化・サイドバーの表示条件）/ `2468b71`（会費設定の閲覧の在籍条件）/ `409ee65`（CLAUDE.md の会計データの記述）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。第4弾の「既知の課題」のうち4件を解消した（同セクションに注記）。
+
+### Changed
+
+- **`canViewLedger` を `ACCOUNTING_MANAGER_GROUPS` で判定**（F-ACC-003、`src/hooks/usePermission.ts`、ADR-0058）: 同じ4ロール（director / president / vice_president / treasurer）の直書きをやめ、`hasPermission(ACCOUNTING_MANAGER_GROUPS)` にした（結果は変わらない）。これで `usePermission` の会計の判定（`canManageFees` / `canRecordPayments` / `canViewLedger`、およびそれらを使う `canManageAccounting`）はすべて定数を使う。`src/lib/utils/roles.ts` の `ACCOUNTING_MANAGER_GROUPS` の JSDoc に「`canViewLedger` と PC サイドバーの『会計』の表示にも使う」を追記した
+- **PC サイドバーの表示条件をメニューに揃えた**（`src/app/(main)/layout.tsx`、ADR-0058）: `SIDEBAR_ITEMS` の型に `visible?: (permission: ReturnType<typeof usePermission>) => boolean` を追加し、`MainLayout` で `usePermission` を呼んで、`requiredPermissions`（`hasPermission` で判定）と `visible` の両方を評価する（両方を指定した項目は両方を満たすときだけ表示）。`requiredPermissions` の判定を `hasPermission` に変えたのは、メニュー（`canManageInterTeam` など）とまったく同じ関数で判定するため（`team_members.permission_group` は NOT NULL のため、従来の直接の判定と結果は同じ）
+  - サイドバー（`SIDEBAR_ITEMS`）とメニュー（`src/app/(main)/menu/page.tsx` の `MENU_ITEMS`）の共通項目を突き合わせた結果、食い違いは次の2件で、いずれもメニュー側の条件に揃えた
+    - 会計（`/accounting`）: サイドバーは条件なし（全員に表示）→ `requiredPermissions: ACCOUNTING_MANAGER_GROUPS`（メニューは `canViewLedger() || canManageFees()` で、どちらも同じ5ロール）
+    - チーム設定（`/settings`）: サイドバーは条件なし（全員に表示）→ `visible: (p) => p.canManageSettings() || p.canManageMembersPage()`（メニューと同じ関数。権限グループの一覧では表せないため `visible` で判定）
+  - チーム検索（`/teams/search`）はサイドバーの `requiredPermissions: INTER_TEAM_PERMISSION_GROUPS` とメニューの `canManageInterTeam()` で一致、ほかの9項目（メンバー / 試合 / キッズ / アルバム / ランキング / ショップ / バグ報告 / 対戦成績 / マイページ）はどちらも条件なしで一致していたため変更していない
+  - 片方にしかない項目は追加・削除していない（サイドバーのみ: ホーム / カレンダー / 連絡〔モバイルでは下部タブにある〕、メニューのみ: チーム間メッセージ / 練習試合）
+- **CLAUDE.md のセキュリティ要件**: 「会計データは会計・会長・監督ロールのみ書き込み可」を、要件定義書 5.1 と同じ内容（会計データの書き込みと管理用の閲覧は在籍中のサイト管理者・監督・会長・副会長・会計のみ）に改めた（`409ee65`。ユーザーの未コミットの変更とは別の箇所だけをコミット）
+
+### Security
+
+- **会費設定のチーム全員向け SELECT に在籍条件を追加**（F-ACC-001、`supabase/migrations/20260923000007_fee_settings_select_active_member.sql`、ADR-0058）: `fee_settings_select_team` を `DROP POLICY IF EXISTS` → `CREATE POLICY` で作り直し、`FOR SELECT TO authenticated`、`team_id IN (SELECT team_members.team_id FROM team_members WHERE team_members.user_id = auth.uid() AND team_members.is_active = true)` にした。ロール条件は付けない（在籍中のチームメンバー全員向けのまま）。変更前は在籍条件なし・`roles = {public}` で、退団済み・承認待ち（`is_active = false`）の行しか持たないユーザーもそのチームの会費設定を閲覧できた
+  - `fee_settings` 自身にも `is_active` 列（会費設定の有効・無効）があるため、読み違えを防ぐようサブクエリの列を `team_members.` で修飾した（無効な会費設定の行も、在籍中のメンバーには従来どおり見える）
+  - 会費設定を読むのは請求作成（`invoices/create`）と会費設定（`fees`）の画面だけで、どちらも会計の5ロール向けの画面のため、変化は退団済み・承認待ちのメンバーが会費設定を閲覧できなくなることだけ。会計担当の登録・更新（`.select().single()` で結果を受け取る）もこのポリシーで通る
+  - anon は `auth.uid()` が NULL で元々どの行にも一致しないため、`TO authenticated` による実質的な変化はない
+
+### 検証
+
+- ローカルの使い捨て PostgreSQL 16（`20260923000006` まで適用した本番相当の状態）に `20260923000007` を2回適用し、冪等であることを確認した。適用後、会費設定が見えるのは在籍中の保護者・コーチ・部長・会計の5ロール（2件中2件）で、退団済みの会長・副会長・他チームのユーザー・anon は0件（適用前は退団済みの2人にも2件見えていた）。会計担当の登録（`RETURNING` 付き）は適用後も成功し、`fee_settings` のポリシーは3本のまま
+- 本番では下記「本番適用」のとおり確認した
+
+### 本番適用（2026-09-23 実施済み）
+
+- [x] `20260923000007_fee_settings_select_active_member.sql` — Claude Code が Supabase MCP の `apply_migration` で適用済み（`20260923000006` の後）。`pg_policies` で `fee_settings` のポリシーは3本（`fee_settings_select_team` / `fee_settings_insert` / `fee_settings_update`）のみで、`fee_settings_select_team` は `{authenticated}`・`team_members.is_active = true`・ロール条件なしであることを確認。本番で在籍中の保護者には会費設定が2件中2件見え、anon は0件であることを確認した（確認後に例外で取り消し）
+
+### 備考（reviewer の Info）
+
+- サイドバーの「会計」は `requiredPermissions`（`ACCOUNTING_MANAGER_GROUPS`）で判定し、メニューの「会計」と `/accounting` のガードは `canManageAccounting` 相当（`canViewLedger() || canManageFees()`）で判定している。現在はどちらも同じ集合（5ロール）だが、将来 `canViewLedger` だけを変えるとサイドバーとメニュー・ガードの表示条件がずれる
+
+### 既知の課題（本コミット群のスコープ外）
+
+- 要件定義書 3.9 の見出し「F-ACC-001: 会費設定・請求作成」は機能名のため引き続き据え置き（2.2 のマトリクスの行名は「会費設定・請求の作成・編集・キャンセル」）
+- 第3弾の既知の課題のうち、請求の取得・更新・キャンセルが `invoiceId` だけで対象を決めている点、`formatJstDateSlash` が `null` / `undefined` を受け取れない点、カレンダーの `getEventAttendanceCounts` の件数上限は引き続き未対応
+
+---
+
 ## [Unreleased] - 2026-09-23 第4弾（会費設定・請求・入金記録・収支台帳の権限を5ロールに統一）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `a0d8b47`（UI・RLS・要件定義書）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。第3弾の「既知の課題」の1件目（請求の編集・キャンセル権限の食い違い）を、ユーザーの決定により解消した（同セクションに注記）。
@@ -46,6 +88,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [x] `20260923000006_accounting_manager_roles.sql` — Claude Code が Supabase MCP の `apply_migration` で適用済み（`20260923000005` の後）。適用前に、在籍条件の追加で権限を失う人（退団済みの director / president / vice_president / treasurer / is_admin）が 0 人であることを確認。適用後、`pg_policies` で5テーブル計18本のうち対象の14本すべてが `{authenticated}`・`team_members.is_active = true`・5ロールになり、`_own` の3本と `fee_settings_select_team` は変わっていないことを確認。実在の会長・副会長（在籍中・非管理者）として、請求の閲覧（2件）・`update_invoice_with_items`・`payments` の INSERT・`ledger_entries` の INSERT・請求の status 更新がすべて成功し、コーチは閲覧 0 件・RPC は「請求が見つかりません」・`payments` の INSERT は 42501 で拒否されることを確認した。確認後に例外で強制的にロールバックした（テストデータの残存なし、請求の status・`updated_at` の変化なし）
 
 ### 既知の課題（本コミットのスコープ外）
+
+> **2026-09-23 第5弾で更新: 以下の1〜4件目（`fee_settings_select_team` の在籍条件、PC サイドバーの「会計」リンクの常時表示、`canViewLedger` の直書き、`CLAUDE.md` の会計データの記述）は解消済み。** 5件目（要件定義書 3.9 の見出し）は据え置き、6件目は引き続き未対応。詳細は [Unreleased] - 2026-09-23 第5弾セクションおよび ADR-0058 を参照。
 
 - `fee_settings_select_team`（チームメンバー全員向けの SELECT）に在籍条件がなく（`roles = {public}`）、退団済み・承認待ちのメンバーも会費設定を閲覧できる
 - PC のサイドバー（`src/app/(main)/layout.tsx` の「会計」リンク）は権限に関係なく常に表示される（遷移先の会計ページは `canManageAccounting` で判定し、権限がなければトップへ戻すため、閲覧はできない）

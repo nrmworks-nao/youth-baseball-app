@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-09-23 第4弾（ADR-0057 を追加。会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳を、サイト管理者・監督・会長・副会長・会計の5ロールに統一し、画面の判定は `roles.ts` の `ACCOUNTING_MANAGER_GROUPS` に集約、RLS はポリシー名を変えずに条件だけ揃える〔ADR-0055 の決定2を置き換え〕）。前回更新 2026-09-23 第3弾（ADR-0055・0056 を追加。請求まわりの会計担当向けポリシーにロール条件を変えずに在籍条件を足す〔権限の食い違いはユーザーの判断待ち〕。請求の更新は DB 関数 `update_invoice_with_items`〔SECURITY INVOKER〕で1トランザクションにし、業務エラーは P0001 と日本語メッセージで返して画面にそのまま出す〔ADR-0054 の決定2・3を置き換え〕）
+> 最終更新: 2026-09-23 第5弾（ADR-0058 を追加。`canViewLedger` も `ACCOUNTING_MANAGER_GROUPS` で判定し、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する。会費設定のチーム全員向け SELECT に在籍条件を付ける。ADR-0057 のデメリット欄に解消済みの注記を追加）。前回更新 2026-09-23 第4弾（ADR-0057 を追加。会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳を、サイト管理者・監督・会長・副会長・会計の5ロールに統一し、画面の判定は `roles.ts` の `ACCOUNTING_MANAGER_GROUPS` に集約、RLS はポリシー名を変えずに条件だけ揃える〔ADR-0055 の決定2を置き換え〕）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -1671,6 +1671,7 @@ ADR-0054 で `invoice_items_delete` だけに在籍条件（`is_active = true`�
 
 - **メリット**: 要件定義書・画面・RLS の会計のロールが一致し、「ボタンは出るのに保存で失敗する」「RLS では許可されているのにボタンが出ない」がなくなる。画面側のロールは1つの定数に集約され、RLS との対応がコメントで追える。会計の5テーブルすべての管理用ポリシーで、在籍条件と `TO authenticated` が揃う。
 - **デメリット**: 会計のロールを変えるときは、定数・RLS（新しいマイグレーション）・要件定義書の3か所を同時に直す必要がある（DB とアプリで定義を共有する仕組みはない）。`canViewLedger` は定数を使わず同じ4ロールを直書きしたまま（結果は同じだが修正箇所が1つ増える）。ポリシー名 `*_select_admin_treasurer` が中身と合わない。`fee_settings_select_team` には在籍条件がなく、退団済み・承認待ちのメンバーも会費設定を閲覧できる。`CLAUDE.md` のセキュリティ要件（「会計・会長・監督ロールのみ書き込み可」）は、ユーザーの未コミットの変更があるため今回は直していない。
+  > **2026-09-23 第5弾の注記**: 上記のうち、`canViewLedger` の直書き・`fee_settings_select_team` の在籍条件・`CLAUDE.md` のセキュリティ要件の記述は解消済み（ADR-0058、CHANGELOG 第5弾）。ポリシー名 `*_select_admin_treasurer` と中身のずれ、会計のロールを定数・RLS・要件定義書の3か所で直す必要がある点は残っている。
 - **代替案**: 要件定義書 2.2 のマトリクスどおり監督を外す（監督は RLS 上これまで操作できており、運用中の権限を取り上げることになる。ユーザーの決定と異なる）。収支台帳だけ従来の director / treasurer のままにする（会長・副会長が入金を記録すると、台帳への計上で失敗して入金だけが残る）。ポリシーを新しい名前（例: `*_select_accounting_manager`）で作り直す（名前は正確になるが、過去の冪等ファイルの再実行で旧ポリシーが並存する）。ロール判定を DB 関数（例: `is_accounting_manager(team_id)`）に閉じ込めてポリシーから呼ぶ（条件の重複は減るが、今回の変更の範囲を超える）。
 
 ### 関連
@@ -1679,3 +1680,40 @@ ADR-0054 で `invoice_items_delete` だけに在籍条件（`is_active = true`�
 - ADR-0056（請求更新の RPC。SECURITY INVOKER のため本 ADR のポリシーで判定される）
 - ADR-0054（`invoice_items_delete`。本 ADR でロールを5ロールに変更）
 - `src/lib/utils/roles.ts` の `canManageMembersRole`（UI・API・RLS のロール条件を1か所にまとめる同じパターン）
+
+---
+
+## ADR-0058: `canViewLedger` と PC サイドバーの表示条件もメニューと同じ `usePermission` の関数・定数で判定し、会費設定のチーム全員向け SELECT に在籍条件を付ける
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+ADR-0057 で会計のロールを5ロールに統一し、`canManageFees` / `canRecordPayments` は `ACCOUNTING_MANAGER_GROUPS` で判定するようにしたが、次の点が残っていた（ADR-0057 のデメリット、CHANGELOG 第4弾の既知の課題）。
+
+- `usePermission.canViewLedger` は定数を使わず、同じ4ロールを直書きしていた（結果は同じだが、ロールを変えるときに修正箇所が1つ増える）。
+- PC サイドバー（`src/app/(main)/layout.tsx` の `SIDEBAR_ITEMS`）は、項目ごとの表示条件を `requiredPermissions`（権限グループの一覧）でしか表せず、「会計」と「チーム設定」は条件なしで全員に表示されていた。モバイルのメニュー（`src/app/(main)/menu/page.tsx` の `MENU_ITEMS`）は、それぞれ `canViewLedger() || canManageFees()`、`canManageSettings() || canManageMembersPage()` で出し分けている。遷移先のページには権限のガードがあるため閲覧はできないが、PC では押すとトップへ戻されるリンクが全員に見えていた。「チーム設定」の条件（サイト管理者、またはメンバー管理のできるロール）は権限グループの一覧だけでは表せない。
+- `fee_settings_select_team`（会費設定のチーム全員向け SELECT）は在籍条件がなく `roles = {public}` のままで、退団済み・承認待ちの行しか持たないユーザーも会費設定を閲覧できた。
+
+### 決定
+
+1. `canViewLedger` を `hasPermission(ACCOUNTING_MANAGER_GROUPS)` にする。`usePermission` の会計の判定はすべて定数を使う。
+2. サイドバーの項目に `visible?: (permission: ReturnType<typeof usePermission>) => boolean` を追加し、権限グループの一覧で表せない条件はメニューと同じ `usePermission` の関数で判定する。`MainLayout` で `usePermission` を呼び、`requiredPermissions`（`hasPermission` で判定）と `visible` の両方を評価する。両方を指定した項目は両方を満たすときだけ表示する。
+   - 会計: `requiredPermissions: ACCOUNTING_MANAGER_GROUPS`
+   - チーム設定: `visible: (p) => p.canManageSettings() || p.canManageMembersPage()`
+   - `requiredPermissions` の判定は、従来の `includes` による直接の判定から `hasPermission` に変える（メニューと同じ関数にするため。`team_members.permission_group` は NOT NULL のため結果は同じ）。
+3. サイドバーとメニューの項目の過不足（サイドバーのみ: ホーム / カレンダー / 連絡、メニューのみ: チーム間メッセージ / 練習試合）は今回変えない。表示条件だけを揃える。
+4. `20260923000007_fee_settings_select_active_member.sql` で `fee_settings_select_team` を作り直し、在籍条件（`team_members.is_active = true`）と `TO authenticated` を付ける。ロール条件は付けない（在籍中のチームメンバー全員向けのまま）。`fee_settings` 自身の `is_active` 列（会費設定の有効・無効）と取り違えないよう、サブクエリの列は `team_members.` で修飾する。
+
+### 結果
+
+- **メリット**: 会計の権限の画面側の定義が `ACCOUNTING_MANAGER_GROUPS` の1か所になり、ロールを変えるときの修正箇所は定数・RLS・要件定義書の3か所に減る。PC とモバイルで、同じユーザーに見えるナビゲーションの項目が一致する（片方にしかない項目を除く）。会計の5テーブルのポリシーは、保護者本人向けの `*_select_own` を除いてすべて在籍条件付き・`TO authenticated` になる。
+- **デメリット**: サイドバーの「会計」は `requiredPermissions`（`ACCOUNTING_MANAGER_GROUPS`）で判定し、メニューの「会計」と `/accounting` のガードは `canManageAccounting` 相当（`canViewLedger() || canManageFees()`）で判定しているため、今は同じ集合でも、将来 `canViewLedger` だけを変えるとずれる（reviewer の Info）。`MainLayout` が `usePermission` を呼ぶようになり、ナビゲーションの表示が `usePermission` の関数の変更の影響を受ける（メニューと同じ挙動になることが目的なので意図どおり）。サイドバーとメニューの項目の過不足は残る。
+- **代替案**: サイドバーの「会計」も `visible: (p) => p.canViewLedger() || p.canManageFees()` にする（メニューと完全に同じ式になるが、ユーザーの指定により定数の `requiredPermissions` を使った）。サイドバーとメニューの項目定義を1つの配列に統合する（表示条件のずれは原理的になくなるが、項目の過不足やレイアウトの違いの整理が必要で今回の範囲を超える）。`fee_settings_select_team` にも会計の5ロールの条件を付ける（会費設定を読む画面は現状5ロール向けだけだが、チーム全員向けという既存ポリシーの意味を変えることになり、今回の変更〔在籍条件の追加〕の範囲を超える）。
+
+### 関連
+
+- ADR-0057（会計の5ロール統一。本 ADR でデメリットのうち `canViewLedger` の直書き・`fee_settings_select_team` の在籍条件を解消）
+- ADR-0055（請求まわりの在籍条件）
+- `src/lib/utils/roles.ts` の `ACCOUNTING_MANAGER_GROUPS`
