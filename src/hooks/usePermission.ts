@@ -2,7 +2,12 @@
 
 import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
-import { canManagePlayersRole, canManageMembersRole, canPostRole } from "@/lib/utils/roles";
+import {
+  ACCOUNTING_MANAGER_GROUPS,
+  canManagePlayersRole,
+  canManageMembersRole,
+  canPostRole,
+} from "@/lib/utils/roles";
 
 // チーム間連携管理権限のロールセット（canManageInterTeam と同期）
 export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "president", "vice_president"];
@@ -81,14 +86,15 @@ export function usePermission(
     return hasPermission(INTER_TEAM_PERMISSION_GROUPS);
   }, [hasPermission]);
 
-  // 会費管理権限
+  // 会費管理権限（会費設定・請求の作成・編集・キャンセル）
+  // ロールは roles.ts の ACCOUNTING_MANAGER_GROUPS に集約（RLS の 20260923000006 と一致させる）
   const canManageFees = useCallback((): boolean => {
-    return hasPermission(["president", "vice_president", "treasurer"]);
+    return hasPermission(ACCOUNTING_MANAGER_GROUPS);
   }, [hasPermission]);
 
-  // 入金記録権限
+  // 入金記録権限（ロールは canManageFees と同じ ACCOUNTING_MANAGER_GROUPS）
   const canRecordPayments = useCallback((): boolean => {
-    return hasPermission(["president", "treasurer"]);
+    return hasPermission(ACCOUNTING_MANAGER_GROUPS);
   }, [hasPermission]);
 
   // 収支台帳閲覧権限

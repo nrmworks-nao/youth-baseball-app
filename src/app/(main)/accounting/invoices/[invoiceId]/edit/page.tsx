@@ -25,12 +25,12 @@ export default function EditInvoicePage() {
   const params = useParams();
   const invoiceId = params.invoiceId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { hasPermission } = usePermission(
+  const { canManageFees } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
 
-  const canEdit = hasPermission(["president", "vice_president", "treasurer"]);
+  const canEdit = canManageFees();
 
   const [invoice, setInvoice] = useState<InvoiceWithUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);

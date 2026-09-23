@@ -42,12 +42,12 @@ export default function InvoiceDetailPage() {
   const params = useParams();
   const invoiceId = params.invoiceId as string;
   const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canManageAccounting, hasPermission } = usePermission(
+  const { canManageAccounting, canManageFees } = usePermission(
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
 
-  const canEdit = hasPermission(["president", "vice_president", "treasurer"]);
+  const canEdit = canManageFees();
 
   const [invoice, setInvoice] = useState<InvoiceWithUser | null>(null);
   const [payments, setPayments] = useState<PaymentWithUser[]>([]);
