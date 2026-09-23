@@ -20,6 +20,7 @@ import {
   User,
   LogOut,
   TrendingUp,
+  Bug,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -132,6 +133,7 @@ const SIDEBAR_ITEMS: {
   { href: "/ranking", label: "ランキング", icon: BarChart3, iconColor: "text-purple-500", bgColor: "bg-purple-50" },
   { href: "/accounting", label: "会計", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/shop", label: "ショップ", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
+  { href: "/bugs", label: "バグ報告", icon: Bug, iconColor: "text-amber-500", bgColor: "bg-amber-50" },
   {
     href: "/teams/search",
     label: "チーム検索",

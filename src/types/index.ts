@@ -1067,3 +1067,22 @@ export interface TeamLineConfig {
   created_at: string;
   updated_at: string;
 }
+
+// === バグ報告 ===
+
+/** バグ報告のステータス（open = 未対応 / fixed = 修正済み） */
+export type BugReportStatus = "open" | "fixed";
+
+/** バグ報告（bug_reports テーブル） */
+export interface BugReport {
+  id: string;
+  team_id: string;
+  reported_by: string;
+  description: string;
+  status: BugReportStatus;
+  fixed_by?: string | null;
+  fixed_at?: string | null;
+  created_at: string;
+  // 結合データ（users!bug_reports_reported_by_fkey で埋め込み。読めない場合は null）
+  users?: { display_name: string } | null;
+}

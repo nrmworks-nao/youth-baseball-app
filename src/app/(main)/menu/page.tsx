@@ -17,6 +17,7 @@ import {
   MessageSquare,
   CalendarDays,
   TrendingUp,
+  Bug,
   type LucideIcon,
 } from "lucide-react";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -57,6 +58,7 @@ export default function MenuPage() {
     { href: "/ranking", label: "ランキング", description: "成績ランキング", icon: BarChart3, iconColor: "text-purple-500", bgColor: "bg-purple-50" },
     { href: "/accounting", label: "会計", description: "会費・請求管理", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50", visible: () => canViewLedger() || canManageFees() },
     { href: "/shop", label: "ショップ", description: "おすすめ商品", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
+    { href: "/bugs", label: "バグ報告", description: "不具合の報告・確認", icon: Bug, iconColor: "text-amber-500", bgColor: "bg-amber-50" },
     { href: "/teams/search", label: "チーム検索", description: "他チームを探す", icon: Search, iconColor: "text-cyan-500", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/messages", label: "チーム間メッセージ", description: "他チームとメッセージ交換", icon: MessageSquare, iconColor: "text-cyan-600", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
     { href: "/teams/matches", label: "練習試合", description: "練習試合の申し込み・管理", icon: CalendarDays, iconColor: "text-cyan-700", bgColor: "bg-cyan-50", visible: () => canManageInterTeam() },
