@@ -98,8 +98,10 @@ export function usePermission(
   }, [hasPermission]);
 
   // 収支台帳閲覧権限
+  // ロールは roles.ts の ACCOUNTING_MANAGER_GROUPS（仕様書 2.2「収支台帳の閲覧」、
+  // RLS の ledger_entries_select_admin_treasurer〔20260923000006〕と一致させる）
   const canViewLedger = useCallback((): boolean => {
-    return hasPermission(["director", "president", "vice_president", "treasurer"]);
+    return hasPermission(ACCOUNTING_MANAGER_GROUPS);
   }, [hasPermission]);
 
   // 表彰作成権限

@@ -28,8 +28,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { PushSubscriptionSync } from "@/components/push-subscription-sync";
-import { INTER_TEAM_PERMISSION_GROUPS } from "@/hooks/usePermission";
-import { getRoleLabel } from "@/lib/utils/roles";
+import { INTER_TEAM_PERMISSION_GROUPS, usePermission } from "@/hooks/usePermission";
+import { ACCOUNTING_MANAGER_GROUPS, getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
@@ -115,13 +115,22 @@ const TAB_ITEMS = [
   },
 ];
 
+type PermissionChecker = ReturnType<typeof usePermission>;
+
+/**
+ * PC 用サイドバーの項目。表示条件はメニュー（src/app/(main)/menu/page.tsx の MENU_ITEMS）と揃えること。
+ * requiredPermissions と visible の両方を指定した場合は、両方を満たすときだけ表示する。
+ */
 const SIDEBAR_ITEMS: {
   href: string;
   label: string;
   icon: LucideIcon;
   iconColor: string;
   bgColor: string;
+  /** 表示に必要な権限グループ（サイト管理者は常に表示。未指定 = 全員表示） */
   requiredPermissions?: PermissionGroup[];
+  /** 権限グループの一覧で表せない表示条件（メニューと同じ usePermission の関数で判定する） */
+  visible?: (permission: PermissionChecker) => boolean;
 }[] = [
   { href: "/home", label: "ホーム", icon: Home, iconColor: "text-green-500", bgColor: "bg-green-50" },
   { href: "/calendar", label: "カレンダー", icon: Calendar, iconColor: "text-blue-500", bgColor: "bg-blue-50" },
@@ -131,7 +140,14 @@ const SIDEBAR_ITEMS: {
   { href: "/kids", label: "キッズ", icon: Star, iconColor: "text-yellow-500", bgColor: "bg-yellow-50" },
   { href: "/albums", label: "アルバム", icon: Camera, iconColor: "text-pink-500", bgColor: "bg-pink-50" },
   { href: "/ranking", label: "ランキング", icon: BarChart3, iconColor: "text-purple-500", bgColor: "bg-purple-50" },
-  { href: "/accounting", label: "会計", icon: Wallet, iconColor: "text-green-500", bgColor: "bg-green-50" },
+  {
+    href: "/accounting",
+    label: "会計",
+    icon: Wallet,
+    iconColor: "text-green-500",
+    bgColor: "bg-green-50",
+    requiredPermissions: ACCOUNTING_MANAGER_GROUPS,
+  },
   { href: "/shop", label: "ショップ", icon: ShoppingBag, iconColor: "text-red-500", bgColor: "bg-red-50" },
   { href: "/bugs", label: "バグ報告", icon: Bug, iconColor: "text-amber-500", bgColor: "bg-amber-50" },
   {
@@ -143,7 +159,14 @@ const SIDEBAR_ITEMS: {
     requiredPermissions: INTER_TEAM_PERMISSION_GROUPS,
   },
   { href: "/teams/records", label: "対戦成績", icon: TrendingUp, iconColor: "text-teal-500", bgColor: "bg-teal-50" },
-  { href: "/settings", label: "チーム設定", icon: Settings, iconColor: "text-gray-500", bgColor: "bg-gray-50" },
+  {
+    href: "/settings",
+    label: "チーム設定",
+    icon: Settings,
+    iconColor: "text-gray-500",
+    bgColor: "bg-gray-50",
+    visible: (p) => p.canManageSettings() || p.canManageMembersPage(),
+  },
   { href: "/mypage", label: "マイページ", icon: User, iconColor: "text-indigo-500", bgColor: "bg-indigo-50" },
 ];
 
@@ -471,11 +494,14 @@ export default function MainLayout({
   const userLabel = useCurrentUserDisplay(currentMembership);
   const isAdminUser = currentMembership?.is_admin ?? false;
   const permissionGroup = currentMembership?.permission_group ?? null;
+  const permission = usePermission(permissionGroup, isAdminUser);
   const visibleSidebarItems = SIDEBAR_ITEMS.filter((item) => {
-    if (!item.requiredPermissions) return true;
-    if (isAdminUser) return true;
-    if (!permissionGroup) return false;
-    return item.requiredPermissions.includes(permissionGroup);
+    // requiredPermissions と visible の両方が指定されている場合は両方を満たすこと
+    if (item.requiredPermissions && !permission.hasPermission(item.requiredPermissions)) {
+      return false;
+    }
+    if (item.visible && !item.visible(permission)) return false;
+    return true;
   });
 
   if (guardLoading || !hasTeam) {

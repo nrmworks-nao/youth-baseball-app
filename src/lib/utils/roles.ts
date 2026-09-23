@@ -48,9 +48,10 @@ export const canManageMembersRole = (
 
 /**
  * 会計管理（会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳の記録）の権限を持つロール。
- * 仕様書 2.2 の「会費設定・請求の作成・編集・キャンセル」「入金記録・消込」と同じ集合。
+ * 仕様書 2.2 の「会費設定・請求の作成・編集・キャンセル」「入金記録・消込」「収支台帳の閲覧」と同じ集合。
  * サイト管理者（is_admin）は usePermission.hasPermission 側で常に許可される。
- * usePermission.canManageFees / canRecordPayments の判定に使う。
+ * usePermission.canManageFees / canRecordPayments / canViewLedger の判定と、
+ * PC サイドバー（src/app/(main)/layout.tsx）の「会計」の表示に使う。
  * RLS（20260923000006_accounting_manager_roles.sql の fee_settings / invoices / invoice_items /
  * payments / ledger_entries の管理用ポリシー）のロール条件と一致させること。
  */
