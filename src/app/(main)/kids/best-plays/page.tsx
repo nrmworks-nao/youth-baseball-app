@@ -18,6 +18,7 @@ import { getPlayers } from "@/lib/supabase/queries/players";
 import { getGames } from "@/lib/supabase/queries/games";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
+import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { BestPlay, Player, Game } from "@/types";
 
 export default function BestPlaysPage() {
@@ -94,7 +95,7 @@ export default function BestPlaysPage() {
 
       const selectedGame = games.find((g) => g.id === formGameId);
       const playDate =
-        selectedGame?.game_date ?? new Date().toISOString().slice(0, 10);
+        selectedGame?.game_date ?? formatJstDateInput(new Date());
 
       await createBestPlay({
         team_id: currentTeam.id,

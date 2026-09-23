@@ -14,6 +14,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { supabase } from "@/lib/supabase/client";
 import { getLedgerEntries, createLedgerEntry, getMonthlySummary } from "@/lib/supabase/queries/accounting";
+import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { LedgerEntry, LedgerEntryType } from "@/types";
 
 const INCOME_CATEGORIES = ["月会費", "大会参加費", "遠征費", "寄付", "その他"];
@@ -43,7 +44,7 @@ export default function LedgerPage() {
   const [category, setCategory] = useState("月会費");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
-  const [entryDate, setEntryDate] = useState(new Date().toISOString().split("T")[0]);
+  const [entryDate, setEntryDate] = useState(() => formatJstDateInput(new Date()));
 
   const categories = entryType === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const allCategories = ["すべて", ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES.filter((c) => !INCOME_CATEGORIES.includes(c))];
@@ -104,7 +105,7 @@ export default function LedgerPage() {
       setCategory("月会費");
       setDescription("");
       setAmount("");
-      setEntryDate(new Date().toISOString().split("T")[0]);
+      setEntryDate(formatJstDateInput(new Date()));
       setShowForm(false);
 
       await loadEntries();

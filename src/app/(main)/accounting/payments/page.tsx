@@ -14,7 +14,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { supabase } from "@/lib/supabase/client";
 import { getPayments, getInvoices, createPayment, createLedgerEntry, updateInvoiceStatus } from "@/lib/supabase/queries/accounting";
-import { formatJstDateSlash } from "@/lib/utils/datetime";
+import { formatJstDateInput, formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Payment, Invoice } from "@/types";
 
 type InvoiceWithUser = Invoice & { users?: { display_name: string } };
@@ -43,7 +43,7 @@ export default function PaymentsPage() {
   const [selectedInvoice, setSelectedInvoice] = useState("");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("cash");
-  const [paidAt, setPaidAt] = useState(new Date().toISOString().split("T")[0]);
+  const [paidAt, setPaidAt] = useState(() => formatJstDateInput(new Date()));
   const [notes, setNotes] = useState("");
 
   const loadData = useCallback(async () => {
@@ -126,7 +126,7 @@ export default function PaymentsPage() {
       setSelectedInvoice("");
       setAmount("");
       setMethod("cash");
-      setPaidAt(new Date().toISOString().split("T")[0]);
+      setPaidAt(formatJstDateInput(new Date()));
       setNotes("");
       setShowForm(false);
 

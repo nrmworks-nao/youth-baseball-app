@@ -14,6 +14,7 @@ import {
   deleteTeamChallenge,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
+import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { TeamChallenge } from "@/types";
 
 export default function TeamChallengePage() {
@@ -121,7 +122,7 @@ export default function TeamChallengePage() {
           title: formTitle,
           description: formDescription || undefined,
           target_value: parseInt(formTarget),
-          start_date: new Date().toISOString().split("T")[0],
+          start_date: formatJstDateInput(new Date()),
           end_date: formEndDate,
           created_by: user.id,
         });

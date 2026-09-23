@@ -10,6 +10,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { createAward, getAwards } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { supabase } from "@/lib/supabase/client";
+import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { AwardCategory, Player } from "@/types";
 
 const AWARD_CATEGORIES: { key: AwardCategory; label: string; icon: string; description: string }[] = [
@@ -92,7 +93,7 @@ export default function CreateAwardPage() {
         player_id: selectedPlayerId,
         category,
         comment: comment || undefined,
-        awarded_at: new Date().toISOString().split("T")[0],
+        awarded_at: formatJstDateInput(new Date()),
         created_by: user?.id ?? "",
       });
       router.push("/kids/awards");
