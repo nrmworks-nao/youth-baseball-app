@@ -4,15 +4,24 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Settings } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { supabase } from "@/lib/supabase/client";
 import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
+import { createProductRequest } from "@/lib/supabase/queries/product-requests";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { resolveProductImage } from "@/lib/utils/shop-product-image";
+import { isHttpsUrl } from "@/lib/utils/url";
 import { getAffiliateDescription } from "@/lib/constants/affiliate";
 import type { ShopCategory, ShopProduct, TeamPinnedProduct } from "@/types";
+
+/** 商品リクエストの入力上限（product_requests の CHECK 制約と同じ） */
+const REQUEST_NAME_MAX_LENGTH = 200;
+const REQUEST_URL_MAX_LENGTH = 2000;
 
 export default function ShopPage() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
@@ -22,6 +31,17 @@ export default function ShopPage() {
   const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // 商品リクエストフォーム（インライン展開）
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [requestName, setRequestName] = useState("");
+  const [requestUrl, setRequestUrl] = useState("");
+  const [requestNameError, setRequestNameError] = useState<string | null>(null);
+  const [requestUrlError, setRequestUrlError] = useState<string | null>(null);
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  // 送信失敗（フォーム内に表示。全画面エラーにすると入力内容が失われる）
+  const [requestSubmitError, setRequestSubmitError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -61,6 +81,79 @@ export default function ShopPage() {
     }
   }, []);
 
+  // 送信完了トーストは数秒で自動的に閉じる
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = setTimeout(() => setToastMessage(null), 3000);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
+
+  const resetRequestForm = () => {
+    setRequestName("");
+    setRequestUrl("");
+    setRequestNameError(null);
+    setRequestUrlError(null);
+    setRequestSubmitError(null);
+  };
+
+  const toggleRequestForm = () => {
+    resetRequestForm();
+    setShowRequestForm((prev) => !prev);
+  };
+
+  const handleSubmitRequest = async () => {
+    if (!currentTeam || isSubmittingRequest) return;
+    const name = requestName.trim();
+    const url = requestUrl.trim();
+
+    // 入力チェック（DB の CHECK 制約と同じ基準）
+    let hasError = false;
+    if (!name) {
+      setRequestNameError("商品名を入力してください");
+      hasError = true;
+    } else if (name.length > REQUEST_NAME_MAX_LENGTH) {
+      setRequestNameError(`${REQUEST_NAME_MAX_LENGTH}文字以下で入力してください`);
+      hasError = true;
+    } else {
+      setRequestNameError(null);
+    }
+    if (!url) {
+      setRequestUrlError("商品URLを入力してください");
+      hasError = true;
+    } else if (url.length > REQUEST_URL_MAX_LENGTH) {
+      setRequestUrlError(`${REQUEST_URL_MAX_LENGTH}文字以下で入力してください`);
+      hasError = true;
+    } else if (!isHttpsUrl(url)) {
+      setRequestUrlError("https:// で始まるURLを入力してください");
+      hasError = true;
+    } else {
+      setRequestUrlError(null);
+    }
+    if (hasError) return;
+
+    setIsSubmittingRequest(true);
+    setRequestSubmitError(null);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error("ログインが必要です");
+      await createProductRequest({
+        team_id: currentTeam.id,
+        requested_by: user.id,
+        product_name: name,
+        product_url: url,
+      });
+      resetRequestForm();
+      setShowRequestForm(false);
+      setToastMessage("リクエストを送信しました");
+    } catch (err) {
+      setRequestSubmitError(getErrorMessage(err));
+    } finally {
+      setIsSubmittingRequest(false);
+    }
+  };
+
   if (teamLoading || isLoading) {
     return <Loading text="商品を読み込み中..." />;
   }
@@ -73,16 +166,79 @@ export default function ShopPage() {
     <div className="flex flex-col w-full max-w-full overflow-hidden">
       <div className="border-b border-gray-200 bg-white px-4 py-3 flex items-center justify-between">
         <h2 className="text-base font-bold text-gray-900">買い物</h2>
-        {currentMembership?.is_admin && (
-          <Link
-            href="/admin/shop"
-            className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200"
-          >
-            <Settings className="h-3.5 w-3.5" />
-            商品管理
-          </Link>
-        )}
+        <div className="flex items-center gap-2">
+          {currentTeam && (
+            <button
+              type="button"
+              onClick={toggleRequestForm}
+              aria-expanded={showRequestForm}
+              aria-controls="product-request-form"
+              className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200"
+            >
+              {showRequestForm ? "閉じる" : "＋ 商品リクエスト"}
+            </button>
+          )}
+          {currentMembership?.is_admin && (
+            <Link
+              href="/admin/shop"
+              className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              商品管理
+            </Link>
+          )}
+        </div>
       </div>
+
+      {/* 商品リクエストフォーム（サイト管理者へ「この商品を追加してほしい」を伝える） */}
+      {showRequestForm && currentTeam && (
+        <div id="product-request-form" className="px-4 pt-4">
+          <Card className="p-4">
+            <h3 className="mb-1 text-sm font-medium text-gray-900">商品リクエスト</h3>
+            <p className="mb-3 text-xs text-gray-500">
+              ショップに追加してほしい商品をサイト管理者に伝えられます
+            </p>
+            <div className="space-y-3">
+              <Input
+                id="product-request-name"
+                label="商品名"
+                value={requestName}
+                onChange={(e) => setRequestName(e.target.value)}
+                maxLength={REQUEST_NAME_MAX_LENGTH}
+                placeholder="例: 軟式用バット 78cm"
+                disabled={isSubmittingRequest}
+                error={requestNameError ?? undefined}
+                aria-required
+              />
+              <Input
+                id="product-request-url"
+                label="商品URL"
+                type="url"
+                inputMode="url"
+                value={requestUrl}
+                onChange={(e) => setRequestUrl(e.target.value)}
+                maxLength={REQUEST_URL_MAX_LENGTH}
+                placeholder="https://..."
+                disabled={isSubmittingRequest}
+                error={requestUrlError ?? undefined}
+                aria-required
+              />
+              {requestSubmitError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {requestSubmitError}
+                </p>
+              )}
+              <Button
+                className="w-full"
+                onClick={handleSubmitRequest}
+                disabled={isSubmittingRequest || !requestName.trim() || !requestUrl.trim()}
+              >
+                {isSubmittingRequest ? "送信中..." : "送信する"}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
 
       {/* アフィリエイト広告の表示（商品リンクより前に出す） */}
       <div className="px-4 pt-4">
@@ -255,6 +411,16 @@ export default function ShopPage() {
       <p className="text-center text-xs text-gray-400 mt-6 mb-4">
         ※ 当ページの商品リンクはアフィリエイト広告です
       </p>
+
+      {/* 送信完了トースト */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-sm text-white shadow-lg lg:bottom-6"
+        >
+          {toastMessage}
+        </div>
+      )}
     </div>
   );
 }

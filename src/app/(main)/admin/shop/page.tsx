@@ -29,10 +29,22 @@ import {
   uploadProductImage,
   deleteProductImage,
 } from "@/lib/supabase/queries/shop";
+import {
+  getProductRequests,
+  updateProductRequestStatus,
+} from "@/lib/supabase/queries/product-requests";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isHtmlLink } from "@/lib/utils/affiliate-html";
+import { isHttpsUrl } from "@/lib/utils/url";
+import { formatJstDateLong, formatJstTime } from "@/lib/utils/datetime";
 import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
-import type { ShopCategory, ShopProduct, ShopProductImage } from "@/types";
+import type {
+  ProductRequest,
+  ProductRequestStatus,
+  ShopCategory,
+  ShopProduct,
+  ShopProductImage,
+} from "@/types";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,18 +56,32 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-type Tab = "products" | "categories";
+type Tab = "products" | "categories" | "requests";
 type LinkMode = "url" | "html";
 type ProductLinkForm = { store_name: string; url: string; mode: LinkMode };
 
 const EC_SITE_OPTIONS = ["Amazon", "楽天市場", "Yahoo!ショッピング", "その他"] as const;
+
+/** 商品リクエストのステータス表示 */
+const REQUEST_STATUS_CONFIG: Record<
+  ProductRequestStatus,
+  { label: string; variant: "warning" | "primary" | "default" }
+> = {
+  pending: { label: "未対応", variant: "warning" },
+  approved: { label: "承認", variant: "primary" },
+  rejected: { label: "却下", variant: "default" },
+};
+
+function formatRequestedAt(value: string) {
+  return `${formatJstDateLong(value)} ${formatJstTime(value)}`;
+}
 
 /** 商品画像として受け付ける形式（next/image で表示するため HEIC は不可） */
 const PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export default function AdminShopPage() {
   const router = useRouter();
-  const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canManageShop } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [tab, setTab] = useState<Tab>("products");
@@ -63,6 +89,12 @@ export default function AdminShopPage() {
   const [categories, setCategories] = useState<ShopCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // 商品リクエスト（チーム単位）
+  const [requests, setRequests] = useState<ProductRequest[]>([]);
+  // 承認・却下の処理中 ID（連打防止）
+  const [updatingRequestId, setUpdatingRequestId] = useState<string | null>(null);
+  const [requestActionError, setRequestActionError] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     message: string;
@@ -101,18 +133,37 @@ export default function AdminShopPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [prods, cats] = await Promise.all([
+      const [prods, cats, reqs] = await Promise.all([
         getAllShopProducts(),
         getShopCategories(),
+        currentTeam ? getProductRequests(currentTeam.id) : Promise.resolve([]),
       ]);
       setProducts(prods);
       setCategories(cats);
+      setRequests(reqs);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [currentTeam]);
+
+  const handleUpdateRequestStatus = async (
+    requestId: string,
+    status: Exclude<ProductRequestStatus, "pending">
+  ) => {
+    if (updatingRequestId) return;
+    setUpdatingRequestId(requestId);
+    setRequestActionError(null);
+    try {
+      await updateProductRequestStatus(requestId, status);
+      setRequests((prev) => prev.map((r) => (r.id === requestId ? { ...r, status } : r)));
+    } catch (err) {
+      setRequestActionError(getErrorMessage(err));
+    } finally {
+      setUpdatingRequestId(null);
+    }
+  };
 
   useEffect(() => {
     if (!teamLoading) {
@@ -318,6 +369,8 @@ export default function AdminShopPage() {
     });
   };
 
+  const pendingRequestCount = requests.filter((r) => r.status === "pending").length;
+
   if (teamLoading || isLoading) {
     return <Loading text="商品管理を読み込み中..." />;
   }
@@ -362,6 +415,23 @@ export default function AdminShopPage() {
           }`}
         >
           カテゴリ
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === "requests"}
+          onClick={() => setTab("requests")}
+          className={`flex-1 py-3 text-sm font-medium ${
+            tab === "requests"
+              ? "border-b-2 border-green-600 text-green-600"
+              : "text-gray-500"
+          }`}
+        >
+          リクエスト
+          {pendingRequestCount > 0 && (
+            <span className="ml-1 rounded-full bg-yellow-100 px-1.5 py-0.5 text-[10px] font-medium text-yellow-800">
+              {pendingRequestCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -616,7 +686,7 @@ export default function AdminShopPage() {
               })}
             </div>}
           </>
-        ) : (
+        ) : tab === "categories" ? (
           <>
             <Button size="sm" onClick={() => { setEditingCategoryId(null); setCategoryName(""); setCategorySlug(""); setShowCategoryForm(!showCategoryForm); }}>
               {showCategoryForm ? "閉じる" : "+ カテゴリを追加"}
@@ -659,6 +729,75 @@ export default function AdminShopPage() {
                 </Card>
               ))}
             </div>
+          </>
+        ) : (
+          <>
+            {/* 商品リクエスト一覧（承認後の商品登録は商品タブから手動で行う） */}
+            <p className="text-xs text-gray-500">
+              メンバーからの商品追加リクエストです。承認した商品は「商品」タブから登録してください。
+            </p>
+            {requestActionError && (
+              <p role="alert" className="text-sm text-red-600">
+                {requestActionError}
+              </p>
+            )}
+            {requests.length === 0 ? (
+              <p className="py-8 text-center text-sm text-gray-400">リクエストはありません</p>
+            ) : (
+              <div className="space-y-2">
+                {requests.map((request) => {
+                  const statusConfig = REQUEST_STATUS_CONFIG[request.status] ?? REQUEST_STATUS_CONFIG.pending;
+                  // https 以外はリンク化しない（DB の CHECK と二重で防御）
+                  const linkable = isHttpsUrl(request.product_url);
+                  return (
+                    <Card key={request.id} className="p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium text-gray-900">
+                            {request.product_name}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            {request.users?.display_name ?? "不明"} · {formatRequestedAt(request.created_at)}
+                          </p>
+                        </div>
+                        <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>
+                      </div>
+                      {linkable ? (
+                        <a
+                          href={request.product_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 block break-all text-xs text-blue-600 underline"
+                        >
+                          {request.product_url}
+                        </a>
+                      ) : (
+                        <p className="mt-1 break-all text-xs text-gray-500">{request.product_url}</p>
+                      )}
+                      {request.status === "pending" && (
+                        <div className="mt-2 flex justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleUpdateRequestStatus(request.id, "rejected")}
+                            disabled={updatingRequestId !== null}
+                          >
+                            {updatingRequestId === request.id ? "更新中..." : "却下"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => handleUpdateRequestStatus(request.id, "approved")}
+                            disabled={updatingRequestId !== null}
+                          >
+                            {updatingRequestId === request.id ? "更新中..." : "承認"}
+                          </Button>
+                        </div>
+                      )}
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
           </>
         )}
       </div>

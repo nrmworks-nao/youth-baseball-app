@@ -1086,3 +1086,21 @@ export interface BugReport {
   // 結合データ（users!bug_reports_reported_by_fkey で埋め込み。読めない場合は null）
   users?: { display_name: string } | null;
 }
+
+// === ショップ商品追加リクエスト ===
+
+/** 商品追加リクエストのステータス（pending = 未対応 / approved = 承認 / rejected = 却下） */
+export type ProductRequestStatus = "pending" | "approved" | "rejected";
+
+/** 商品追加リクエスト（product_requests テーブル） */
+export interface ProductRequest {
+  id: string;
+  team_id: string;
+  requested_by: string;
+  product_name: string;
+  product_url: string;
+  status: ProductRequestStatus;
+  created_at: string;
+  // 結合データ（users!product_requests_requested_by_fkey で埋め込み。読めない場合は null）
+  users?: { display_name: string } | null;
+}
