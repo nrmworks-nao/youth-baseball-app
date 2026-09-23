@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-23 第4弾（会費設定・請求・入金記録・収支台帳の権限を5ロールに統一）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `a0d8b47`（UI・RLS・要件定義書）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。第3弾の「既知の課題」の1件目（請求の編集・キャンセル権限の食い違い）を、ユーザーの決定により解消した（同セクションに注記）。
+
+### Changed
+
+- **会計を操作できるロールを5ロールに統一**（F-ACC-001 / F-ACC-002 / F-ACC-003、ADR-0057）: ユーザーの決定により、会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳の記録を、サイト管理者（is_admin）・監督（director）・会長（president）・副会長（vice_president）・会計（treasurer）の5ロールに揃えた。入金記録は収支台帳（`ledger_entries`）へ自動計上するため、収支台帳も同じ5ロールにした（ユーザー確認済み）。変更前は、要件定義書・画面・RLS でロールが食い違っていた（第3弾の「既知の課題」を参照）
+- **画面の権限判定を1つの定数に集約**: `src/lib/utils/roles.ts` に `ACCOUNTING_MANAGER_GROUPS`（director / president / vice_president / treasurer。is_admin は `hasPermission` 側で常に許可）を追加し、`usePermission` の `canManageFees`（旧: president / vice_president / treasurer）と `canRecordPayments`（旧: president / treasurer）をこの定数で判定するようにした。会計画面で個別に書いていた `hasPermission([...])` を次のように置き換え、`src/app/(main)/accounting` 配下に `hasPermission(` の直書きは残っていない
+  - 請求詳細（`invoices/[invoiceId]/page.tsx`）の編集・キャンセルボタン: president / vice_president / treasurer → `canManageFees()`
+  - 請求編集（`invoices/[invoiceId]/edit/page.tsx`）のアクセス判定: president / vice_president / treasurer → `canManageFees()`
+  - 請求作成（`invoices/create/page.tsx`）: director / treasurer → `canManageFees()`
+  - 会費設定（`fees/page.tsx`）: director / treasurer → `canManageFees()`
+  - 入金記録（`payments/page.tsx`）: director / treasurer → `canRecordPayments()`
+  - `canViewLedger`（収支台帳・メニューの表示）と `canManageAccounting`（会計トップ・請求一覧・支払い状況）は元から同じ5ロールになるため変更していない
+- **要件定義書**（`docs/少年野球チーム管理アプリ_要件定義書_v3_0.md`）: 2.2 の権限マトリクスの「会費設定・請求作成」行を「会費設定・請求の作成・編集・キャンセル」に改め、「入金記録・消込」行とともにサイト管理者・監督・会長・副会長・会計を ○ にした（「収支台帳の閲覧」行は元から同じ5ロール）。5.1 の会計データの行を「会計データ（fee_settings, invoices, invoice_items, payments, ledger_entries）の書き込みと管理用の閲覧は、在籍中のサイト管理者・監督・会長・副会長・会計のみ」に改め、2.2 と一致させた。3.9 の見出し「F-ACC-001: 会費設定・請求作成」は機能名のため変更していない
+- `docs/agents-guide.md` の「会計データは会計・会長・監督ロールのみ書き込み可」も同じ5ロールの記述に改めた
+
+### Security
+
+- **会計の管理用ポリシー14本のロールを5ロールに統一**（`supabase/migrations/20260923000006_accounting_manager_roles.sql`、ADR-0057）: 次の14本を `DROP POLICY IF EXISTS` → `CREATE POLICY` で作り直し、条件を「在籍中（`team_members.is_active = true`）かつ `permission_group IN ('director', 'president', 'vice_president', 'treasurer') OR is_admin = true`（`team_id` 一致）」、`TO authenticated` に揃えた
+  - `fee_settings_insert` / `fee_settings_update`
+  - `invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update`
+  - `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `invoice_items_delete`
+  - `payments_select_admin_treasurer` / `payments_insert` / `payments_update`
+  - `ledger_entries_select_admin_treasurer` / `ledger_entries_insert` / `ledger_entries_update`
+- `fee_settings` / `ledger_entries` の5本は、変更前は在籍条件なし・`roles = {public}` だった。ほかの会計テーブルに揃えて、在籍条件と `TO authenticated` を新たに付けた（退団済み・承認待ちの行しか持たないユーザーは、その行が会計担当でも会費設定の作成・更新と収支台帳の閲覧・記録ができなくなった）。`fee_settings` にも `is_active` 列（会費設定の有効・無効）があるが、サブクエリ内の `is_active` は `team_members` の列に解決される（無効な会費設定の行も5ロールなら更新できることを確認済み）
+- UPDATE の4本は従来どおり WITH CHECK を付けない。ポリシー名は変えない（`*_select_admin_treasurer` は名前と中身がずれるが、過去の冪等ファイル〔`20260330100001` など〕が同じ名前で DROP / CREATE しており、改名するとそれらを再実行したときに旧条件のポリシーが並存し、OR 合成で権限が広がるため。ADR-0057）
+- 対象外（変更なし）: `fee_settings_select_team`（チームメンバー全員向けの SELECT）、保護者本人向けの `invoices_select_own` / `invoice_items_select_own` / `payments_select_own`。DELETE ポリシーは新設しない（`invoice_items_delete` のみ既存）
+- `update_invoice_with_items`（`20260923000005`）は SECURITY INVOKER のため変更していない。本マイグレーションの適用で、会長・副会長も請求を編集できるようになった
+
+### 検証
+
+- ローカルの使い捨て PostgreSQL 16 に、本番の変更前と同じ18本のポリシー（`20260403000001` の定義と `20260923000003`〜`000005`）を再現してから `20260923000006` を2回適用し、冪等であることを確認した。会計・会長・副会長・監督・サイト管理者（保護者ロール）は、5テーブルの閲覧・`update_invoice_with_items`・請求の status 更新・各テーブルへの INSERT・明細の DELETE・UPDATE がすべて通り（適用前は会長・副会長がすべて拒否）、退団済みの会長・副会長・コーチ・部長・保護者（請求先本人は自分宛ての閲覧のみ）・他チームの会長・anon は拒否されることを確認した
+- 本番では下記「本番適用」のとおり確認した
+
+### 本番適用（2026-09-23 実施済み）
+
+- [x] `20260923000006_accounting_manager_roles.sql` — Claude Code が Supabase MCP の `apply_migration` で適用済み（`20260923000005` の後）。適用前に、在籍条件の追加で権限を失う人（退団済みの director / president / vice_president / treasurer / is_admin）が 0 人であることを確認。適用後、`pg_policies` で5テーブル計18本のうち対象の14本すべてが `{authenticated}`・`team_members.is_active = true`・5ロールになり、`_own` の3本と `fee_settings_select_team` は変わっていないことを確認。実在の会長・副会長（在籍中・非管理者）として、請求の閲覧（2件）・`update_invoice_with_items`・`payments` の INSERT・`ledger_entries` の INSERT・請求の status 更新がすべて成功し、コーチは閲覧 0 件・RPC は「請求が見つかりません」・`payments` の INSERT は 42501 で拒否されることを確認した。確認後に例外で強制的にロールバックした（テストデータの残存なし、請求の status・`updated_at` の変化なし）
+
+### 既知の課題（本コミットのスコープ外）
+
+- `fee_settings_select_team`（チームメンバー全員向けの SELECT）に在籍条件がなく（`roles = {public}`）、退団済み・承認待ちのメンバーも会費設定を閲覧できる
+- PC のサイドバー（`src/app/(main)/layout.tsx` の「会計」リンク）は権限に関係なく常に表示される（遷移先の会計ページは `canManageAccounting` で判定し、権限がなければトップへ戻すため、閲覧はできない）
+- `usePermission.canViewLedger` は `ACCOUNTING_MANAGER_GROUPS` を使わず、同じ4ロール（director / president / vice_president / treasurer）を直書きしている（結果は同じだが、ロールを変えるときに2か所の修正が必要）
+- `CLAUDE.md` のセキュリティ要件「会計データは会計・会長・監督ロールのみ書き込み可」が古いまま（ユーザーの未コミットの変更があるため、今回は修正していない）
+- 要件定義書 3.9 の見出し「F-ACC-001: 会費設定・請求作成」は機能名のため据え置いた（2.2 のマトリクスの行名は「会費設定・請求の作成・編集・キャンセル」）
+- 第3弾の既知の課題のうち、請求の取得・更新・キャンセルが `invoiceId` だけで対象を決めている点、`formatJstDateSlash` が `null` / `undefined` を受け取れない点、カレンダーの `getEventAttendanceCounts` の件数上限は引き続き未対応
+
+---
+
 ## [Unreleased] - 2026-09-23 第3弾（請求編集のエラー表示・請求まわりの RLS の在籍条件・請求更新のトランザクション化・日付入力の初期値の JST 化）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。コミット `e4216b1`（請求編集のエラー表示）/ `28c0508`（請求まわりの RLS の在籍条件）/ `416a023`（請求更新の1トランザクション化）/ `f265ada`（日付入力の初期値の JST 化）と本ドキュメント更新。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。前セクション（第2弾）の「既知の課題」のうち4件を解消した（同セクションに注記）。
@@ -52,6 +102,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 適用後に `main` へ push する（`update_invoice_with_items` が無い環境では PostgREST が関数を見つけられず〔PGRST202〕、請求の更新がすべて失敗するため、関数の適用が先）
 
 ### 既知の課題（本コミット群のスコープ外）
+
+> **2026-09-23 第4弾で更新: 以下の1件目（請求の編集・キャンセル権限の食い違い）は解消済み。** ユーザーの決定により、会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳をサイト管理者・監督・会長・副会長・会計の5ロールに統一した（画面・RLS・要件定義書）。詳細は [Unreleased] - 2026-09-23 第4弾セクションおよび ADR-0057 を参照。
 
 - **請求の編集・キャンセル権限の食い違い（ユーザーの判断待ち）**: 要件定義書・画面・RLS の三者で、請求を操作できるロールが一致していない。どれに揃えるかの結論が出ていないため、要件定義書・コード・RLS のいずれも変更していない
   - 要件定義書 §2.2 の権限マトリクス「会費設定・請求作成」: サイト管理者 / 会長 / 副会長 / 会計（監督は「-」）

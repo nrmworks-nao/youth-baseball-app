@@ -145,7 +145,7 @@ Claude Code は以下を全て確認し、**全て満たす場合のみ** progra
 
 - 全テーブルに RLS ポリシーを設定（team_id フィルタリング必須）
 - 保護者は `user_children` 経由で自分の子供のデータのみアクセス可
-- 会計データは会計・会長・監督ロールのみ書き込み可
+- 会計データ（fee_settings / invoices / invoice_items / payments / ledger_entries）の書き込みと管理用の閲覧は、在籍中のサイト管理者・監督・会長・副会長・会計のみ（画面の判定は `src/lib/utils/roles.ts` の `ACCOUNTING_MANAGER_GROUPS`。RLS〔`20260923000006`〕・要件定義書 2.2 / 5.1 と一致させる）
 - LINE Bot トークンは暗号化してDB保存
 - `SUPABASE_SERVICE_ROLE_KEY` は Server Action / API Route でのみ使用
 

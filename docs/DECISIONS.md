@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-09-23 第3弾（ADR-0055・0056 を追加。請求まわりの会計担当向けポリシーにロール条件を変えずに在籍条件を足す〔権限の食い違いはユーザーの判断待ち〕。請求の更新は DB 関数 `update_invoice_with_items`〔SECURITY INVOKER〕で1トランザクションにし、業務エラーは P0001 と日本語メッセージで返して画面にそのまま出す〔ADR-0054 の決定2・3を置き換え〕）。前回更新 2026-09-23 第2弾（ADR-0053・0054 を追加。父の人数の判定を共通関数に集約してイベント詳細とカレンダーで値を一致させ、表示の切替をカレンダーへ移す〔ADR-0050 の決定3を置き換え〕。請求明細の置き換えは `invoice_items` の DELETE ポリシー〔DELETE のみ在籍条件付き〕と削除件数の検証で重複を防ぐ）
+> 最終更新: 2026-09-23 第4弾（ADR-0057 を追加。会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳を、サイト管理者・監督・会長・副会長・会計の5ロールに統一し、画面の判定は `roles.ts` の `ACCOUNTING_MANAGER_GROUPS` に集約、RLS はポリシー名を変えずに条件だけ揃える〔ADR-0055 の決定2を置き換え〕）。前回更新 2026-09-23 第3弾（ADR-0055・0056 を追加。請求まわりの会計担当向けポリシーにロール条件を変えずに在籍条件を足す〔権限の食い違いはユーザーの判断待ち〕。請求の更新は DB 関数 `update_invoice_with_items`〔SECURITY INVOKER〕で1トランザクションにし、業務エラーは P0001 と日本語メッセージで返して画面にそのまま出す〔ADR-0054 の決定2・3を置き換え〕）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -1636,3 +1636,46 @@ ADR-0054 で `invoice_items_delete` だけに在籍条件（`is_active = true`�
 - ADR-0054（削除件数の検証と `invoice_items_delete`。本 ADR で決定2・3を置き換え）
 - ADR-0055（請求まわりの在籍条件。本関数は SECURITY INVOKER のためこのポリシーで判定される）
 - ADR-0038（fail-loud の方針）
+
+---
+
+## ADR-0057: 会費設定・請求・入金記録・収支台帳の権限は「サイト管理者・監督・会長・副会長・会計」の5ロールに統一し、画面の判定は `ACCOUNTING_MANAGER_GROUPS` に集約、RLS はポリシー名を変えずに条件だけ揃える
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-23
+
+### コンテキスト
+
+会計を操作できるロールが、次の4者で食い違っていた（ADR-0055 ではロール条件に手を入れず、ユーザーの判断待ちとしていた）。
+
+- 要件定義書 2.2 の権限マトリクス「会費設定・請求作成」: サイト管理者 / 会長 / 副会長 / 会計（「入金記録・消込」はサイト管理者 / 会長 / 会計）
+- 要件定義書 5.1: 「会計データ（invoices, payments, ledger_entries）は会計・会長・監督ロールのみ書き込み可」
+- 画面: 請求詳細の編集・キャンセルボタンと請求編集ページ、`usePermission.canManageFees` は president / vice_president / treasurer。請求作成・会費設定・入金記録の各ページは director / treasurer。`canRecordPayments` は president / treasurer
+- RLS（`fee_settings` / `invoices` / `invoice_items` / `payments` / `ledger_entries` の管理用ポリシー）: director / treasurer / is_admin
+
+このため、会長・副会長は編集・キャンセルボタンが出るのに保存が RLS で失敗し、監督は RLS 上は操作できるのに請求詳細にボタンが出なかった。また、`fee_settings` / `ledger_entries` の管理用ポリシーには在籍条件がなく `roles = {public}` のままで、ほかの会計テーブル（`20260923000004` で在籍条件と `TO authenticated` を付けた）と揃っていなかった。
+
+### 決定
+
+1. ユーザーの決定により、会費設定・請求の作成・編集・キャンセルと入金記録を、サイト管理者（is_admin）・監督（director）・会長（president）・副会長（vice_president）・会計（treasurer）の5ロールに統一する。
+2. **収支台帳（`ledger_entries`）も同じ5ロールに揃える**（ユーザー確認済み）。入金記録の画面は入金を `payments` に記録すると同時に `ledger_entries` へ収入として自動計上し、請求のステータスも更新するため、入金記録のできるロールが台帳や請求に書き込めないと処理が途中で失敗する。収支台帳の閲覧（2.2「収支台帳の閲覧」）も元から同じ5ロールである。
+3. 画面の判定: `src/lib/utils/roles.ts` に `ACCOUNTING_MANAGER_GROUPS: PermissionGroup[] = ["director", "president", "vice_president", "treasurer"]` を定義し（is_admin は `hasPermission` 側で常に許可）、`usePermission` の `canManageFees` と `canRecordPayments` はこの定数で判定する。会計画面で個別に書いていた `hasPermission([...])` は、すべて `canManageFees()`（請求詳細・請求編集・請求作成・会費設定）/ `canRecordPayments()`（入金記録）に置き換える。定数のコメントに「RLS（`20260923000006`）と一致させること」を明記する。
+4. RLS: `20260923000006_accounting_manager_roles.sql` で、管理用ポリシー14本（`fee_settings_insert` / `fee_settings_update` / `invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update` / `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `invoice_items_delete` / `payments_select_admin_treasurer` / `payments_insert` / `payments_update` / `ledger_entries_select_admin_treasurer` / `ledger_entries_insert` / `ledger_entries_update`）の条件を「在籍中（`is_active = true`）かつ `permission_group IN ('director', 'president', 'vice_president', 'treasurer') OR is_admin = true`（`team_id` 一致）」・`TO authenticated` に揃える。
+5. **`fee_settings` / `ledger_entries` の5本には、在籍条件と `TO authenticated` を新たに付ける**（ほかの会計テーブルに揃える。anon は `auth.uid()` が NULL で元々どれにも一致しないため、`TO authenticated` による実質的な変化はない）。`fee_settings.is_active`（会費設定の有効・無効）と名前が重なるが、サブクエリ内の `is_active` は FROM 句の `team_members` の列に解決される。
+6. **ポリシー名は変えない**。`*_select_admin_treasurer` は名前と中身（5ロール）がずれるが、`20260330100001`（冪等ファイル）などの過去のマイグレーションが同じ名前で DROP / CREATE している。改名すると、それらを再実行したときに旧名・旧条件のポリシーが新名のポリシーと並存し、permissive の OR 合成で権限が広がってしまう。
+7. UPDATE の4本は従来どおり WITH CHECK を付けない。DELETE ポリシーは新設しない。`fee_settings_select_team`（チームメンバー全員向けの SELECT）と保護者本人向けの `*_select_own` の3本は変更しない。
+8. 要件定義書の 2.2（行名を「会費設定・請求の作成・編集・キャンセル」に改め、「入金記録・消込」とともに5ロールを ○）と 5.1（会計データの書き込みと管理用の閲覧は在籍中の5ロールのみ）を改め、2.2 と 5.1 を一致させる。3.9 の見出し「F-ACC-001: 会費設定・請求作成」は機能名のため変えない。
+9. `update_invoice_with_items`（ADR-0056）は SECURITY INVOKER で RLS がそのまま効くため変更しない。本 ADR は ADR-0055 の決定2（ロール条件は変えない）を置き換える。
+
+### 結果
+
+- **メリット**: 要件定義書・画面・RLS の会計のロールが一致し、「ボタンは出るのに保存で失敗する」「RLS では許可されているのにボタンが出ない」がなくなる。画面側のロールは1つの定数に集約され、RLS との対応がコメントで追える。会計の5テーブルすべての管理用ポリシーで、在籍条件と `TO authenticated` が揃う。
+- **デメリット**: 会計のロールを変えるときは、定数・RLS（新しいマイグレーション）・要件定義書の3か所を同時に直す必要がある（DB とアプリで定義を共有する仕組みはない）。`canViewLedger` は定数を使わず同じ4ロールを直書きしたまま（結果は同じだが修正箇所が1つ増える）。ポリシー名 `*_select_admin_treasurer` が中身と合わない。`fee_settings_select_team` には在籍条件がなく、退団済み・承認待ちのメンバーも会費設定を閲覧できる。`CLAUDE.md` のセキュリティ要件（「会計・会長・監督ロールのみ書き込み可」）は、ユーザーの未コミットの変更があるため今回は直していない。
+- **代替案**: 要件定義書 2.2 のマトリクスどおり監督を外す（監督は RLS 上これまで操作できており、運用中の権限を取り上げることになる。ユーザーの決定と異なる）。収支台帳だけ従来の director / treasurer のままにする（会長・副会長が入金を記録すると、台帳への計上で失敗して入金だけが残る）。ポリシーを新しい名前（例: `*_select_accounting_manager`）で作り直す（名前は正確になるが、過去の冪等ファイルの再実行で旧ポリシーが並存する）。ロール判定を DB 関数（例: `is_accounting_manager(team_id)`）に閉じ込めてポリシーから呼ぶ（条件の重複は減るが、今回の変更の範囲を超える）。
+
+### 関連
+
+- ADR-0055（請求まわりの在籍条件。本 ADR で決定2〔ロール条件は変えない〕を置き換え）
+- ADR-0056（請求更新の RPC。SECURITY INVOKER のため本 ADR のポリシーで判定される）
+- ADR-0054（`invoice_items_delete`。本 ADR でロールを5ロールに変更）
+- `src/lib/utils/roles.ts` の `canManageMembersRole`（UI・API・RLS のロール条件を1か所にまとめる同じパターン）
