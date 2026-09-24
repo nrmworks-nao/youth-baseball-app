@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { flushSync } from "react-dom";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
@@ -67,7 +66,6 @@ export default function RankingPage() {
   const [fitnessRecords, setFitnessRecords] = useState<RankingFitnessRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const breakdownRef = useRef<HTMLDivElement>(null);
 
   // 監督が非表示に設定した指標を除外（F-RANK-002）
   const visibleMetrics = useMemo(
@@ -155,19 +153,13 @@ export default function RankingPage() {
     [rankings]
   );
 
-  /** 選手の選択を切り替える（選択したときだけ内訳カードまでスクロールする） */
+  /** 選手の選択を切り替える（選択中の選手をもう一度選ぶと解除する） */
   const handleTogglePlayer = (playerId: string) => {
     if (selectedEntry?.id === playerId) {
       setSelectedPlayerId(null);
       return;
     }
-    // 内訳カードを DOM に反映してからスクロールする（指標・絞り込みの切替ではスクロールしない）
-    flushSync(() => setSelectedPlayerId(playerId));
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    breakdownRef.current?.scrollIntoView({
-      behavior: reduceMotion ? "auto" : "smooth",
-      block: "start",
-    });
+    setSelectedPlayerId(playerId);
   };
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
@@ -442,7 +434,6 @@ export default function RankingPage() {
         {/* 選択中の選手の成績の内訳（画面の一番下） */}
         {selectedEntry && breakdown && !isFitnessMetric(effectiveMetric) && (
           <RankingBreakdownCard
-            ref={breakdownRef}
             playerName={selectedEntry.name}
             metric={effectiveMetric}
             breakdown={breakdown}
