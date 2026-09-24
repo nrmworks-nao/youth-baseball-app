@@ -141,6 +141,9 @@ export default function RankingPage() {
     [effectiveMetric]
   );
   const hasAtBatsCutoff = effectiveMetric !== null && isRateMetric(effectiveMetric);
+  // 絞り込み後の成績はあるのに打数の足切りで誰も残らなかったか（空表示の文言の出し分け用）
+  const isEmptyByAtBatsCutoff =
+    hasAtBatsCutoff && rankings.length === 0 && filteredStats.length > 0;
 
   const chartData = useMemo(
     () =>
@@ -258,13 +261,13 @@ export default function RankingPage() {
 
         {hasAtBatsCutoff && (
           <div className="text-xs text-gray-400">
-            ※ 打席数{MIN_AT_BATS}以上の選手が対象
+            ※ 打数{MIN_AT_BATS}以上の選手が対象
           </div>
         )}
 
         {rankings.length === 0 ? (
           <div className="py-12 text-center text-sm text-gray-400">
-            データがありません
+            {isEmptyByAtBatsCutoff ? `打数${MIN_AT_BATS}以上の選手がいません` : "データがありません"}
           </div>
         ) : (
           <>

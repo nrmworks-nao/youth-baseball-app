@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-24（3.2 の出欠の集計を更新。父の人数はカレンダー・イベント詳細・参加者一覧の3画面とも `events.ts` の共通関数 `countFathersByEvent` で数え、「参加」と回答した保護者を監督・コーチも含めて `user_children` で照合する。`getAttendingParentUserId` を削除し、カレンダーの `team_members` の照会をなくした〔クエリ 3 回 → 2 回〕。イベント詳細の「うち父」を3区分の下の独立した行に移動。参加者一覧のフローを追加。DB 変更なし）。前回更新 2026-09-23 第8弾（ランキングの集計と選手ごとの成績の内訳のデータフローを 3.2 に追加〔`getTeamAllPlayerStats` の `games!game_id` 結合、`ranking-stats.ts` の純粋関数、期間の境界 `getPeriodRange`〔JST〕の共用〕。2章のディレクトリ構成に `components/features/ranking/`・`ranking-stats.ts`・`game-records.ts` を追記し、CRON ジョブに足切りの `MIN_AT_BATS` の共有を注記。DB 変更なし）
+> 最終更新: 2026-09-24 第2弾（3.2 のランキングのフローに、0人のときの空表示の出し分け〔打率・OPS で成績はあるのに足切りで0人なら「打数10以上の選手がいません」〕と、内訳の種別列を `games.game_type` から出して大会名を2行目に添えることを追記。DB 変更なし）。前回更新 2026-09-24（3.2 の出欠の集計を更新。父の人数はカレンダー・イベント詳細・参加者一覧の3画面とも `events.ts` の共通関数 `countFathersByEvent` で数え、「参加」と回答した保護者を監督・コーチも含めて `user_children` で照合する。`getAttendingParentUserId` を削除し、カレンダーの `team_members` の照会をなくした〔クエリ 3 回 → 2 回〕。イベント詳細の「うち父」を3区分の下の独立した行に移動。参加者一覧のフローを追加。DB 変更なし）
 
 ---
 
@@ -503,11 +503,15 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → buildGameRanking（試合成績の指標）: 選手ごとに aggregatePlayerStats → calcMetricValue
         打率・OPS は打数 MIN_AT_BATS（10）以上のみ。値の大きい順
     → buildFitnessRanking（体力測定の指標）: 各選手の最新記録。50m走は昇順
+  → ランキングが0人のとき（ADR-0062）: 打率・OPS で filterGameStats の結果が1件以上なら
+    「打数10以上の選手がいません」（足切りで全員が外れた。isEmptyByAtBatsCutoff をレンダー時に導出）、
+    それ以外（成績が0件・ほかの指標）は「データがありません」
   → 選手をタップ（試合成績の指標のみ）
     → buildPlayerBreakdown(同じ絞り込み結果, 選手ID, 指標)
         その選手の全試合（値 0 も含む）を試合日の新しい順（同日は game_id 順）に並べ、
         合計も aggregatePlayerStats → calcMetricValue で出す（= ランキングの値と一致）
     → 画面の一番下に内訳カード（ranking-breakdown-card.tsx）。各行の試合日から /games/{gameId}
+      種別列は絞り込みと同じ games.game_type（getGameTypeLabel）。tournament_name は2行目に小さく（ADR-0062）
     → タップで選択したときだけ flushSync → scrollIntoView（モバイルの固定ヘッダー約108px を scroll-mt-32 で避ける）
   → 指標・期間・試合種別の切替で選手がランキングから外れた場合と、体力測定の指標に
     切り替えた場合は、レンダー中に選択を解除する（条件を戻しても再選択しない）

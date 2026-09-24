@@ -127,9 +127,15 @@ export function RankingBreakdownCard({
                       </td>
                       {/* 長い大会名・チーム名で数値の列が遠くへ押し出されないよう、幅の上限で折り返す */}
                       <td className="px-3 py-2 text-gray-600">
+                        {/* 種別は試合種別の絞り込みと同じ games.game_type から出し、大会名があれば 2 行目に小さく添える */}
                         <span className="block w-max max-w-[10rem] whitespace-normal">
-                          {row.games.tournament_name || getGameTypeLabel(row.games.game_type)}
+                          {getGameTypeLabel(row.games.game_type)}
                         </span>
+                        {row.games.tournament_name && (
+                          <span className="mt-0.5 block w-max max-w-[10rem] whitespace-normal text-[10px] leading-tight text-gray-500">
+                            {row.games.tournament_name}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-gray-900">
                         <span className="block w-max max-w-[10rem] whitespace-normal">
