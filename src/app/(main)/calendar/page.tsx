@@ -141,7 +141,8 @@ function CalendarPageInner() {
 
   // 表示フィルタ（すべて / 自分 / 子供）
   const [calendarFilter, setCalendarFilter] = useState<CalendarFilter>("all");
-  // 参加人数に「父」の人数（保護者区分の参加者のうち user_children.relationship = '父'）を表示するか
+  // 参加人数に「父」の人数（「参加」と回答した保護者のうち user_children.relationship = '父' の人。
+  // 監督・コーチも含む。イベント詳細・参加者一覧と同じ countFathersByEvent の値）を表示するか
   const [showFatherCount, setShowFatherCount] = useState(false);
   // 自分が「参加」回答したイベント ID / 自分の子供が「参加」のイベント ID（いずれも親イベントの ID）
   const [myEventIds, setMyEventIds] = useState<Set<string>>(() => new Set());

@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-24（父の人数を全画面で同じ判定にそろえる）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
+
+### Fixed
+
+- **父の人数が画面によって違っていた**（F-CAL-002 / F-CAL-004、ADR-0061）: 本番の予定「通常練習」（2026-09-26 08:00 JST）で、参加者一覧は保護者の「うち父 2人」なのに、カレンダーは「父1」、イベント詳細も「（うち父 1人）」だった。2人とも `player_id` なしの行で「参加」（`present`）と回答し、`user_children.relationship` は `父` だが、うち1人の `team_members.permission_group` が `director`（監督）だった。カレンダー（`getEventAttendanceCounts` の `fathers`）とイベント詳細（`getEventAttendanceSummary` の `fatherCount`）は、旧判定（`getAttendingParentUserId`。ADR-0050 / ADR-0053）で監督・コーチ区分の人を父の集計から外していた。一方、参加者一覧は外さずに独自に数えていた。父の人数を次の定義にそろえ、3画面とも同じ共通関数から値を出すようにした
+  - 定義（ユーザー指定）: その予定に「参加」と回答した保護者（`event_attendances` の `player_id` が null・`user_id` が非 null・`isAttendingStatus(status)` が true の行）のうち、そのチームの `user_children.relationship = '父'` の行を持つ人を、`user_id` で重複なしに数えた人数。**ロール（監督・コーチ）や在籍状態では除外しない**
+
+### Changed
+
+- **父の判定を共通関数 `countFathersByEvent` に一本化**（`src/lib/supabase/queries/events.ts`、ADR-0061）: `countFathersByEvent(teamId, rows)` を export した（`rows` は出欠行 `FatherCountAttendanceRow`〔`event_id` / `player_id` / `user_id` / `status`〕、戻り値はイベント ID → 父の人数の `Map`。キーがないイベントは 0 人）。関数内で、非公開の純粋関数 `collectAttendingParentUserIdsByEvent` が対象の `user_id` をイベント別に重複なしで集め、`user_children` を全イベント分まとめて1回だけ照会する。旧 `getAttendingParentUserId` は削除し、父の判定は監督・コーチの区分（`coachUserIds`）に依存しない。`classifyAttendanceRow` はイベント詳細の3区分の集計にだけ使う
+  - カレンダー（月表示・リスト表示）: `getEventAttendanceCounts` が取得した出欠行を渡す
+  - イベント詳細: `getEventAttendanceSummary` の select に `event_id` を加え、出欠行をそのまま渡す
+  - 参加者一覧（`src/app/(main)/calendar/[eventId]/members/page.tsx`）: `getAttendances` の結果を渡す（続柄バッジ用の `getParentRelationships` と並列）。続柄バッジから数える独自の計算（`parentFatherCount`）は廃止した。続柄バッジはそのまま
+- **カレンダーの照会を1回減らした**（`getEventAttendanceCounts`）: 監督・コーチの判定用だった `team_members` の照会を削除した。クエリは `event_attendances` と `user_children` の2回（「参加」した保護者がいなければ1回）。シグネチャと戻り値（`players` / `parents` / `fathers`）は変わらない。これで「父N」も「保護者N」と同じく監督・コーチを含む
+- **イベント詳細の「うち父」を独立した行に移動**（`src/app/(main)/calendar/[eventId]/page.tsx`、ユーザー決定）: 監督・コーチ区分の父も数えるため、保護者行の参加数より多くなりうる。そこで保護者行の「参加 N」に添えていた「（うち父 N人）」をやめ、選手・監督・コーチ・保護者の3行の下（回答率の区切り線より上）に、1行で「うち父 N人（監督・コーチを含む）」を右寄せで出すようにした（`text-xs`・`font-medium`・`text-blue-600`。0人でも表示）。カレンダーと参加者一覧の表示位置は変えていない
+- **型コメント**: `EventAttendanceCounts.fathers` と `EventAttendanceSummary.fatherCount` の JSDoc を新しい定義に合わせた（「監督・コーチは含めない」「常に `fatherCount <= parents.attending`」を削除し、`fatherCount` は `parents.attending` より多くなることがある旨を明記）。カレンダー画面（`src/app/(main)/calendar/page.tsx`）の父の人数のコメントも同様に更新した
+
+### 検証
+
+- `npx tsc --noEmit` と、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- 本番データ: 本番のチームの 2026-09〜10 の 29 イベントについて、保護者ユーザーとして RLS 越しに取得した本番データで実物の関数（`getEventAttendanceCounts` / `getEventAttendanceSummary` / `getAttendances` → `countFathersByEvent`）を jiti で実行した。カレンダー・イベント詳細・参加者一覧・SQL での独立集計の4つが全イベントで一致した（不一致 0）。該当の予定「通常練習」（9/26）は、修正前のカレンダー 1・イベント詳細 1 → 修正後は3画面とも 2。ほかに「ノーブルホームカップ」（9/12）と「通常練習」（9/27）も、修正前 1 → 修正後 3（監督・コーチの父を含む）に変わった
+- reviewer が乱数データ 2,000 イベントで参照実装と突き合わせ、不一致 0
+
+### 既知の課題（本コミットのスコープ外）
+
+- 父の人数は続柄（`user_children.relationship`）で判定するため、続柄が未入力の父と、選手と紐づいていない父は数えられない（変更前から同じ。ADR-0050）
+- 1人の保護者が子によって異なる続柄を持つ場合、父の人数（いずれかの子で「父」なら数える）と参加者一覧の続柄バッジ（最初の値）で扱いが揃わない（本番データには該当なし。変更前から同じ）
+- カレンダーの `getEventAttendanceCounts` は全期間の出欠を1回で取得するため、PostgREST の件数上限（既定 1000 行）を超えると参加人数・父の人数が欠ける（2026-09-23 第2弾の既知の課題のまま）
+- 要件定義書 v3.0 には父の人数の記載がない（2026-09-23 に追加した仕様書外の項目のまま）
+
+---
+
 ## [Unreleased] - 2026-09-23 第8弾（ランキングの試合種別の絞り込み・選手ごとの成績の内訳・期間の絞り込みの修正）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 2件: 自動スクロール後に内訳カードの上端がモバイルの固定ヘッダーに隠れる／ランキング用の体力測定の型が2か所に定義されている〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。

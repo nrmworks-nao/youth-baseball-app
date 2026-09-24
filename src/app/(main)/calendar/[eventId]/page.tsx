@@ -1007,30 +1007,24 @@ export default function EventDetailPage() {
               {[
                 { label: "選手", counts: attendanceSummary.players },
                 { label: "監督・コーチ", counts: attendanceSummary.coaches },
-                {
-                  label: "保護者",
-                  counts: attendanceSummary.parents,
-                  fatherCount: attendanceSummary.fatherCount,
-                },
-              ].map(({ label, counts, fatherCount }) => (
+                { label: "保護者", counts: attendanceSummary.parents },
+              ].map(({ label, counts }) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="shrink-0 whitespace-nowrap text-sm font-medium text-gray-700">{label}</span>
                   <div className="flex flex-wrap items-center justify-end gap-3 text-xs">
-                    <span className="font-medium text-green-600">
-                      参加 {counts.attending}
-                      {/* 保護者の参加者のうち「父」（user_children.relationship = '父'）の人数。0 人でも表示 */}
-                      {fatherCount !== undefined && (
-                        <span className="ml-1 font-medium text-blue-600">
-                          （うち父 {fatherCount}人）
-                        </span>
-                      )}
-                    </span>
+                    <span className="font-medium text-green-600">参加 {counts.attending}</span>
                     <span className="font-medium text-red-600">欠席 {counts.absent}</span>
                     <span className="font-medium text-yellow-600">未定 {counts.undecided}</span>
                     <span className="font-medium text-gray-400">未回答 {counts.noResponse}</span>
                   </div>
                 </div>
               ))}
+              {/* 「参加」と回答した保護者（選手以外の回答者）のうち「父」（user_children.relationship = '父'）の人数。
+                  0 人でも表示。カレンダー・参加者一覧と同じ countFathersByEvent の値で、監督・コーチ区分の父も含むため
+                  特定の区分の行には付けず、3 区分の下に独立した行として右寄せ（数値群と同じ側）で出す */}
+              <p className="text-right text-xs font-medium text-blue-600">
+                うち父 {attendanceSummary.fatherCount}人（監督・コーチを含む）
+              </p>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs">
               {attendanceSummary.responseRate !== null ? (

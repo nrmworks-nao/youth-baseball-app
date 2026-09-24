@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-23 第8弾（ランキングの集計と選手ごとの成績の内訳のデータフローを 3.2 に追加〔`getTeamAllPlayerStats` の `games!game_id` 結合、`ranking-stats.ts` の純粋関数、期間の境界 `getPeriodRange`〔JST〕の共用〕。2章のディレクトリ構成に `components/features/ranking/`・`ranking-stats.ts`・`game-records.ts` を追記し、CRON ジョブに足切りの `MIN_AT_BATS` の共有を注記。DB 変更なし）。前回更新 2026-09-23 第5弾（`fee_settings_select_team` に在籍条件を付けた `20260923000007`〔本番適用済み〕を 4章・5章に反映。`canViewLedger` の定数化と、PC サイドバーの表示条件をメニューと同じ `usePermission` の関数・定数で判定する方針を 7.1・7.2 に追記）
+> 最終更新: 2026-09-24（3.2 の出欠の集計を更新。父の人数はカレンダー・イベント詳細・参加者一覧の3画面とも `events.ts` の共通関数 `countFathersByEvent` で数え、「参加」と回答した保護者を監督・コーチも含めて `user_children` で照合する。`getAttendingParentUserId` を削除し、カレンダーの `team_members` の照会をなくした〔クエリ 3 回 → 2 回〕。イベント詳細の「うち父」を3区分の下の独立した行に移動。参加者一覧のフローを追加。DB 変更なし）。前回更新 2026-09-23 第8弾（ランキングの集計と選手ごとの成績の内訳のデータフローを 3.2 に追加〔`getTeamAllPlayerStats` の `games!game_id` 結合、`ranking-stats.ts` の純粋関数、期間の境界 `getPeriodRange`〔JST〕の共用〕。2章のディレクトリ構成に `components/features/ranking/`・`ranking-stats.ts`・`game-records.ts` を追記し、CRON ジョブに足切りの `MIN_AT_BATS` の共有を注記。DB 変更なし）
 
 ---
 
@@ -513,31 +513,41 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     切り替えた場合は、レンダー中に選択を解除する（条件を戻しても再選択しない）
 ```
 
-#### 出欠の集計: イベント詳細とカレンダーの参加人数（F-CAL-002 / F-CAL-003 / F-CAL-004）
+#### 出欠の集計: イベント詳細・カレンダー・参加者一覧の参加人数（F-CAL-002 / F-CAL-003 / F-CAL-004）
 
 ```
-共通の判定（src/lib/supabase/queries/events.ts。モジュール内の非公開関数）
+区分の判定（src/lib/supabase/queries/events.ts。モジュール内の非公開関数。イベント詳細の3区分の集計にだけ使う）
   → classifyAttendanceRow(row, coachUserIds)
       player_id あり = 選手 / 回答者が在籍中の director・coach = 監督・コーチ / それ以外 = 保護者
-  → getAttendingParentUserId(row, coachUserIds)
-      保護者区分 かつ isAttendingStatus(status)（attendance-status.ts、ADR-0049）なら user_id
-  → countFathersByEvent(teamId, イベント ID → 保護者区分の参加者の user_id 集合)
-      user_children（team_id 一致・relationship = '父'）を全イベント分まとめて 1 回だけ照会し、
-      イベントごとに user_id で重複排除して数える（ADR-0050 / ADR-0053）
+
+父の人数の共通関数（同ファイル。3画面ともこれだけを使う。ADR-0061）
+  → countFathersByEvent(teamId, rows)  ※ export。rows = 出欠行（event_id, player_id, user_id, status）
+    → collectAttendingParentUserIdsByEvent(rows)（非公開の純粋関数）
+        player_id なし・user_id あり・isAttendingStatus(status)（attendance-status.ts、ADR-0049）の行の
+        user_id をイベント別に重複なしで集める。ロール（監督・コーチ）・在籍状態では除外しない
+    → user_children（team_id 一致・relationship = '父'）を全イベント分まとめて 1 回だけ照会
+      （対象者がいなければ照会しない）
+    → イベント ID → 父の人数 の Map（「参加」した保護者がいないイベントはキーなし = 0 人）
 
 イベント詳細（src/app/(main)/calendar/[eventId]/page.tsx）
   → getEventAttendanceSummary(eventId, teamId)
-    → Promise.all: event_attendances（当該イベント）/ players（母数）/ team_members（在籍中、区分と母数）
+    → Promise.all: event_attendances（当該イベント。event_id も取得）/ players（母数）/ team_members（在籍中、区分と母数）
     → dedupePlayerRows（同じ選手の行は最新の1件）→ 3区分に集計
-    → countFathersByEvent（1イベント分）→ fatherCount
-  → 保護者行に「（うち父 N人）」を常に表示（0人も表示）
+    → countFathersByEvent(teamId, 出欠行).get(eventId) ?? 0 → fatherCount
+  → 選手・監督・コーチ・保護者の3行の下に、独立した1行「うち父 N人（監督・コーチを含む）」を
+    右寄せで常に表示（0人も表示。監督・コーチの父も数えるため保護者行の参加数を超えうる）
+
+参加者一覧（src/app/(main)/calendar/[eventId]/members/page.tsx）
+  → Promise.all: getEvent / getAttendances(eventId)
+  → Promise.all: getParentRelationships（続柄バッジ用）/ countFathersByEvent(eventData.team_id, 出欠行)
+  → 保護者セクションの見出しに「うち父 N人」（.get(eventData.id) ?? 0）、各行に続柄バッジ
 
 カレンダー（src/app/(main)/calendar/page.tsx）
-  → getEventAttendanceCounts(teamId, eventIds)  ※ 2026-09-23 に teamId 引数を追加
-    → Promise.all: event_attendances（全イベント・「参加」のみ）/ team_members（在籍中の director・coach）
+  → getEventAttendanceCounts(teamId, eventIds)
+    → event_attendances（全イベント・「参加」のみ）
     → イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計
-    → countFathersByEvent（全イベント分を 1 回で照会）→ fathers
-    = クエリ 3 回（並列 2 + user_children 1。保護者区分の参加者がいなければ 2 回）
+    → countFathersByEvent(teamId, 出欠行)（全イベント分を 1 回で照会）→ fathers
+    = クエリ 2 回（event_attendances 1 + user_children 1。「参加」した保護者がいなければ 1 回）
   → 「👨 父の人数」切替（ページ内 state、既定 OFF）が ON のとき、
     リスト表示・月表示の「部員N 保護者N」に「父N」を追加（0 のときは部員・保護者と同じく出さない）
 ```

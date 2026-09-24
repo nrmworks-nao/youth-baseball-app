@@ -13,6 +13,7 @@ import {
   getEvent,
   getAttendances,
   getParentRelationships,
+  countFathersByEvent,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
@@ -83,8 +84,10 @@ export default function MembersPage() {
 
   const [event, setEvent] = useState<Event | null>(null);
   const [attendances, setAttendances] = useState<AttendanceRow[]>([]);
-  // 保護者の続柄（user_id → 父 / 母 など）。続柄バッジと父の人数表示に使う
+  // 保護者の続柄（user_id → 父 / 母 など）。続柄バッジに使う
   const [relationshipMap, setRelationshipMap] = useState<Map<string, string>>(() => new Map());
+  // 「参加」と回答した保護者のうち「父」の人数（カレンダー・イベント詳細と同じ countFathersByEvent で数える）
+  const [fatherCount, setFatherCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,10 +109,15 @@ export default function MembersPage() {
             .filter((id): id is string => id !== null)
         ),
       ];
-      const relationships = await getParentRelationships(eventData.team_id, parentUserIds);
+      // 続柄（バッジ用）と父の人数（カレンダー・イベント詳細と共通の判定）を並列に取得する
+      const [relationships, fathersByEvent] = await Promise.all([
+        getParentRelationships(eventData.team_id, parentUserIds),
+        countFathersByEvent(eventData.team_id, rows),
+      ]);
       setEvent(eventData);
       setAttendances(rows);
       setRelationshipMap(relationships);
+      setFatherCount(fathersByEvent.get(eventData.id) ?? 0);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -155,10 +163,6 @@ export default function MembersPage() {
 
   const playerGroups = groupByStatus(playerAttendances);
   const parentGroups = groupByStatus(parentAttendances);
-  // 保護者の参加者のうち「父」の人数（このセクションに表示している行を対象に数える）
-  const parentFatherCount = parentGroups.attending.filter(
-    (a) => a.user_id !== null && relationshipMap.get(a.user_id) === "父"
-  ).length;
 
   return (
     <div className="space-y-4 p-4">
@@ -218,7 +222,7 @@ export default function MembersPage() {
               <CardTitle className="text-base">保護者</CardTitle>
               {parentAttendances.length > 0 && (
                 <span className="whitespace-nowrap text-xs font-medium text-blue-600">
-                  うち父 {parentFatherCount}人
+                  うち父 {fatherCount}人
                 </span>
               )}
             </div>
