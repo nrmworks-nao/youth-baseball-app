@@ -92,6 +92,19 @@ export interface TeamMember {
   users?: UserSummary;
 }
 
+/**
+ * 招待リンクを開いたログイン済みユーザーの、招待先チームに対する所属状況
+ * - member: 招待先チームに在籍中（is_active = true）
+ * - pending: 招待先チームに参加申請中（is_active = false かつ left_at IS NULL）
+ * - other_team: 招待先以外のチームに在籍中（1ユーザー1チーム制限で参加不可）
+ * - none: 未参加（招待先チームを退団済み = is_active = false かつ left_at ありの場合も含む）
+ */
+export type InviteMembershipStatus =
+  | { kind: "member" }
+  | { kind: "pending" }
+  | { kind: "other_team"; teamId: string }
+  | { kind: "none" };
+
 // スタッフメンバー（team_member + user情報マージ済み）
 export interface StaffMember {
   id: string;

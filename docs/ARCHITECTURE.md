@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-26 第1弾（ディレクトリ構成の `image-lightbox.tsx` の説明に、背面スクロールの停止・フォーカス管理と、選手の顔写真〔`PlayerPhotoUpload`〕での利用を追記。DB 変更なし）。前回更新 2026-09-24 第3弾（3.2 のランキングのフローから、選手を選んだときの内訳カードへの自動スクロール〔`flushSync` → `scrollIntoView`、`scroll-mt-32`〕を削除した旨に更新。DB 変更なし）
+> 最終更新: 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。前回更新 2026-09-26 第1弾（ディレクトリ構成の `image-lightbox.tsx` の説明に、背面スクロールの停止・フォーカス管理と、選手の顔写真〔`PlayerPhotoUpload`〕での利用を追記。DB 変更なし）
 
 ---
 
@@ -188,6 +188,32 @@ youth-baseball-app/
   → Supabase Auth でユーザー作成
   → users テーブルに保存
   → /onboarding にリダイレクト
+```
+
+#### 招待リンクからの参加・ログイン（F-AUTH-003 / F-AUTH-004、ADR-0064）
+
+```
+ブラウザ
+  → /invite/[code]（Middleware の認証不要パス）
+  → 招待コードでチームを取得（無効・期限切れ → エラー＋「すでにメンバーの方はこちらからログイン」→ /login）
+  → 未ログイン
+    → 最上部に「すでにメンバーの方はこちらからログイン」→ /login（redirect なし。ログイン後は
+      /api/auth/* の判定どおり、チームに所属していれば /home）
+    → 招待ページ内でログイン
+      → メール/パスワード: 成功後に /invite/[code] を読み直し、下の所属状況の判定へ
+      → LINE: /login?redirect=/invite/[code]
+        → LIFF がログイン済みなら redirect で招待ページへ戻り、下の判定へ
+        → LINE の認証画面を経由すると redirect は失われ、サーバーの判定どおり /home（所属あり）
+          または /onboarding（所属なし）へ
+  → ログイン済み: 本人の team_members 全行（RLS: team_members_select_own）を
+    getInviteMembershipStatus（src/lib/utils/invite-membership.ts）で判定
+    → member（このチームに在籍中）: router.replace("/home")
+    → pending（is_active = false かつ left_at IS NULL）: 承認待ち画面（次回からのログイン方法の案内つき）
+    → other_team（別チームに在籍中）: 「別のチームに所属中」画面
+    → none（未参加。退団済みを含む）: 参加フォーム
+      → POST /api/teams/join
+        → 承認不要: 参加完了画面（次回からのログイン方法の案内）→「ホームへ進む」で /home
+        → 承認が必要: 承認待ち画面（同じ案内。承認前は「承認後は」と案内）
 ```
 
 #### ログイン設定（メール/パスワードの後設定、F-AUTH-008）

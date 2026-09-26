@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-26 第2弾（招待リンクから既存メンバーがログインできるようにする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（同日の第1弾とまとめて #1 APPROVE_WITH_WARNINGS〔Warning は第1弾の1件のみ〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
+
+### Added
+
+- **「すでにメンバーの方はこちらからログイン」の案内**（F-AUTH-003、`src/components/features/auth/member-login-notice.tsx`、ADR-0064）: 招待ページの未ログインの画面と、無効・期限切れの招待リンクの画面の最上部に表示する。ボタンは `/login` へ移動し（`redirect` なし）、ログイン後は招待ページに戻らず `/home` に着く
+- **参加完了画面と「次回からのログイン方法」の案内**（F-AUTH-004、`src/components/features/auth/next-login-guide.tsx`、ADR-0064）: 案内する内容は、アプリの URL（`window.location.origin`）、ホーム画面への追加またはブックマークの推奨、招待リンクからもログインできること
+  - 承認不要のチームでは参加完了画面に案内を出し、「ホームへ進む」で `/home` へ移動する（以前は参加後すぐ `/home` へ移動していた）
+  - 承認が必要なチームでは承認待ち画面に同じ案内を出す。承認前にアプリの URL を開いてもチームの機能は使えないため「承認後は」と案内する
+- **所属状況の判定関数 `getInviteMembershipStatus`**（`src/lib/utils/invite-membership.ts`、型 `InviteMembershipStatus` は `src/types/index.ts`）
+
+### Changed
+
+- **招待ページを所属状況で振り分けるようにした**（F-AUTH-003、`src/app/(auth)/invite/[code]/page.tsx`、ADR-0064）
+  - このチームの在籍メンバーは、「既にこのチームに参加しています」のエラーをやめ、`/home` へ移動する（`router.replace`）。招待ページ内のメール/パスワード・LINE でのログイン後も同じ判定を通る
+  - 別チームに在籍中は、従来どおり「別のチームに所属中」の画面
+  - 所属の取得に失敗したときは、参加フォームを出さず再試行つきのエラーを出す
+
+### Fixed
+
+- **承認待ちの人に参加フォームが出ていた**（F-AUTH-003、ADR-0064）: 所属の確認が `is_active = true` の行だけだったため、承認待ちの人にも参加フォームが出て、送ると UNIQUE(team_id, user_id) 違反で 500 になっていた。承認待ち（`is_active = false` かつ `left_at IS NULL`）は承認待ち画面を出す。退団済み（`left_at` あり）は承認待ちとして扱わない
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint`、`npm run build` は成功（エラー・警告 0 件）
+- `getInviteMembershipStatus` は node:test で 11 ケースを確認した（在籍・承認待ち・退団済み・別チーム在籍と、それらの組み合わせ）
+- 本番ビルドで、未ログインで `/` を開くと `/login?redirect=/` へ移動し、ログイン後は `/` から `/home` に着くことを確認した（変更不要）
+- 新しい案内の表示は、320px 幅ではみ出さないことを headless Chrome で確認した
+- 単体テスト基盤には追加していない（テスト基盤が未導入。ADR-0060）
+
+### 既知の課題（本コミットのスコープ外）
+
+- 新規ユーザーが招待ページから LINE でログインすると、招待ページに戻らず `/onboarding`（チーム作成）へ移動する（ADR-0064 の既知の課題）
+- 承認待ちの人が LINE の認証画面を経由してログインした場合も、`/home` から `/onboarding` へ移動する
+- 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる
+
+---
+
 ## [Unreleased] - 2026-09-26 第1弾（選手の顔写真をタップで全画面表示）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: 「写真を変更」ボタンのタップ領域〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕。同日の招待リンクの改修とまとめてレビュー）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。

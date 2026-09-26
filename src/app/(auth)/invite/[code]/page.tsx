@@ -4,14 +4,17 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
+import { MemberLoginNotice } from "@/components/features/auth/member-login-notice";
+import { NextLoginGuide } from "@/components/features/auth/next-login-guide";
 import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
+import { getInviteMembershipStatus } from "@/lib/utils/invite-membership";
 import { ImageCropper } from "@/components/ui/image-cropper";
 import type { Team } from "@/types";
 import {
@@ -76,10 +79,14 @@ export default function InvitePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [team, setTeam] = useState<Team | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 招待リンクは有効だが、参加状況の確認に失敗した（参加フォームを出すと二重申請になり得るため再試行させる）
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [showPending, setShowPending] = useState(false);
+  // 承認不要のチームへの参加が完了した（次回からのログイン方法を案内してからホームへ進ませる）
+  const [showJoinCompleted, setShowJoinCompleted] = useState(false);
   const [duplicateNumbers, setDuplicateNumbers] = useState<Set<number>>(
     new Set()
   );
@@ -162,7 +169,46 @@ export default function InvitePage() {
           setIsLoggedIn(true);
           setUserId(user.id);
 
-          // ユーザー情報を取得してデフォルト値を設定
+          // 本人の所属状況を確認する（在籍中・承認待ち・退団済みを含む全行。
+          // 自分の行は在籍状態にかかわらず RLS の team_members_select_own で閲覧できる）
+          const { data: memberships, error: membershipError } = await supabase
+            .from("team_members")
+            .select("team_id, is_active, left_at")
+            .eq("user_id", user.id);
+          if (membershipError) {
+            setLoadError(
+              "参加状況の確認に失敗しました。時間をおいて再度お試しください。"
+            );
+            setIsLoading(false);
+            return;
+          }
+
+          const status = getInviteMembershipStatus(memberships ?? [], teamData.id);
+          if (status.kind === "member") {
+            // 在籍メンバーは招待リンクをログインの入口として使えるよう、そのままホームへ進める
+            // （遷移が終わるまでローディング表示のまま。戻るボタンで招待ページに戻らないよう replace）
+            router.replace("/home");
+            return;
+          }
+          if (status.kind === "pending") {
+            // 参加申請中は参加フォームを出さず承認待ちの画面を出す（二重申請の防止）
+            setShowPending(true);
+            setIsLoading(false);
+            return;
+          }
+          if (status.kind === "other_team") {
+            // 別チームに所属中（1ユーザー1チーム制限）- チーム名を取得
+            const { data: existingTeam } = await supabase
+              .from("teams")
+              .select("name")
+              .eq("id", status.teamId)
+              .single();
+            setExistingTeamName(existingTeam?.name || "不明");
+            setIsLoading(false);
+            return;
+          }
+
+          // ユーザー情報を取得して参加フォームのデフォルト値を設定
           const { data: userData } = await supabase
             .from("users")
             .select("display_name, phone")
@@ -171,33 +217,6 @@ export default function InvitePage() {
           if (userData) {
             setDisplayName(userData.display_name || "");
             setPhone(userData.phone || "");
-          }
-
-          // 既に別チームに所属しているかチェック（1ユーザー1チーム制限）
-          const { data: existingMemberships } = await supabase
-            .from("team_members")
-            .select("team_id")
-            .eq("user_id", user.id)
-            .eq("is_active", true);
-
-          if (existingMemberships && existingMemberships.length > 0) {
-            const isSameTeam = existingMemberships.some(
-              (m: { team_id: string }) => m.team_id === teamData.id
-            );
-            if (isSameTeam) {
-              setError("既にこのチームに参加しています");
-              setIsLoading(false);
-              return;
-            }
-            // 別チームに所属中 - チーム名を取得
-            const { data: existingTeam } = await supabase
-              .from("teams")
-              .select("name")
-              .eq("id", existingMemberships[0].team_id)
-              .single();
-            setExistingTeamName(existingTeam?.name || "不明");
-            setIsLoading(false);
-            return;
           }
 
           // 既存選手一覧を取得
@@ -211,8 +230,11 @@ export default function InvitePage() {
       }
     }
     loadInvite();
-  }, [code, fetchExistingPlayers]);
+  }, [code, fetchExistingPlayers, router]);
 
+  // LINE ログイン後はログイン画面から redirect で招待ページに戻り、上の所属状況の判定を通る
+  // （在籍メンバーは /home へ進む）。LINE の認証画面を経由する場合は redirect が引き継がれず、
+  // サーバーが所属に応じて決めた遷移先（チームに所属していれば /home）へ直接進む
   const handleLineLogin = () => {
     window.location.href = `/login?redirect=/invite/${code}`;
   };
@@ -257,6 +279,7 @@ export default function InvitePage() {
       }
 
       // ログイン成功 → 招待ページをリロードしてログイン済み状態で表示
+      // （所属状況の判定を通るため、既にこのチームの在籍メンバーなら /home へ進む）
       window.location.href = `/invite/${code}`;
     } catch {
       setEmailError("ログインに失敗しました。再度お試しください。");
@@ -495,8 +518,9 @@ export default function InvitePage() {
         }
       }
 
+      // 完了画面で次回からのログイン方法を案内する（承認不要ならホームへ進むボタン付き）
       if (data.isActive) {
-        router.push("/home");
+        setShowJoinCompleted(true);
       } else {
         setShowPending(true);
       }
@@ -508,10 +532,58 @@ export default function InvitePage() {
 
   if (isLoading) return <Loading className="min-h-screen" />;
 
+  if (loadError) {
+    return (
+      <ErrorDisplay
+        message={loadError}
+        onRetry={() => window.location.reload()}
+      />
+    );
+  }
+
+  // 承認不要のチームへの参加完了
+  if (showJoinCompleted) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-8">
+        <div className="w-full max-w-sm text-center">
+          <div className="mb-4 flex h-16 w-16 mx-auto items-center justify-center rounded-full bg-green-100">
+            <svg
+              className="h-8 w-8 text-green-600"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.5}
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+              />
+            </svg>
+          </div>
+          <h2 className="mb-2 text-lg font-bold text-gray-900">参加が完了しました</h2>
+          <p className="text-sm text-gray-600">
+            「{team?.name}」に参加しました。
+          </p>
+          <div className="mt-6">
+            <NextLoginGuide />
+          </div>
+          <Link
+            href="/home"
+            className={buttonVariants({ size: "lg", className: "mt-6 w-full" })}
+          >
+            ホームへ進む
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (showPending) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4">
-        <div className="text-center">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-8">
+        <div className="w-full max-w-sm text-center">
           <div className="mb-4 flex h-16 w-16 mx-auto items-center justify-center rounded-full bg-yellow-100">
             <svg
               className="h-8 w-8 text-yellow-600"
@@ -533,6 +605,9 @@ export default function InvitePage() {
             <br />
             承認されると、チームの機能をご利用いただけます。
           </p>
+          <div className="mt-6">
+            <NextLoginGuide awaitingApproval />
+          </div>
         </div>
       </div>
     );
@@ -572,12 +647,22 @@ export default function InvitePage() {
     );
   }
 
-  if (error && !team) return <ErrorDisplay message={error} />;
+  // 招待リンクが無効・期限切れ。期限切れの古い招待リンクを開いた既存メンバーも
+  // ログインできるよう、ログイン画面への案内を出す
+  if (error && !team) {
+    return (
+      <div className="flex min-h-screen flex-col bg-white">
+        <MemberLoginNotice />
+        <ErrorDisplay message={error} />
+      </div>
+    );
+  }
 
   // 未ログイン → ログイン誘導
   if (!isLoggedIn) {
     return (
       <div className="flex min-h-screen flex-col bg-white">
+        <MemberLoginNotice />
         <header className="border-b border-gray-100 px-4 py-3">
           <h1 className="text-lg font-bold text-gray-900">チームに参加</h1>
           <p className="text-sm text-green-600">{team?.name}</p>
