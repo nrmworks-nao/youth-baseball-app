@@ -342,13 +342,16 @@ export async function getUnreadCount(teamId: string, userId: string) {
 
 type ReadStatusRow = { user_id: string; [key: string]: unknown };
 
-/** 投稿の既読状況取得（管理者向け）（分割クエリ：リレーション構文回避） */
+/** 投稿の既読状況取得（管理者向け）（分割クエリ：リレーション構文回避）。既読日時の新しい順で返す */
 export async function getReadStatuses(postId: string) {
-  // 1. 既読データを取得
+  // 1. 既読データを取得（既読日時の新しい順。read_at が null の行があれば末尾に置く）
+  //    同時刻の行は user_id で並べ、再取得のたびに順序が入れ替わらないようにする
   const { data: statuses, error } = await supabase
     .from("post_read_status")
     .select("*")
-    .eq("post_id", postId);
+    .eq("post_id", postId)
+    .order("read_at", { ascending: false, nullsFirst: false })
+    .order("user_id", { ascending: true });
   if (error) throw error;
   if (!statuses || statuses.length === 0) return [];
 
@@ -367,7 +370,7 @@ export async function getReadStatuses(postId: string) {
     }
   }
 
-  // 3. マージ
+  // 3. マージ（map なので 1. の並び順＝既読日時の新しい順をそのまま保つ）
   return typedStatuses.map((s) => ({
     ...s,
     users: usersMap[s.user_id] || null,

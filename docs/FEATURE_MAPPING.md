@@ -78,7 +78,7 @@
 |--------|-------|----------|---------|------|
 | F-COM-001 | 連絡投稿 | ✅ 実装済 | `src/app/(main)/posts/page.tsx`、`src/app/(main)/posts/create/page.tsx`、`src/app/(main)/posts/[postId]/page.tsx`、`src/app/(main)/posts/[postId]/edit/page.tsx`、`src/lib/supabase/queries/posts.ts`、`src/lib/utils/roles.ts`、`supabase/migrations/20260831000002_post_images_storage_policies.sql` | テキスト+画像、重要度フラグ、カテゴリタグ、LINE通知送信対応。投稿の編集・削除に対応（投稿詳細のボタン／一覧の「…」メニュー、削除は確認ダイアログ付き。コメント・リアクション・既読は `ON DELETE CASCADE`、添付画像は行削除成功後にベストエフォートで Storage から削除、0行削除は fail-loud。ADR-0038）。画像添付は `post-images` バケット（`posts/{teamId}/...`）に Storage ポリシーが1本も存在せず常に RLS エラーで失敗していた不具合を `20260831000002` で解消（ADR-0035）。アップロード前に `stripExif` で EXIF/GPS を除去（`post-images` は public バケットのため）。権限は `canPostRole`（作成）/ `canManagePostRole`（編集・削除）に集約し RLS の `posts_insert` / `posts_update` / `posts_delete` と一致させた。**作成権限は仕様書 2.2 の権限マトリクスより狭い**（RLS は director / vice_president / coach / publicity / is_admin。仕様書は president・captain・treasurer も可としており、RLS と仕様のどちらに合わせるかは未決。CHANGELOG 2026-08-31 の「既知の課題」参照）。添付画像は共通の `ImageLightbox`（`src/components/ui/image-lightbox.tsx`）で拡大表示し、ピンチ/ホイール/ダブルタップのズーム・パンに対応（ADR-0042） |
 | F-COM-002 | リアクション・コメント | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | いいね・コメント・未読バッジ表示対応 |
-| F-COM-003 | 既読管理 | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | 既読/未読管理、管理者向け既読者一覧表示対応 |
+| F-COM-003 | 既読管理 | ✅ 実装済 | `src/app/(main)/posts/[postId]/page.tsx`、`src/lib/supabase/queries/posts.ts` | 既読/未読管理、管理者向け既読者一覧表示対応。既読者一覧は既読日時の新しい順（同時刻は `user_id` 順）に並べる（`getReadStatuses` の `order`、2026-09-26） |
 
 ### 3.4 スコアブック・試合記録
 

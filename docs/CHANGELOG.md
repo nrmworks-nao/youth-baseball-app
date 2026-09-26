@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-26 第4弾（連絡詳細の既読状況を既読日時の新しい順に表示する）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
+
+### Changed
+
+- **連絡詳細の既読状況を、既読日時の新しい順に表示するようにした**（F-COM-003、`src/lib/supabase/queries/posts.ts`）: `getReadStatuses` の `post_read_status` の取得に `.order("read_at", { ascending: false, nullsFirst: false })` と `.order("user_id", { ascending: true })` を追加した。変更前は並び順を指定しておらず、DB の返す順のままだった
+  - 同じ既読日時の行は `user_id` 順に並べ、再取得のたびに順序が入れ替わらないようにした
+  - `read_at` は本番 DB で `NOT NULL DEFAULT now()` のため null の行は無いが、念のため null は末尾に置く指定にした
+  - 表示側（`src/app/(main)/posts/[postId]/page.tsx`）は並べ替えずに取得順のまま表示するため、変更していない
+
+---
+
 ## [Unreleased] - 2026-09-26 第3弾（招待ページから LINE でログインした人を招待ページへ戻す）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューで純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
