@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { supabase } from "@/lib/supabase/client";
+import { getSafeRedirectPath } from "@/lib/utils/safe-redirect";
 
 function RegisterForm() {
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get("redirect");
+  // サイト内の相対パスだけを受け付ける（外部 URL へのオープンリダイレクト防止）
+  const redirectTo = getSafeRedirectPath(searchParams.get("redirect"));
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -95,8 +97,8 @@ function RegisterForm() {
         return;
       }
 
-      // redirectパラメータがある場合はそちらに遷移、なければonboarding
-      window.location.href = redirectTo || "/onboarding";
+      // redirectパラメータ（検証済み）がある場合はそちらに遷移、なければonboarding
+      window.location.href = redirectTo ?? "/onboarding";
     } catch {
       setError("登録に失敗しました。再度お試しください。");
     } finally {

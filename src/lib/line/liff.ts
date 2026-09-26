@@ -3,6 +3,7 @@
 import liff from "@line/liff";
 import type { Session, User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
+import { rememberLoginReturnPathForLineLogin } from "@/lib/utils/login-return-path";
 
 const LIFF_ID = process.env.NEXT_PUBLIC_LIFF_ID || "";
 
@@ -52,6 +53,11 @@ export interface LoginResult {
   userId?: string;
   error?: string;
   userSaveResult?: string;
+  /**
+   * LINE の認証画面へ移動中（liff.login を呼んだ直後）。失敗ではないため、
+   * 呼び出し側はエラー表示や保存した戻り先の削除をしない
+   */
+  isRedirectingToLine?: boolean;
 }
 
 /**
@@ -138,8 +144,10 @@ export async function loginWithLine(): Promise<LoginResult> {
   if (typeof window !== "undefined") {
     sessionStorage.setItem("liff_auth_started", "1");
   }
+  // redirectUri に ?redirect= は含めないため、戻り先は Cookie に保存してログイン画面に戻った後に使う
+  rememberLoginReturnPathForLineLogin();
   liff.login({ redirectUri: window.location.origin + "/login" });
-  return { success: false, redirectTo: "/login" };
+  return { success: false, redirectTo: "/login", isRedirectingToLine: true };
 }
 
 /** /api/auth/line への認証リクエストのタイムアウト（ms） */

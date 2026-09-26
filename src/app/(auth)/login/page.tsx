@@ -16,6 +16,11 @@ import {
 import type { LoginResult } from "@/lib/line/liff";
 import { supabase } from "@/lib/supabase/client";
 import { isStandaloneDisplayMode } from "@/lib/utils/pwa";
+import {
+  clearLoginReturnPath,
+  consumeLoginDestination,
+  rememberLoginReturnPathForLineLogin,
+} from "@/lib/utils/login-return-path";
 import { AddToHomeScreenButton } from "@/components/features/auth/add-to-home-screen";
 
 /**
@@ -24,22 +29,6 @@ import { AddToHomeScreenButton } from "@/components/features/auth/add-to-home-sc
  * 「準備中...」のまま止まり続けずログインフォームへ落とすための保険。
  */
 const LOGIN_WATCHDOG_TIMEOUT_MS = 20000;
-
-/**
- * Middleware が付ける redirect パラメータのうち、アプリ内のパスだけを遷移先として使う
- * （外部 URL や "//" 始まりはオープンリダイレクト防止のため無視する）
- */
-function getSafeRedirectParam(): string | null {
-  const value = new URLSearchParams(window.location.search).get("redirect");
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
-  return value;
-}
-
-/** ログイン後の遷移先。サーバーがオンボーディングを指定した場合はそちらを優先する */
-function resolveLoginDestination(serverRedirectTo?: string | null): string {
-  if (serverRedirectTo === "/onboarding") return "/onboarding";
-  return getSafeRedirectParam() ?? serverRedirectTo ?? "/home";
-}
 
 /**
  * 既にクライアント側（localStorage）のセッションがあれば、サーバーの認証 Cookie を張り直して遷移する。
@@ -67,7 +56,7 @@ async function redirectIfSessionExists(): Promise<boolean> {
   });
   if (!res.ok) return false;
   const result = (await res.json()) as { redirectTo?: string };
-  window.location.href = resolveLoginDestination(result.redirectTo);
+  window.location.href = consumeLoginDestination(result.redirectTo);
   return true;
 }
 
@@ -214,6 +203,8 @@ export default function LoginPage() {
         const message =
           err instanceof Error ? err.message : "不明なエラー";
         console.error("LIFF初期化エラー:", err);
+        // LINE の認証画面から戻った後の失敗も含め、保存した戻り先はここで使い終わりとする
+        clearLoginReturnPath();
         setDebug((prev) => ({
           ...prev,
           liffStatus: `初期化失敗: ${message}`,
@@ -229,6 +220,9 @@ export default function LoginPage() {
   }, []);
 
   const handleLoginResult = (result: LoginResult) => {
+    // LINE の認証画面へ移動中は、戻り先の Cookie を残したまま画面遷移を待つ
+    if (result.isRedirectingToLine) return;
+
     if (result.success) {
       setDebug((prev) => ({
         ...prev,
@@ -238,8 +232,9 @@ export default function LoginPage() {
         error: "",
       }));
 
-      window.location.href = resolveLoginDestination(result.redirectTo);
+      window.location.href = consumeLoginDestination(result.redirectTo);
     } else {
+      clearLoginReturnPath();
       setIsLoggingIn(false);
       setIsLoading(false);
       const errorMsg = result.error || "ログインに失敗しました";
@@ -274,11 +269,14 @@ export default function LoginPage() {
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "不明なエラー";
+        clearLoginReturnPath();
         setIsLoggingIn(false);
         setError(message);
         setDebug((prev) => ({ ...prev, error: message }));
       }
     } else {
+      // redirectUri に ?redirect= は含めないため、戻り先は Cookie に保存して LINE の認証画面から戻った後に使う
+      rememberLoginReturnPathForLineLogin();
       liff.login({ redirectUri: window.location.origin + "/login" });
     }
   };
@@ -302,6 +300,7 @@ export default function LoginPage() {
         });
 
       if (signInError) {
+        clearLoginReturnPath();
         setEmailError("メールアドレスまたはパスワードが正しくありません");
         return;
       }
@@ -318,12 +317,14 @@ export default function LoginPage() {
 
       const result = await res.json();
       if (!res.ok) {
+        clearLoginReturnPath();
         setEmailError(result.error || "ログインに失敗しました");
         return;
       }
 
-      window.location.href = resolveLoginDestination(result.redirectTo);
+      window.location.href = consumeLoginDestination(result.redirectTo);
     } catch {
+      clearLoginReturnPath();
       setEmailError("ログインに失敗しました。再度お試しください。");
     } finally {
       setIsEmailLogging(false);

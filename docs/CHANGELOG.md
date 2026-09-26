@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-26 第3弾（招待ページから LINE でログインした人を招待ページへ戻す）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューで純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
+
+### Added
+
+- **戻り先の検証と遷移先の決定 `src/lib/utils/safe-redirect.ts`**（F-AUTH-001、ADR-0065）
+  - `getSafeRedirectPath`: サイト内の相対パスだけを戻り先として受け付ける。`/` で始まり `//` で始まらないこと、バックスラッシュと制御文字を含まないこと、2048 文字以下であること、URL として解決してもオリジンが変わらないことを確認する（オープンリダイレクト防止）
+  - `resolveLoginDestination`: ログイン API の遷移先（`/home` / `/onboarding`）と戻り先から、ログイン後の遷移先を決める。サーバーの遷移先ごとの規則を `SERVER_DESTINATION_RULES` に置き、`/onboarding` は戻り先が招待ページ（`/invite/{code}`）のときだけ戻り先を優先する。規則のない遷移先（`/home`）は戻り先があれば戻り先を優先する
+- **LINE の認証画面をまたいで戻り先を引き継ぐ Cookie `login_return_path`**（F-AUTH-001、`src/lib/utils/login-return-path.ts`、ADR-0065）: `liff.login` を呼ぶ直前に、ログイン画面の `?redirect=` を検証して保存する（有効期限 10 分、`Path=/`、`SameSite=Lax`、HTTPS では `Secure`）。ログイン画面に戻ったら、`?redirect=` を優先し、無ければ Cookie の値を使う。ログインの成功・失敗にかかわらず、終わったら Cookie を消す
+- **`LoginResult.isRedirectingToLine`**（`src/lib/line/liff.ts`）: `loginWithLine` が LINE の認証画面へ移動中であることを示す。ログイン画面はこのとき失敗として扱わず、エラー表示と Cookie の削除をしない
+
+### Fixed
+
+- **招待ページから LINE でログインした新規ユーザーが、招待ページに戻らず `/onboarding`（チーム作成）へ移動していた**（F-AUTH-001 / F-AUTH-003、ADR-0065。ADR-0064 の既知の課題）。原因は次のとおり
+  - ログイン画面の `liff.login` の `redirectUri` が `/login` 固定で、`?redirect=` が LINE の認証画面を経由すると失われていた（`src/app/(auth)/login/page.tsx` と `src/lib/line/liff.ts` の2か所）
+  - LIFF エンドポイントの URL がルートに設定されている場合の、Middleware による `/login` への転送にも `?redirect=` が含まれない
+  - `resolveLoginDestination` が、サーバーの `/onboarding` を `?redirect=` より優先していた
+- **承認待ちの人が招待ページから LINE でログインすると、`/home` を経由して `/onboarding` へ移動していた**（F-AUTH-003、ADR-0065）: 戻り先の招待ページへ戻り、承認待ち画面が出るようになった
+- **新規登録画面の `?redirect=` を検証していなかった**（F-AUTH-001b、`src/app/(auth)/register/page.tsx`）: 登録後の遷移先を `getSafeRedirectPath` で検証し、外部 URL は無視して `/onboarding` へ進む
+
+### Changed
+
+- ログイン画面の戻り先の検証を、画面内の関数（`/` と `//` の判定のみ）から `getSafeRedirectPath` に置き換えた（`src/app/(auth)/login/page.tsx`）
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- `getSafeRedirectPath` と `resolveLoginDestination` は node:test で確認した（受け付けるパス 5 件、受け付けない値 16 件〔`//evil.com`・`/\evil.com`・タブや改行を含む値・`javascript:`・2049 文字など〕、遷移先の組み合わせ 12 件）
+- Cookie の保存・取り出しは、`document.cookie` を差し替えた node:test で確認した（LINE の認証画面から戻ったときに招待ページへ進むこと、使った後に Cookie が消えること、`?redirect=` が Cookie より優先されること、不正な値・不正なエンコードは無視されること、http では `Secure` を付けないこと）
+- 単体テスト基盤には追加していない（テスト基盤が未導入。ADR-0060）
+
+### 既知の課題（本コミットのスコープ外）
+
+- 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる（ADR-0064 の既知の課題）
+- `?redirect=` を付けずに `/login` を開いた承認待ちの人は、従来どおり `/home` から `/onboarding` へ移動する（招待ページの「すでにメンバーの方はこちらからログイン」も `redirect` なしで `/login` を開く）
+
+---
+
 ## [Unreleased] - 2026-09-26 第2弾（招待リンクから既存メンバーがログインできるようにする）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（同日の第1弾とまとめて #1 APPROVE_WITH_WARNINGS〔Warning は第1弾の1件のみ〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。

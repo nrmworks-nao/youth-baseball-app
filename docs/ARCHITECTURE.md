@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。前回更新 2026-09-26 第1弾（ディレクトリ構成の `image-lightbox.tsx` の説明に、背面スクロールの停止・フォーカス管理と、選手の顔写真〔`PlayerPhotoUpload`〕での利用を追記。DB 変更なし）
+> 最終更新: 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。前回更新 2026-09-26 第1弾（ディレクトリ構成の `image-lightbox.tsx` の説明に、背面スクロールの停止・フォーカス管理と、選手の顔写真〔`PlayerPhotoUpload`〕での利用を追記。DB 変更なし）
 
 ---
 
@@ -127,7 +127,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -150,8 +150,12 @@ youth-baseball-app/
 
 ```
 ブラウザ
-  → /login ページ（LINE LIFFログインボタン）
+  → /login ページ（LINE LIFFログインボタン。?redirect= で戻り先を受け取る）
   → LINE LIFF SDK 初期化・ログイン
+    → LIFF 未ログインなら、?redirect= を getSafeRedirectPath で検証して
+      Cookie login_return_path（10 分、Path=/、SameSite=Lax、HTTPS では Secure）に保存し、
+      liff.login({ redirectUri: origin + "/login" }) で LINE の認証画面へ（ADR-0065）
+      （redirectUri と Middleware の LIFF コールバック転送には ?redirect= が含まれないため）
   → LIFF から accessToken 取得（取得不可時は idToken にフォールバック。
     lineUserId 直送は行わない = サーバー側でも受理しない）
   → POST /api/auth/line
@@ -166,7 +170,12 @@ youth-baseball-app/
         signInWithPassword は廃止、ADR-0027）
     → users テーブルに line_id / line_display_name / line_picture_url を UPSERT
   → セッション確立（sb-access-token / sb-refresh-token Cookie）
-  → /onboarding または /(main)/home にリダイレクト
+  → レスポンスの redirectTo（team_members の行があれば /home、無ければ /onboarding）と
+    戻り先（?redirect= を優先し、無ければ Cookie login_return_path）から
+    resolveLoginDestination（src/lib/utils/safe-redirect.ts）で遷移先を決める（ADR-0065）
+    → サーバーが /onboarding: 戻り先が招待ページ（/invite/{code}）ならそこへ、それ以外は /onboarding
+    → サーバーが /home: 戻り先があればそこへ、無ければ /home
+    → Cookie はログインの成功・失敗にかかわらず、終わったら消す
 ```
 
 #### メール/パスワード認証
@@ -177,7 +186,7 @@ youth-baseball-app/
   → POST /api/auth/email
     → Supabase Auth でログイン
   → セッション確立
-  → /(main)/home にリダイレクト
+  → LINE と同じ方法（consumeLoginDestination → resolveLoginDestination）で遷移先を決める
 ```
 
 #### 新規登録
@@ -187,7 +196,7 @@ youth-baseball-app/
   → /register ページ
   → Supabase Auth でユーザー作成
   → users テーブルに保存
-  → /onboarding にリダイレクト
+  → ?redirect=（getSafeRedirectPath で検証済み）があればそこへ、無ければ /onboarding にリダイレクト
 ```
 
 #### 招待リンクからの参加・ログイン（F-AUTH-003 / F-AUTH-004、ADR-0064）
@@ -203,8 +212,8 @@ youth-baseball-app/
       → メール/パスワード: 成功後に /invite/[code] を読み直し、下の所属状況の判定へ
       → LINE: /login?redirect=/invite/[code]
         → LIFF がログイン済みなら redirect で招待ページへ戻り、下の判定へ
-        → LINE の認証画面を経由すると redirect は失われ、サーバーの判定どおり /home（所属あり）
-          または /onboarding（所属なし）へ
+        → LINE の認証画面を経由する場合も、戻り先を Cookie login_return_path で引き継ぎ、
+          招待ページへ戻って下の判定へ（新規ユーザーも /onboarding ではなく招待ページ。ADR-0065）
   → ログイン済み: 本人の team_members 全行（RLS: team_members_select_own）を
     getInviteMembershipStatus（src/lib/utils/invite-membership.ts）で判定
     → member（このチームに在籍中）: router.replace("/home")

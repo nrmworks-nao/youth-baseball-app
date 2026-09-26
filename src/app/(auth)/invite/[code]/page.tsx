@@ -233,8 +233,8 @@ export default function InvitePage() {
   }, [code, fetchExistingPlayers, router]);
 
   // LINE ログイン後はログイン画面から redirect で招待ページに戻り、上の所属状況の判定を通る
-  // （在籍メンバーは /home へ進む）。LINE の認証画面を経由する場合は redirect が引き継がれず、
-  // サーバーが所属に応じて決めた遷移先（チームに所属していれば /home）へ直接進む
+  // （在籍メンバーは /home へ進む）。LINE の認証画面を経由する場合も、ログイン画面が戻り先を
+  // Cookie に保存して引き継ぐ。チーム未所属の新規ユーザーも /onboarding ではなく招待ページに戻る
   const handleLineLogin = () => {
     window.location.href = `/login?redirect=/invite/${code}`;
   };
