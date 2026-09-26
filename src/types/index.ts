@@ -93,6 +93,33 @@ export interface TeamMember {
 }
 
 /**
+ * チーム参加 API（/api/teams/join）が参照する本人の team_members 行。
+ * 退団済みの行を再参加で再利用し、途中で失敗したときに元の状態へ戻すため、
+ * 再参加で書き換える列（ロール・管理者権限・役職由来の情報・日時）を含める
+ */
+export interface TeamMemberRejoinSnapshot {
+  id: string;
+  team_id: string;
+  is_active: boolean;
+  left_at: string | null;
+  permission_group: PermissionGroup;
+  is_admin: boolean;
+  display_title: string | null;
+  experience: string | null;
+  motivation: string | null;
+  joined_at: string;
+  created_at: string;
+}
+
+/** rejoin_team_member（再参加）が返す team_members 行のうち、再参加後の判定・巻き戻しに使う列 */
+export interface RejoinedTeamMember {
+  id: string;
+  is_active: boolean;
+  left_at: string | null;
+  created_at: string;
+}
+
+/**
  * 招待リンクを開いたログイン済みユーザーの、招待先チームに対する所属状況
  * - member: 招待先チームに在籍中（is_active = true）
  * - pending: 招待先チームに参加申請中（is_active = false かつ left_at IS NULL）

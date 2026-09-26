@@ -6,6 +6,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-26 第6弾（退団済みメンバーが同じチームの招待リンクから再参加できるようにする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: 再参加の申請を拒否すると、申請前からの親子の紐づけと退団の記録が消える〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260926000001_team_members_rejoin.sql`。本番〔`zmzllmpqurgzrqcqybqs`〕には push の前に適用する）。
+
+### Added
+
+- **`team_members.previous_left_at`（TIMESTAMPTZ、NULL 可）**（`supabase/migrations/20260926000001_team_members_rejoin.sql`、ADR-0067）: 再参加で解除する前の退団日時。承認待ちの行でこの値が NULL 以外なら再参加の申請、NULL なら新規の申請と判定できる。再参加の申請を拒否したときに `left_at` へ書き戻す。承認待ちの行でのみ意味を持ち、承認後・再退団後の値は参照しない（次の再参加で上書きされる）
+- **DB 関数 `public.rejoin_team_member(p_team_id uuid, p_user_id uuid, p_is_active boolean) RETURNS SETOF team_members`**（同マイグレーション、SECURITY INVOKER、ADR-0067）: 退団済み（`is_active = false` かつ `left_at IS NOT NULL`）の行だけを条件付き UPDATE で再参加用にリセットする。対象がなければ0行を返す
+  - `is_active = p_is_active`、`previous_left_at = left_at`、`left_at = NULL`
+  - `permission_group = 'parent'`、`is_admin = false`、`display_title` / `experience` / `motivation` を NULL
+  - `joined_at` / `created_at` を DB の `now()`
+  - 実行権限は `service_role` のみ（`public`・`anon`・`authenticated` から REVOKE）
+- 型 `TeamMemberRejoinSnapshot`（再参加で書き換える列を含む本人の `team_members` 行。失敗時の巻き戻しに使う）と `RejoinedTeamMember`（`rejoin_team_member` の戻り値のうち判定・巻き戻しに使う列）を追加した（`src/types/index.ts`）
+
+### Fixed
+
+- **退団済みの人が同じチームの招待リンクから参加し直すと 500 になっていた**（F-AUTH-003 / F-AUTH-004、ADR-0067。第2弾・第3弾・ADR-0064 の既知の課題、2026-08-30 の既知の課題）: `team_members` には UNIQUE(team_id, user_id) があり、退会は行を消さない論理削除（`is_active = false`・`left_at` 設定）のため、常に INSERT していた `/api/teams/join` が一意制約違反（23505）で失敗していた。退団済みの行を `rejoin_team_member` で再利用するようにした（`src/app/api/teams/join/route.ts`）
+  - 承認不要のチームでは在籍中（`is_active = true`）、承認が必要なチームでは承認待ち（`is_active = false` かつ `left_at IS NULL`）として再参加する。承認待ちとして再参加した人は、メンバー管理画面の承認待ち一覧に載り、ログイン後は承認待ち画面 `/pending` に着く
+  - 以前のロール・サイト管理者権限・役職由来の情報（`display_title` / `experience` / `motivation`）は引き継がず、新規参加と同じ保護者（`parent`）になる
+  - 本番では退団済みメンバー・承認待ちメンバーとも0件のため（2026-09-26 確認）、既存データの移行は不要
+
+### Changed
+
+- **チーム参加 API（`/api/teams/join`）の所属の確認を、在籍状態を問わず本人の `team_members` 全行で行うようにした**（`src/app/api/teams/join/route.ts`、ADR-0067）
+  - 招待先チームに在籍中 → 409「既にこのチームに参加しています」、別チームに在籍中 → 409（従来どおり）
+  - 招待先チームへの参加を申請中（承認待ち）→ 409「既にこのチームへの参加を申請中です。承認をお待ちください。」（従来は INSERT が一意制約違反で 500）
+  - 招待先チームの退団済みの行がある → 再参加（上記）。それ以外 → 従来どおり INSERT
+  - `rejoin_team_member` が0行を返した（取得後に別リクエストで再参加した等）→ 409「参加状況が変わりました。ページを再読み込みしてください。」。INSERT が一意制約違反（二重送信など）→ 409「既にこのチームへの参加を受け付けています。ページを再読み込みしてください。」
+  - 所属の取得に失敗したときは 500 を返す（従来はエラーを確認していなかった）
+- **再参加の途中で失敗したときは、行を削除せず退団済みの状態に戻すようにした**（同上）: 再参加前に取得した値（`is_active = false`・`left_at`・ロール・管理者権限・役職由来の情報・`joined_at`・`created_at`）を書き戻し、`previous_left_at` を NULL にする。対象は今回の再参加で更新した行（`created_at` が再参加時の値のまま）に限り、その後に別リクエストで再参加し直された行は上書きしない。新規参加の失敗は従来どおり作成した行を削除する。`rejoin_team_member` の結果で `left_at` が解除されていない（トリガが旧定義のまま等）ときも、巻き戻して 500 を返す
+- **チーム参加 API が返す `playerIds` を、この申請で紐づけた選手だけにした**（同上）: 従来は本人の `user_children` 全件を返していたため、再参加では退団前からの紐づけが混ざり、参加フォームの「新規選手 ↔ 写真」の対応がずれるおそれがあった。紐づけに失敗した選手も、対応がずれないよう一覧に含める
+- **再参加の申請を拒否したときは、行を物理削除せず退団済みの状態に戻すようにした**（`src/app/api/teams/members/reject/route.ts`、ADR-0067）: `previous_left_at` がある承認待ちの行は、`left_at` をその値に書き戻し `previous_left_at` を NULL にする（claim の条件に `previous_left_at` の値を含め、取得後に状態が変わった行は対象にしない）。新規の申請（`previous_left_at` が NULL）は従来どおり物理削除する
+- **拒否で整理する紐づけを、この申請で作られた分に限定した**（同上、ADR-0067。reviewer #1 の W1）: `user_children` の洗い出しと削除を `created_at` が申請日時（claim した `team_members.created_at`）以降の行に限定した。再参加では退団前からの紐づけ（在籍中のきょうだい等）が残っており、`/api/teams/join` の upsert は既存の紐づけの `created_at` を変えないため、申請前からの紐づけには触れない
+- **`team_members` の `left_at` 正規化トリガ `team_members_normalize_left_at` を置き換えた**（`supabase/migrations/20260926000001_team_members_rejoin.sql`、ADR-0067）: 非在籍の行どうしの遷移（退団済み ↔ 承認待ち）で、`current_user = 'service_role'`（サーバー API）に限り `left_at` を明示的に解除・設定できる枝を追加した（設定する値は未来時刻にしない）。`authenticated`（管理職のクライアント直接更新）には従来どおり「退団済み → 承認待ちへは戻せない」「承認待ちの行に `left_at` を付けない」の制約が掛かる。在籍中は常に NULL、在籍中 → 退団の遷移で自動設定する動作は変わらない。`team_members.left_at` の列コメントも更新した
+
+### 本番適用手順
+
+- [ ] `supabase/migrations/20260926000001_team_members_rejoin.sql` を本番（`zmzllmpqurgzrqcqybqs`）に適用する（Supabase SQL Editor / apply_migration。冪等。`20260830000002` の後）
+- [ ] 適用後に push する（`/api/teams/join` は `rejoin_team_member` を呼び、`/api/teams/members/reject` は `previous_left_at` を参照するため、先に push すると参加・拒否が失敗する）
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- 本番の前提（2026-09-26 確認）: `team_members` に UNIQUE(team_id, user_id) があり 500 の原因であること、退団済みメンバー・承認待ちメンバーがともに0件であること、トリガ関数がリポジトリの旧定義（`20260830000002`）と同じであること、`user_children.created_at` が NOT NULL で存在すること
+- 単体テスト基盤には追加していない（テスト基盤が未導入。ADR-0060）
+
+### 既知の課題（本コミットのスコープ外）
+
+- 退団前からの `user_children` の紐づけは再参加後も残るため、再参加が承認される（承認不要のチームでは参加した時点）と、以前紐づけていた選手の情報を再び閲覧できる。退団・退会時の紐づけの自動失効は従来からの残課題（ADR-0030、F-AUTH-009）
+- 退団前に紐づけていた選手のうち退団済み（`players.is_active = false`）の選手は、承認しても有効化されない（承認 API は申請日時以降に作成された選手だけを有効化する）。必要なら管理者が選手一覧から扱う
+
+---
+
 ## [Unreleased] - 2026-09-26 第5弾（承認待ちの人をログイン後に承認待ち画面 `/pending` へ振り分ける）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし。RLS も変更なし）。
@@ -98,6 +151,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### 既知の課題（本コミットのスコープ外）
 
 - 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる（ADR-0064 の既知の課題）
+  - **2026-09-26 第6弾で解消**: `/api/teams/join` が退団済みの行を DB 関数 `rejoin_team_member` で再利用するようにした（`20260926000001`、ADR-0067）
 - `?redirect=` を付けずに `/login` を開いた承認待ちの人は、従来どおり `/home` から `/onboarding` へ移動する（招待ページの「すでにメンバーの方はこちらからログイン」も `redirect` なしで `/login` を開く）
   - **2026-09-26 第5弾で解消**: ログイン API が承認待ちの人に `/pending` を返し、承認待ち画面に着くようにした（ADR-0066）
 
@@ -140,6 +194,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 承認待ちの人が LINE の認証画面を経由してログインした場合も、`/home` から `/onboarding` へ移動する
   - **2026-09-26 第5弾で解消**: 招待ページから来た場合は第3弾で招待ページへ戻るようにし、それ以外の場合も第5弾で承認待ち画面 `/pending` に着くようにした（ADR-0065 / ADR-0066）
 - 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる
+  - **2026-09-26 第6弾で解消**: `/api/teams/join` が退団済みの行を DB 関数 `rejoin_team_member` で再利用するようにした（`20260926000001`、ADR-0067）
 
 ---
 
@@ -888,6 +943,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `users_select_team_members` RLS が同チームメンバーに `users` の全列（email/phone/line_id/line_user_id/notification_settings）を開放（本PRで UI 経由の取得は絞り込み済みだが、PostgREST 直叩きでの露出は残る。恒久対応にはビュー化または自己プロフィール API 化が必要）
 - `players` / `user_children` の SELECT ポリシーに `is_active` 条件がなく、承認待ち・退団済み本人が PostgREST 直叩きで自チームの選手行を読める
 - 退団済み（`left_at` あり）ユーザーの再入団が `UNIQUE(team_id, user_id)` 制約で500エラーになる（`/api/teams/join` 側の対応が別途必要）
+  - **2026-09-26 第6弾で解消**: `/api/teams/join` が退団済みの行を DB 関数 `rejoin_team_member` で再利用するようにした（`20260926000001`、ADR-0067）
 - 最後のサイト管理者ガードはクライアント側のみで、TOCTOU や PostgREST 直叩きでは0人にできてしまう
 - 拒否後に温存された `is_active = false` の選手を運営 UI から回収する導線がない
 - リポジトリ直下の `backup_*.sql` / `backup_storage/`（本番ダンプ・児童写真）はローカルに残存（`.gitignore` 済みだがリポジトリ外への移動を推奨）

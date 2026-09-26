@@ -62,7 +62,7 @@ function cleanupFailedAfterClaimResponse() {
  *   created_at が退団者の入会日時以降）が「申請時に新規作成された選手」判定を
  *   誤って通過し、拒否操作で成績データごと物理削除されてしまう。
  *
- * claim-first（先に申請行を削除する）順序にしている理由:
+ * claim-first（先に申請行を削除する。再参加の申請は退団済みに戻す）順序にしている理由:
  *   子データの削除を先に行い、最後に team_members を削除する順序だと、処理の
  *   途中で別の管理者が同じ申請を承認した場合に、既に承認された選手のデータだけ
  *   削除された上で team_members の削除が0件になり 404 を返してしまう競合が起きる。
@@ -88,6 +88,20 @@ function cleanupFailedAfterClaimResponse() {
  *   count/fetch/delete/rpc のエラーは温存（業務判断で残す keptPlayers）ではなく
  *   failedPlayers に計上する。呼び出し側はこれを優先的にエラー表示する。
  *
+ * 再参加の申請の拒否（退団済みの状態に戻す）:
+ *   退団済みの人が /api/teams/join で再参加を申請すると、新しい行は作らず退団済みの行を
+ *   承認待ちとして再利用し、解除前の退団日時を previous_left_at に保存する。
+ *   previous_left_at がある承認待ちの行（= 再参加の申請）を拒否するときは、行を物理削除せず
+ *   left_at をその値に書き戻して退団済みの状態に戻す（退団の記録を失わないため。
+ *   承認待ち → 退団済みの遷移は left_at 正規化トリガの service_role の枝でのみ許可される）。
+ *   新規の申請（previous_left_at が NULL）は従来どおり物理削除する。
+ *
+ * 紐づけの整理はこの申請で作られた分に限定する:
+ *   再参加では退団前からの user_children が残っており（在籍中のきょうだい等）、
+ *   /api/teams/join の upsert は既存の紐づけの created_at を変えない。そのため
+ *   紐づけの削除と対象選手の洗い出しは created_at が申請日時（claim した
+ *   team_members.created_at）以降の行に限定し、申請前からの紐づけには触れない。
+ *
  * claim 後の失敗は部分成功として返す:
  *   team_members の DELETE（claim）が成功した時点で申請は既に取り消し済みのため、
  *   その後の user_children の取得・削除でエラーが起きても 500 にはせず、
@@ -109,7 +123,7 @@ export async function POST(req: Request) {
     // 対象の申請を取得（claim 前の状態チェック用）
     const { data: member, error: memberError } = await supabaseAdmin
       .from("team_members")
-      .select("id, user_id, team_id, is_active, left_at, created_at")
+      .select("id, user_id, team_id, is_active, left_at, previous_left_at, created_at")
       .eq("id", memberId)
       .eq("team_id", teamId)
       .maybeSingle();
@@ -129,16 +143,33 @@ export async function POST(req: Request) {
       );
     }
 
-    // 先に申請行を削除して確保する（claim）。承認待ちのまま
-    // （is_active = false かつ left_at IS NULL）である場合のみ成立する
-    const { data: claimedRows, error: claimError } = await supabaseAdmin
-      .from("team_members")
-      .delete()
-      .eq("id", memberId)
-      .eq("team_id", teamId)
-      .eq("is_active", false)
-      .is("left_at", null)
-      .select("id, user_id, created_at");
+    // 先に申請を確保する（claim）。承認待ちのまま（is_active = false かつ left_at IS NULL）
+    // である場合のみ成立する。再参加の申請は退団済みの状態に戻し、新規の申請は行を削除する。
+    // どちらも previous_left_at の値を条件に含め、取得後に状態が変わった行は対象にしない。
+    // previous_left_at 列と、承認待ち → 退団済みを service_role に許すトリガは同じマイグレーション
+    // （20260926000001）で入るため、previous_left_at がある行では left_at の書き戻しが必ず通る
+    const previousLeftAt: string | null =
+      typeof member.previous_left_at === "string" ? member.previous_left_at : null;
+    const claimQuery = previousLeftAt
+      ? supabaseAdmin
+          .from("team_members")
+          .update({ left_at: previousLeftAt, previous_left_at: null })
+          .eq("id", memberId)
+          .eq("team_id", teamId)
+          .eq("is_active", false)
+          .is("left_at", null)
+          .eq("previous_left_at", previousLeftAt)
+          .select("id, user_id, created_at")
+      : supabaseAdmin
+          .from("team_members")
+          .delete()
+          .eq("id", memberId)
+          .eq("team_id", teamId)
+          .eq("is_active", false)
+          .is("left_at", null)
+          .is("previous_left_at", null)
+          .select("id, user_id, created_at");
+    const { data: claimedRows, error: claimError } = await claimQuery;
 
     if (claimError) {
       console.error("申請削除エラー:", claimError);
@@ -152,12 +183,13 @@ export async function POST(req: Request) {
     }
     const claimedMember = claimedRows[0];
 
-    // 申請者が紐づけていた選手を洗い出す
+    // この申請で申請者に紐づけられた選手を洗い出す（申請前からの紐づけは対象外）
     const { data: childRows, error: childError } = await supabaseAdmin
       .from("user_children")
       .select("player_id")
       .eq("user_id", claimedMember.user_id)
-      .eq("team_id", teamId);
+      .eq("team_id", teamId)
+      .gte("created_at", claimedMember.created_at);
 
     if (childError) {
       console.error("拒否後の紐づけ整理エラー:", {
@@ -172,12 +204,14 @@ export async function POST(req: Request) {
       ...new Set((childRows ?? []).map((c: { player_id: string }) => c.player_id)),
     ];
 
-    // 申請者本人の紐づけのみ削除する（他の保護者の紐づけには触れない）
+    // 申請者本人の、この申請で作られた紐づけのみ削除する
+    // （他の保護者の紐づけ・申請前からの紐づけには触れない）
     const { data: unlinkedRows, error: unlinkError } = await supabaseAdmin
       .from("user_children")
       .delete()
       .eq("user_id", claimedMember.user_id)
       .eq("team_id", teamId)
+      .gte("created_at", claimedMember.created_at)
       .select("id");
 
     if (unlinkError) {

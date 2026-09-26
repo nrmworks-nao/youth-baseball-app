@@ -2,6 +2,61 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { findTeamByValidInviteCode } from "@/lib/supabase/api-auth";
 import { normalizePosition } from "@/lib/utils/player-options";
+import type { RejoinedTeamMember, TeamMemberRejoinSnapshot } from "@/types";
+
+/**
+ * rejoin_team_member の戻り値（team_members 行）の型ガード。
+ * 再参加後の判定・巻き戻しに使う列だけを確認する
+ */
+function isRejoinedMember(
+  value: unknown
+): value is RejoinedTeamMember {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.is_active === "boolean" &&
+    typeof row.created_at === "string" &&
+    (row.left_at === null || typeof row.left_at === "string")
+  );
+}
+
+/**
+ * 再参加の途中で失敗したとき、再利用した team_members 行を退団済みの状態に戻す。
+ * 行を削除すると退団の履歴が消えるため、再参加前に取得した値をそのまま書き戻す。
+ * 承認待ち → 退団済み（left_at の再設定）は left_at 正規化トリガの service_role の枝でのみ許可される。
+ * 対象は今回の再参加で更新した行（created_at が再参加時に DB が設定した値のまま）に限定し、
+ * その後に別リクエストで再参加し直された行は上書きしない
+ */
+async function restoreRetiredMembership(
+  supabaseAdmin: SupabaseClient,
+  snapshot: TeamMemberRejoinSnapshot,
+  rejoinedCreatedAt: string
+) {
+  const { error } = await supabaseAdmin
+    .from("team_members")
+    .update({
+      is_active: false,
+      left_at: snapshot.left_at,
+      // 承認待ちの行でのみ意味を持つ値（再参加の申請の目印）のため、退団済みに戻すときは消す
+      previous_left_at: null,
+      permission_group: snapshot.permission_group,
+      is_admin: snapshot.is_admin,
+      display_title: snapshot.display_title,
+      experience: snapshot.experience,
+      motivation: snapshot.motivation,
+      joined_at: snapshot.joined_at,
+      created_at: snapshot.created_at,
+    })
+    .eq("id", snapshot.id)
+    .eq("created_at", rejoinedCreatedAt);
+  if (error) {
+    console.error("team_members再参加の巻き戻しエラー:", {
+      memberId: snapshot.id,
+      error,
+    });
+  }
+}
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
@@ -183,27 +238,53 @@ export async function POST(req: Request) {
     }
     const teamId = team.id;
 
-    // 既に別チームに所属しているかチェック（1ユーザー1チーム制限）
-    const { data: existingMemberships } = await supabaseAdmin
+    // 本人の所属状況を在籍状態を問わず取得する。
+    // team_members は (team_id, user_id) が UNIQUE で、退会は論理削除（is_active = false・left_at 設定）のため、
+    // 招待先チームの行が既にあるかどうかで INSERT（新規参加）と既存行の再利用（再参加）を切り替える。
+    // 退団済み行の巻き戻し用に、再参加で書き換える列を含めて取得する
+    const { data: existingMemberships, error: membershipsError } = await supabaseAdmin
       .from("team_members")
-      .select("id, team_id")
-      .eq("user_id", userId)
-      .eq("is_active", true);
+      .select(
+        "id, team_id, is_active, left_at, permission_group, is_admin, display_title, experience, motivation, joined_at, created_at"
+      )
+      .eq("user_id", userId);
 
-    if (existingMemberships && existingMemberships.length > 0) {
-      const isSameTeam = existingMemberships.some((m) => m.team_id === teamId);
-      if (isSameTeam) {
-        return NextResponse.json(
-          { error: "既にこのチームに参加しています" },
-          { status: 409 }
-        );
-      }
+    if (membershipsError) {
+      console.error("team_members取得エラー:", membershipsError);
+      return NextResponse.json(
+        { error: "チームへの参加に失敗しました" },
+        { status: 500 }
+      );
+    }
+
+    const memberships: TeamMemberRejoinSnapshot[] = existingMemberships ?? [];
+    const ownMembership = memberships.find((m) => m.team_id === teamId);
+
+    if (ownMembership?.is_active) {
+      return NextResponse.json(
+        { error: "既にこのチームに参加しています" },
+        { status: 409 }
+      );
+    }
+
+    // 1ユーザー1チーム制限（別チームに在籍中なら参加不可）
+    if (memberships.some((m) => m.team_id !== teamId && m.is_active)) {
       return NextResponse.json(
         { error: "既に別のチームに所属しています。先に現在のチームを退会してください。" },
         { status: 409 }
       );
     }
 
+    // 承認待ち（is_active = false かつ left_at IS NULL）の二重申請は受け付けない
+    if (ownMembership && !ownMembership.left_at) {
+      return NextResponse.json(
+        { error: "既にこのチームへの参加を申請中です。承認をお待ちください。" },
+        { status: 409 }
+      );
+    }
+
+    // ここで ownMembership があれば退団済み（is_active = false かつ left_at あり）の行
+    const retiredMembership = ownMembership ?? null;
     const isActive = !team.require_approval;
 
     // ユーザーの電話番号・表示名更新
@@ -214,27 +295,87 @@ export async function POST(req: Request) {
       .update(userUpdate)
       .eq("id", userId);
 
-    // team_members追加
-    const { data: member, error: memberError } = await supabaseAdmin
-      .from("team_members")
-      .insert({
-        team_id: teamId,
-        user_id: userId,
-        permission_group: "parent",
-        is_admin: false,
-        display_title: null,
-        is_active: isActive,
-      })
-      .select()
-      .single();
-
-    if (memberError) {
-      console.error("team_members追加エラー:", memberError);
-      return NextResponse.json(
-        { error: "チームへの参加に失敗しました" },
-        { status: 500 }
+    let member: { id: string };
+    // 再参加で更新した行の created_at（巻き戻しの対象特定に使う）
+    let rejoinedCreatedAt: string | null = null;
+    if (retiredMembership) {
+      // 再参加: 新しい行は作らず退団済みの行を再利用する。
+      // 以前のロール・管理者権限・役職由来の情報はリセットし、joined_at / created_at は DB の now() で
+      // 再参加日時にする（承認・拒否 API が created_at を申請日時として使うため）。
+      // 条件付き UPDATE（退団済みの行のみ）は rejoin_team_member に集約している
+      const { data: rejoinedRows, error: rejoinError } = await supabaseAdmin.rpc(
+        "rejoin_team_member",
+        { p_team_id: teamId, p_user_id: userId, p_is_active: isActive }
       );
+
+      if (rejoinError) {
+        console.error("team_members再参加エラー:", rejoinError);
+        return NextResponse.json(
+          { error: "チームへの参加に失敗しました" },
+          { status: 500 }
+        );
+      }
+      const rejoined = Array.isArray(rejoinedRows) ? rejoinedRows[0] : undefined;
+      if (!isRejoinedMember(rejoined)) {
+        // 取得後に別リクエストで再参加済み・状態が変わった等で、退団済みの行ではなくなっている
+        return NextResponse.json(
+          { error: "参加状況が変わりました。ページを再読み込みしてください。" },
+          { status: 409 }
+        );
+      }
+      if (rejoined.left_at) {
+        // left_at が解除されていない（トリガが旧定義のまま等）と、承認待ち一覧に載らない申請になる
+        console.error("team_members再参加エラー: left_at が解除されていません", {
+          memberId: rejoined.id,
+        });
+        await restoreRetiredMembership(
+          supabaseAdmin,
+          retiredMembership,
+          rejoined.created_at
+        );
+        return NextResponse.json(
+          { error: "チームへの参加に失敗しました" },
+          { status: 500 }
+        );
+      }
+      member = rejoined;
+      rejoinedCreatedAt = rejoined.created_at;
+    } else {
+      // 新規参加
+      const { data: inserted, error: memberError } = await supabaseAdmin
+        .from("team_members")
+        .insert({
+          team_id: teamId,
+          user_id: userId,
+          permission_group: "parent",
+          is_admin: false,
+          display_title: null,
+          is_active: isActive,
+        })
+        .select("id")
+        .single();
+
+      if (memberError) {
+        // 所属状況の確認後に同じユーザーの行が作られた（二重送信など）場合は一意制約違反になる
+        if (memberError.code === "23505") {
+          return NextResponse.json(
+            { error: "既にこのチームへの参加を受け付けています。ページを再読み込みしてください。" },
+            { status: 409 }
+          );
+        }
+        console.error("team_members追加エラー:", memberError);
+        return NextResponse.json(
+          { error: "チームへの参加に失敗しました" },
+          { status: 500 }
+        );
+      }
+      member = inserted;
     }
+
+    // この申請で紐づけた選手（リクエストの順序どおり）。
+    // 再参加では以前の在籍時の紐づけが user_children に残っているため、user_children 全件ではなく
+    // この申請の分だけを返す（呼び出し側は新規選手の写真アップロード先の対応付けに使う）
+    const linkedPlayerIds: string[] = [];
 
     // 選手登録 + 紐づけ
     for (const child of childEntries) {
@@ -279,11 +420,21 @@ export async function POST(req: Request) {
 
         if (playerError) {
           console.error("players追加エラー:", playerError);
-          // ロールバック: 作成済みのメンバーを削除
-          await supabaseAdmin
-            .from("team_members")
-            .delete()
-            .eq("id", member.id);
+          // ロールバック: 新規参加なら作成したメンバー行を削除、再参加なら退団済みの状態に戻す
+          if (retiredMembership) {
+            if (rejoinedCreatedAt) {
+              await restoreRetiredMembership(
+                supabaseAdmin,
+                retiredMembership,
+                rejoinedCreatedAt
+              );
+            }
+          } else {
+            await supabaseAdmin
+              .from("team_members")
+              .delete()
+              .eq("id", member.id);
+          }
           return NextResponse.json(
             { error: "選手登録に失敗しました" },
             { status: 500 }
@@ -310,6 +461,10 @@ export async function POST(req: Request) {
       if (linkError) {
         console.error("user_children追加エラー:", linkError);
       }
+      // 紐づけに失敗しても、呼び出し側の「新規選手 ↔ 写真」の対応がずれないよう選手は一覧に含める
+      if (!linkedPlayerIds.includes(playerId)) {
+        linkedPlayerIds.push(playerId);
+      }
 
       // 保護者間の子供情報共有
       await shareChildWithRelatedGuardians(
@@ -320,18 +475,12 @@ export async function POST(req: Request) {
       );
     }
 
-    // 登録された選手一覧を返す（写真アップロード用）
-    const { data: registeredChildren } = await supabaseAdmin
-      .from("user_children")
-      .select("player_id")
-      .eq("user_id", userId)
-      .eq("team_id", teamId);
-
+    // この申請で紐づけた選手一覧を返す（写真アップロード用）
     return NextResponse.json({
       success: true,
       isActive,
       memberId: member.id,
-      playerIds: registeredChildren?.map((c) => c.player_id) ?? [],
+      playerIds: linkedPlayerIds,
     });
   } catch (err) {
     console.error("チーム参加APIエラー:", err);
