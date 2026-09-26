@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-09-24 第3弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復1回: #1 APPROVE〕。ランキングで選手を選んだときの内訳カードへの自動スクロールを、ユーザーの指示で削除〔F-RANK-001〕。選択のハイライトと画面の一番下への内訳カードの表示はそのまま。DB 変更・機能IDの追加なし）。前回更新 2026-09-24 第2弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復1回: #1 APPROVE〕。ランキングで試合種別を絞ると打率・OPS が空になる件〔F-RANK-001〕: 原因は打数10の足切りで、足切りは変えずに空表示の文言を「打数10以上の選手がいません」に出し分け、画面の注記の「打席数」を「打数」に修正。内訳の種別列を絞り込みと同じ `games.game_type` から出し、大会名は2行目に表示。DB 変更・機能IDの追加なし）
+> 最終更新: 2026-09-26 第1弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: #1 APPROVE_WITH_WARNINGS → #2 APPROVE〕。選手の顔写真をタップで全画面表示〔F-STAT-005・F-KIDS-001・マイページの子供編集。写真の変更はボタンからのみ〕。共通の `ImageLightbox` に背面スクロールの停止・フォーカスの復帰と Tab の巡回・`alt` / `backdropClassName` prop を追加。DB 変更・機能IDの追加なし）。前回更新 2026-09-24 第3弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復1回: #1 APPROVE〕。ランキングで選手を選んだときの内訳カードへの自動スクロールを、ユーザーの指示で削除〔F-RANK-001〕。選択のハイライトと画面の一番下への内訳カードの表示はそのまま。DB 変更・機能IDの追加なし）
 > ⚠️ 2026-09-10〜2026-09-13 の変更（イベント添付画像・Web Push 通知・出欠の役割チェック〔スコアラー／救護係／投球数カウント〕・イベント作成と連絡投稿の権限拡大・大会名／試合別背番号・相手打席の記録・ポジション交換）は doc-updater を通していないため、本表・CHANGELOG に未反映の項目が残っている（マイグレーション一覧は `docs/ARCHITECTURE.md` 5章にバックフィル済み）
 > 仕様書バージョン: v3.0
 
@@ -100,7 +100,7 @@
 | F-STAT-002 | 体力測定記録 | ✅ 実装済 | `src/app/(main)/players/[playerId]/fitness/page.tsx`、`src/lib/supabase/queries/players.ts` | ベースラン・遠投等の記録、推移グラフ表示対応 |
 | F-STAT-003 | 打撃成績 | ➖ スコープ外 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx`、`src/lib/utils/baseball.ts` | 試合ごとの手動入力・集計は実装済み（計算ロジックは `baseball.ts` に共通化済み）。中核要件「スコアブック解析データからのAI自動集計」は将来対応のため、機能単位で進捗率の母数から除外 |
 | F-STAT-004 | 守備・投手成績 | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/lib/utils/baseball.ts` | 守備率・防御率（7回制）・WHIP を共通関数（`aggregatePlayerStats` 等）で集計・表示 |
-| F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応 |
+| F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/components/features/PlayerPhotoUpload.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応。編集できる人には顔写真を `PlayerPhotoUpload` で表示し、写真のタップで全画面表示（元の写真を署名URLで表示、黒背景）。写真が未設定のときは操作できない。写真の変更は「写真を変更／写真を設定」ボタンからのみ（2026-09-26、ADR-0063） |
 
 ### 3.6 ランキング
 
@@ -113,7 +113,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-KIDS-001 | マイ選手カード | ✅ 実装済 | `src/app/(main)/kids/card/[playerId]/page.tsx`、`src/components/features/kids/PlayerCard.tsx` | プロ野球カード風デザイン、レーダーチャート、バッジ表示、カードランク対応 |
+| F-KIDS-001 | マイ選手カード | ✅ 実装済 | `src/app/(main)/kids/card/[playerId]/page.tsx`、`src/components/features/kids/PlayerCard.tsx`、`src/components/features/PlayerPhotoUpload.tsx` | プロ野球カード風デザイン、レーダーチャート、バッジ表示、カードランク対応。カード下の顔写真（編集できる人のみ）はタップで全画面表示、写真の変更は「写真を変更／写真を設定」ボタンからのみ（2026-09-26、ADR-0063。マイページの子供編集も同じ `PlayerPhotoUpload` を使い、アップロード後に編集中の写真へ反映する） |
 | F-KIDS-002 | 成長タイムライン | ✅ 実装済 | `src/app/(main)/kids/timeline/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | マイルストーン表示、お祝いコメント投稿対応。自動検出は一部 |
 | F-KIDS-003 | 今月のふりかえり | ✅ 実装済 | `src/app/(main)/kids/review/[playerId]/page.tsx`、`src/app/api/cron/monthly-review/route.ts` | 月次自動生成CRONで参加率・バッジ獲得数からポジティブメッセージを生成、表示ページあり |
 | F-KIDS-004 | 今週のMVP・がんばったで賞 | ✅ 実装済 | `src/app/(main)/kids/awards/page.tsx`、`src/app/(main)/kids/awards/create/page.tsx`、`src/lib/supabase/queries/kids.ts` | 表彰作成・一覧・過去アーカイブ対応。表彰日（`awarded_at`）を JST の今日（`formatJstDateInput`）で記録（2026-09-23 第3弾。従来は UTC の日付） |
@@ -185,4 +185,4 @@
 | ホーム（ダッシュボード）の試合セクション | `src/app/(main)/home/page.tsx`、`src/lib/supabase/queries/games.ts`（`getInProgressGames` / `getRecentCompletedGames` / `GameSummary`） | 仕様書 v3.0 の画面一覧（ホーム: 直近の予定・未読連絡・未納会費アラート）にはない追加セクション。**試合中**カード（`status = 'in_progress'` の試合。点滅インジケータ・チーム名 vs 相手・スコア表示。スコアブック管理権限があれば「試合を続ける」→ `/games/{id}/live`、なければ「試合詳細を見る」→ `/games/{id}`。該当試合があるときだけグリッド全幅で表示）と、**最新の試合結果**カード（`status = 'completed'` を `game_date` 降順・同日は `created_at` 降順で3件。各行を `/games/{id}` への `Link` にし、hover・最小タップ高さ44px・シェブロンを付与）。取得列は `GAME_SUMMARY_COLUMNS` と `GameSummary` 型を対にして管理する |
 | 試合の種別・勝敗ラベルの共通定数 | `src/lib/constants/game-labels.ts` | `GAME_TYPE_LABEL` / `GAME_TYPE_VARIANT` / `GAME_RESULT_CONFIG` と、未知の値をそのまま返すフォールバック付きの `getGameTypeLabel()` / `getGameTypeVariant()`。試合一覧・試合詳細・ホーム・公開ページ2本（`/public/games/[gameId]`・`/public/teams/[teamId]`）で共用し、画面ごとのローカル定義を廃止。勝敗は一覧向けの1文字表記 `label` と詳細向けの `longLabel` を併せ持つ |
 | バグ報告 | `src/app/(main)/bugs/page.tsx`、`src/lib/supabase/queries/bug-reports.ts`、`src/app/(main)/menu/page.tsx`、`src/app/(main)/layout.tsx`、`supabase/migrations/20260923000001_bug_reports.sql` | 2026-09-23 追加。仕様書 v3.0 のどの機能カテゴリにも属さないため機能IDは割り当てない。メニュー（ショップの下）と PC サイドバーから全メンバーが開ける。不具合の内容（最大2000文字、文字数カウンタ付き）を「報告する」で送信し、自分の報告一覧（日時・内容・ステータス〔未対応=赤 / 修正済み=緑〕）を表示。サイト管理者（`team_members.is_admin`）には、チーム全体の報告一覧（報告者名付き）と未対応の報告の「修正済みにする」ボタンを追加表示する。報告はチーム単位（`team_id`）で管理。テーブル `bug_reports`（RLS: SELECT / INSERT = 在籍チームメンバー〔INSERT は `reported_by = auth.uid()`〕、UPDATE = 在籍中の is_admin かつ `fixed_by` は NULL か本人、DELETE なし）。SELECT は仕様どおり同チームの全報告を読めるため、一般メンバーの画面は自分の報告だけに絞って表示している。報告者名は `users!bug_reports_reported_by_fkey` で埋め込む（`fixed_by` も `users` を指すため FK 名を明示）。**`20260923000001` は本番適用済み（2026-09-23）** |
-| 画像ライトボックス（共通コンポーネント） | `src/components/ui/image-lightbox.tsx` | 連絡の添付画像（F-COM-001）とスコアブック画像（F-SCR-001）で共用。ピンチ / ホイール / ダブルタップによる 1x〜5x のズーム、拡大時のドラッグパン、キーボード操作（`+` / `-` / `0` / `Esc` / 左右矢印）に対応。外部ライブラリを使わない自前実装（ADR-0042）。アルバム（F-ALB-002）は独自のライトボックス実装のままで未統合 |
+| 画像ライトボックス（共通コンポーネント） | `src/components/ui/image-lightbox.tsx` | 連絡の添付画像（F-COM-001）、イベントの添付画像（F-CAL）、スコアブック画像（F-SCR-001）、選手の顔写真（`PlayerPhotoUpload`、2026-09-26）で共用。ピンチ / ホイール / ダブルタップによる 1x〜5x のズーム、拡大時のドラッグパン、キーボード操作（`+` / `-` / `0` / `Esc` / 左右矢印）に対応。外部ライブラリを使わない自前実装（ADR-0042）。表示中は背面（body）のスクロールを止め、Tab をダイアログ内で巡回させ、閉じると開く前の要素へフォーカスを戻す。任意 prop の `alt`（省略時「添付画像 n/総数」）と `backdropClassName`（省略時 `bg-black/80`。顔写真は `bg-black`）を追加（ADR-0063）。アルバム（F-ALB-002）は独自のライトボックス実装のままで未統合 |

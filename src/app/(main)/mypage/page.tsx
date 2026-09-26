@@ -1016,10 +1016,21 @@ export default function MyPage() {
                     player={editingChild.player}
                     size="lg"
                     onUpload={async (file) => {
-                      await uploadPlayerPhoto(
+                      const playerId = editingChild.player.id;
+                      const photoUrl = await uploadPlayerPhoto(
                         file,
                         editingChild.team_id,
-                        editingChild.player.id
+                        playerId
+                      );
+                      // 編集中の子供は編集開始時点のコピーのため、新しい写真を反映する
+                      // （反映しないと編集を閉じるまで古い写真のまま・拡大表示もできない）
+                      setEditingChild((prev) =>
+                        prev && prev.player.id === playerId
+                          ? {
+                              ...prev,
+                              player: { ...prev.player, card_photo_url: photoUrl },
+                            }
+                          : prev
                       );
                       if (userId) await fetchData(userId);
                     }}

@@ -91,16 +91,24 @@ const zoomAround = (
  * ズーム操作は Pointer Events / WheelEvent を自前で処理する（ピンチ・ホイール・
  * ダブルタップで 1〜5倍、拡大中はドラッグでパン）。ブラウザ標準のピンチズームや
  * スクロールと競合しないよう、表示領域には touch-action: none を指定する。
+ * 表示中は背面（body）のスクロールを止め、Tab フォーカスをモーダル内に閉じ込める。
+ * 閉じたときは開く前にフォーカスしていた要素（拡大表示のトリガー）へフォーカスを戻す。
  */
 export function ImageLightbox({
   images,
   initialIndex = 0,
+  alt,
+  backdropClassName = "bg-black/80",
   onClose,
 }: {
   /** 表示する画像URLの配列 */
   images: string[];
   /** 最初に表示する画像のインデックス */
   initialIndex?: number;
+  /** 画像の代替テキスト（省略時は「添付画像 n/総数」） */
+  alt?: string;
+  /** 背景（オーバーレイ）の Tailwind クラス。省略時は背面が少し透ける bg-black/80 */
+  backdropClassName?: string;
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(() =>
@@ -174,13 +182,61 @@ export function ImageLightbox({
   );
 
   // 開いた直後は閉じるボタンへフォーカスを移す
-  // （キーボード操作の起点をモーダル内に置き、ESC / 矢印 / ズームキーを届かせる）
+  // （キーボード操作の起点をモーダル内に置き、ESC / 矢印 / ズームキーを届かせる）。
+  // 閉じたら開く前にフォーカスしていた要素へ戻す（キーボード利用者が元の位置を見失わないように）
   useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeButtonRef.current?.focus();
+    return () => {
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  // 表示中は背面のスクロールを止める（キーボード・慣性スクロール等でページが動かないように）。
+  // スクロールバーが消えて背面のレイアウトが横にずれないよう、その幅だけ右余白を足す
+  useEffect(() => {
+    const { body, documentElement } = document;
+    const scrollbarWidth = window.innerWidth - documentElement.clientWidth;
+    const prevOverflow = body.style.overflow;
+    const prevPaddingRight = body.style.paddingRight;
+    body.style.overflow = "hidden";
+    if (scrollbarWidth > 0) {
+      const basePaddingRight =
+        parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${basePaddingRight + scrollbarWidth}px`;
+    }
+    return () => {
+      body.style.overflow = prevOverflow;
+      body.style.paddingRight = prevPaddingRight;
+    };
   }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Tab / Shift+Tab はモーダル内のボタンだけを巡回させる（背面へフォーカスを逃がさない）
+      if (e.key === "Tab") {
+        const container = containerRef.current;
+        if (!container) return;
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>("button:not([disabled])")
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        const isOutside = !container.contains(active);
+        if (e.shiftKey && (isOutside || active === first)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (isOutside || active === last)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       // 背面のフォーム等に入力中のキーは奪わない
       // （+ / - / 0 や矢印がズーム・画像送りとして発火してしまうのを防ぐ）
       if (isTypingTarget(e.target)) return;
@@ -391,7 +447,7 @@ export function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label="画像の拡大表示"
-      className="fixed inset-0 z-50 flex touch-none select-none items-center justify-center overflow-hidden bg-black/80"
+      className={`fixed inset-0 z-50 flex touch-none select-none items-center justify-center overflow-hidden ${backdropClassName}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -411,7 +467,7 @@ export function ImageLightbox({
       >
         <Image
           src={images[index]}
-          alt={`添付画像 ${index + 1}/${images.length}`}
+          alt={alt ?? `添付画像 ${index + 1}/${images.length}`}
           fill
           unoptimized
           sizes="100vw"
