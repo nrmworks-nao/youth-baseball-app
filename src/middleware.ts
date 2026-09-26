@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// 認証不要のパス
-const PUBLIC_PATHS = ["/login", "/register", "/invite", "/onboarding", "/offline.html", "/public/"];
+// 認証不要のパス。/onboarding・/pending（承認待ち画面）は認証が必要だが、認証 Cookie が切れていても
+// クライアントのセッションが残っていることがあるため、ページ側でセッション復元を再試行してから判断する
+const PUBLIC_PATHS = ["/login", "/register", "/invite", "/onboarding", "/pending", "/offline.html", "/public/"];
 
 // LIFF認証コールバックのパラメータ名
 const LIFF_CALLBACK_PARAMS = ["code", "state", "liffClientId", "liffRedirectUri"];

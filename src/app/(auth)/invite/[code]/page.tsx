@@ -11,6 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { MemberLoginNotice } from "@/components/features/auth/member-login-notice";
 import { NextLoginGuide } from "@/components/features/auth/next-login-guide";
+import { PendingApprovalNotice } from "@/components/features/auth/pending-approval-notice";
 import { supabase } from "@/lib/supabase/client";
 import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
@@ -582,34 +583,10 @@ export default function InvitePage() {
 
   if (showPending) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-8">
-        <div className="w-full max-w-sm text-center">
-          <div className="mb-4 flex h-16 w-16 mx-auto items-center justify-center rounded-full bg-yellow-100">
-            <svg
-              className="h-8 w-8 text-yellow-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.5}
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-              />
-            </svg>
-          </div>
-          <h2 className="mb-2 text-lg font-bold text-gray-900">承認待ち</h2>
-          <p className="text-sm text-gray-600">
-            チーム管理者の承認をお待ちください。
-            <br />
-            承認されると、チームの機能をご利用いただけます。
-          </p>
-          <div className="mt-6">
-            <NextLoginGuide awaitingApproval />
-          </div>
-        </div>
-      </div>
+      <PendingApprovalNotice
+        teamNames={team?.name ? [team.name] : []}
+        onInvitePage
+      />
     );
   }
 

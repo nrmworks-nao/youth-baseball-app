@@ -14,12 +14,16 @@ const getServerAppUrl = () => "";
  * オリジンごとに保存されるため、いま開いているオリジンを案内するのが確実。
  *
  * @param awaitingApproval 承認待ちのとき true。承認前にアプリの URL を開いてもチームの機能は
- *   使えないため、「承認後は」と案内し、招待リンクからは承認待ちの画面を確認できることを添える
+ *   使えないため、「承認後は」と案内し、承認前に開いた場合は承認待ちの画面が表示されることを添える
+ * @param onInvitePage 招待ページで表示するとき true（「この招待リンク」と案内する）。
+ *   ログイン後の承認待ち画面（/pending）など、招待リンク以外から開いた画面では false
  */
 export function NextLoginGuide({
   awaitingApproval = false,
+  onInvitePage = true,
 }: {
   awaitingApproval?: boolean;
+  onInvitePage?: boolean;
 }) {
   const appUrl = useSyncExternalStore(subscribeNothing, getAppUrl, getServerAppUrl);
   const titleId = useId();
@@ -42,8 +46,9 @@ export function NextLoginGuide({
         </p>
       )}
       <p className="mt-2 text-sm text-gray-600">
-        この招待リンクからもログインできます。
-        {awaitingApproval && "承認前に開いた場合は、この承認待ちの画面が表示されます。"}
+        {onInvitePage ? "この招待リンク" : "招待リンク"}からもログインできます。
+        {awaitingApproval &&
+          "承認前にアプリのURLや招待リンクを開いた場合は、この承認待ちの画面が表示されます。"}
       </p>
     </section>
   );

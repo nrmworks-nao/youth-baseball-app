@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-26 第5弾（承認待ちの人をログイン後に承認待ち画面 `/pending` へ振り分ける）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし。RLS も変更なし）。
+
+### Added
+
+- **承認待ち画面 `/pending`**（F-AUTH-003 / F-AUTH-004、`src/app/(auth)/pending/page.tsx`、ADR-0066）: 在籍中のチームがなく、参加申請の承認待ち（`team_members.is_active = false` かつ `left_at IS NULL`）がある人のログイン後の行き先
+  - 申請中のチーム名（「「{チーム名}」への参加を申請中です。」）、承認を待つ旨、次回からのログイン方法の案内（`NextLoginGuide`）、「承認状況を確認する」ボタン、「ログアウト」ボタンを表示する
+  - 表示のたびに本人の `team_members` 全行を取得し直し、承認済み（在籍中）なら `/home`、承認待ちでなければ（拒否・退団などで行が無い）`/onboarding` へ `window.location.replace` で移動する
+  - 「承認状況を確認する」で承認されていれば `/home` へ移動し、まだなら「まだ承認されていません。承認されるまでお待ちください。」を表示する（`aria-live="polite"`）
+  - 本人の行は RLS の `team_members_select_own`（`user_id = auth.uid()`）で在籍状態にかかわらず読める。チーム名は `teams_select_member`（在籍条件なし）で申請先チームの `name` を読める。チーム名の取得に失敗したときはチーム名の行を出さずに表示する
+  - セッションの復元は `/onboarding` と同じく最大3回（1秒間隔）試し、復元できなければ `/login` へ移動する。所属の取得に失敗したときは、再試行つきのエラー（「参加状況の確認に失敗しました。時間をおいて再度お試しください。」）を出す
+- **承認待ちの表示の共通部品 `PendingApprovalNotice`**（`src/components/features/auth/pending-approval-notice.tsx`）: 招待ページの承認待ち画面と `/pending` で共通に使う。招待ページの承認待ち画面にも申請中のチーム名が出るようになった。見出しを `h1` にし、アイコンに `aria-hidden="true"` を付けた
+- **ログイン API の遷移先の判定 `getLoginDestination`**（`src/lib/supabase/login-destination.ts`、サーバーサイド専用）: service_role クライアントで本人の `team_members` 全行（`is_active, left_at`）を取得して遷移先を決める。`/api/auth/line` と `/api/auth/email` で共用する
+- **所属状況からの遷移先の判定 `resolveMembershipDestination`**（`src/lib/utils/invite-membership.ts`）: 在籍中のチームが1つでもあれば `/home`、無く承認待ちの行があれば `/pending`、どちらも無ければ（退団済みの行だけの人を含む）`/onboarding`。あわせて型ガード `isMembershipStateRow`、承認待ちの判定 `isPendingMembership`、遷移先の定数 `MEMBER_HOME_PATH` / `PENDING_APPROVAL_PATH` / `ONBOARDING_PATH` を追加した。純粋関数のため、API Route とクライアントの両方から使う
+
+### Fixed
+
+- **承認待ちの人がログインすると、`/home` を経由して `/onboarding`（チーム作成）へ移動していた**（F-AUTH-003 / F-AUTH-004、ADR-0066。第3弾・ADR-0064 の既知の課題）: `?redirect=` を付けずに `/login` を開いた場合（招待ページの「すでにメンバーの方はこちらからログイン」を含む）、アプリの URL やブックマークから `/home` 等を開いた場合のどちらも、`/pending` に着くようになった。原因は次の3か所
+  - ログイン API（`/api/auth/line`・`/api/auth/email`）が、`team_members` の行が1つでもあれば（承認待ち・退団済みでも）`/home` を返していた
+  - `(main)` レイアウトのガード（`useTeamMembershipGuard`）が、在籍中のチームが無ければ一律に `/onboarding` へ移していた
+  - `/onboarding` が在籍中の行だけを確認しており、承認待ちの人にチーム作成フォームを出していた
+- **`/onboarding` で所属の取得に失敗すると、チーム作成フォームが出ていた**（F-AUTH-002、`src/app/(auth)/onboarding/page.tsx`）: チーム作成 API（`/api/teams/create`）は所属を確認しないため、在籍中・承認待ちの人がチームを作成できるおそれがあった。取得に失敗したときはフォームを出さず、再試行つきのエラーを出す
+
+### Changed
+
+- **ログイン API の遷移先を3通りにした**（`src/app/api/auth/line/route.ts`、`src/app/api/auth/email/route.ts`、ADR-0066）: 在籍中 → `/home`、承認待ちのみ → `/pending`、どちらも無し → `/onboarding`。退団済みの行だけの人は、`/home` を経由せず直接 `/onboarding` へ進む。所属の取得に失敗したときは `/home` を返す（`(main)` レイアウトのガードがクライアント側で所属を取得し直して振り分けるため、在籍メンバーを誤ってチーム作成へ送らない）
+- **ログイン画面の遷移先の規則に `/pending` を追加した**（`SERVER_DESTINATION_RULES`、`src/lib/utils/safe-redirect.ts`、ADR-0065 / ADR-0066）: サーバーが `/pending` を返したときは、戻り先が招待ページ（`/invite/{code}`）なら招待ページへ戻し、それ以外の戻り先（チーム所属が前提の画面）は無視して `/pending` へ進む
+- **`(main)` レイアウトのガードで、在籍中のチームが無いときの行き先を判定し直すようにした**（`src/app/(main)/layout.tsx`）: 本人の `team_members` 全行を取得し、承認待ちなら `/pending`、それ以外は `/onboarding` へ移す。取得に失敗したときは `/onboarding` へ移す（`/onboarding` でも同じ判定をして振り分け直す）
+- **`/onboarding` で本人の `team_members` 全行を確認するようにした**（`src/app/(auth)/onboarding/page.tsx`）: 在籍中なら `/home`、承認待ちなら `/pending` へ `window.location.replace` で移動する。確認が済むまではローディングを表示し、チーム作成フォームを一瞬でも見せない
+- **Middleware の認証不要パスに `/pending` を追加した**（`src/middleware.ts`）: Middleware は認証 Cookie の有無しか見ないため、`/onboarding` と同じく、セッションの確認（復元の再試行を含む）はページ側で行う
+- **次回からのログイン方法の案内に `onInvitePage` prop を追加した**（`src/components/features/auth/next-login-guide.tsx`）: 招待ページでは「この招待リンクからもログインできます。」、`/pending` では「招待リンクからもログインできます。」と出し分ける。承認待ちの補足を「承認前にアプリのURLや招待リンクを開いた場合は、この承認待ちの画面が表示されます。」に改めた
+- `MemberLoginNotice`（`src/components/features/auth/member-login-notice.tsx`）のコメントを、ログイン後の行き先（在籍中は `/home`、承認待ちは承認待ち画面）に合わせて更新した（動作の変更なし）
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- `resolveMembershipDestination` を確認した（行なし → `/onboarding`、退団済みのみ → `/onboarding`、承認待ちのみ → `/pending`、承認待ちと在籍中 → `/home`、退団済みと承認待ち → `/pending`）
+- `resolveLoginDestination` にサーバーの `/pending` を渡した場合を確認した（戻り先なし・`/home` → `/pending`、`/invite/abc` → `/invite/abc`、`/invite/`・`//evil.com` → `/pending`。サーバーの `/home` と戻り先 `/pending` → `/pending`、サーバーの `/onboarding` と戻り先 `/pending` → `/onboarding`）
+- RLS: 本番の `team_members` の SELECT ポリシーが `team_members_select_own`（`user_id = auth.uid()`）と `team_members_select_same_team`（`get_my_team_ids()`、在籍中のみ）の2本、`teams` が `teams_select_by_invite_code` と `teams_select_member`（在籍条件なし）であり、承認待ちの人も自分の行と申請先チームの `name` を読めることを確認した
+- 単体テスト基盤には追加していない（テスト基盤が未導入。ADR-0060）
+
+---
+
 ## [Unreleased] - 2026-09-26 第4弾（連絡詳細の既読状況を既読日時の新しい順に表示する）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし）。
@@ -55,6 +99,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる（ADR-0064 の既知の課題）
 - `?redirect=` を付けずに `/login` を開いた承認待ちの人は、従来どおり `/home` から `/onboarding` へ移動する（招待ページの「すでにメンバーの方はこちらからログイン」も `redirect` なしで `/login` を開く）
+  - **2026-09-26 第5弾で解消**: ログイン API が承認待ちの人に `/pending` を返し、承認待ち画面に着くようにした（ADR-0066）
 
 ---
 
@@ -93,6 +138,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - 新規ユーザーが招待ページから LINE でログインすると、招待ページに戻らず `/onboarding`（チーム作成）へ移動する（ADR-0064 の既知の課題）
 - 承認待ちの人が LINE の認証画面を経由してログインした場合も、`/home` から `/onboarding` へ移動する
+  - **2026-09-26 第5弾で解消**: 招待ページから来た場合は第3弾で招待ページへ戻るようにし、それ以外の場合も第5弾で承認待ち画面 `/pending` に着くようにした（ADR-0065 / ADR-0066）
 - 退団済みの人が同じチームの招待リンクから参加し直すと、UNIQUE(team_id, user_id) 違反で 500 になる
 
 ---

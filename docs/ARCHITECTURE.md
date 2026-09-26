@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。前回更新 2026-09-26 第1弾（ディレクトリ構成の `image-lightbox.tsx` の説明に、背面スクロールの停止・フォーカス管理と、選手の顔写真〔`PlayerPhotoUpload`〕での利用を追記。DB 変更なし）
+> 最終更新: 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
 
 ---
 
@@ -34,6 +34,7 @@ youth-baseball-app/
 │   │   │   ├── login/           # ログイン（LINE + メール/パスワード）
 │   │   │   ├── register/        # 新規登録
 │   │   │   ├── onboarding/      # チーム作成・参加
+│   │   │   ├── pending/         # 承認待ち画面（在籍中のチームがなく参加申請の承認待ちの人のログイン後の行き先、ADR-0066）
 │   │   │   └── invite/[code]/   # 招待リンクからの参加
 │   │   ├── (main)/              # 認証後メインエリア
 │   │   │   ├── home/            # ホーム画面
@@ -81,6 +82,7 @@ youth-baseball-app/
 │   │   │   ├── image-lightbox.tsx # 画像の拡大表示（ピンチ/ホイール/ダブルタップのズーム・パン対応、ADR-0042。表示中は背面スクロール停止・フォーカスをダイアログ内に保持。選手の顔写真の全画面表示でも使用、ADR-0063）
 │   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
 │   │   └── features/            # 機能別コンポーネント
+│   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）
 │   │       ├── charts/          # グラフコンポーネント
 │   │       ├── kids/            # キッズ機能（PlayerCard等）
@@ -98,6 +100,7 @@ youth-baseball-app/
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
 │   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定）
+│   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
@@ -127,7 +130,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -170,10 +173,13 @@ youth-baseball-app/
         signInWithPassword は廃止、ADR-0027）
     → users テーブルに line_id / line_display_name / line_picture_url を UPSERT
   → セッション確立（sb-access-token / sb-refresh-token Cookie）
-  → レスポンスの redirectTo（team_members の行があれば /home、無ければ /onboarding）と
+  → レスポンスの redirectTo（getLoginDestination〔src/lib/supabase/login-destination.ts〕が
+    本人の team_members 全行から resolveMembershipDestination で決める。在籍中 → /home、
+    承認待ちのみ → /pending、どちらも無し〔退団済みのみを含む〕→ /onboarding、取得失敗 → /home。ADR-0066）と
     戻り先（?redirect= を優先し、無ければ Cookie login_return_path）から
     resolveLoginDestination（src/lib/utils/safe-redirect.ts）で遷移先を決める（ADR-0065）
     → サーバーが /onboarding: 戻り先が招待ページ（/invite/{code}）ならそこへ、それ以外は /onboarding
+    → サーバーが /pending: 戻り先が招待ページならそこへ、それ以外は /pending（ADR-0066）
     → サーバーが /home: 戻り先があればそこへ、無ければ /home
     → Cookie はログインの成功・失敗にかかわらず、終わったら消す
 ```
@@ -207,7 +213,7 @@ youth-baseball-app/
   → 招待コードでチームを取得（無効・期限切れ → エラー＋「すでにメンバーの方はこちらからログイン」→ /login）
   → 未ログイン
     → 最上部に「すでにメンバーの方はこちらからログイン」→ /login（redirect なし。ログイン後は
-      /api/auth/* の判定どおり、チームに所属していれば /home）
+      /api/auth/* の判定どおり、チームに在籍していれば /home、承認待ちなら /pending）
     → 招待ページ内でログイン
       → メール/パスワード: 成功後に /invite/[code] を読み直し、下の所属状況の判定へ
       → LINE: /login?redirect=/invite/[code]
@@ -217,12 +223,37 @@ youth-baseball-app/
   → ログイン済み: 本人の team_members 全行（RLS: team_members_select_own）を
     getInviteMembershipStatus（src/lib/utils/invite-membership.ts）で判定
     → member（このチームに在籍中）: router.replace("/home")
-    → pending（is_active = false かつ left_at IS NULL）: 承認待ち画面（次回からのログイン方法の案内つき）
+    → pending（is_active = false かつ left_at IS NULL）: 承認待ち画面（PendingApprovalNotice。
+      申請中のチーム名と次回からのログイン方法の案内つき）
     → other_team（別チームに在籍中）: 「別のチームに所属中」画面
     → none（未参加。退団済みを含む）: 参加フォーム
       → POST /api/teams/join
         → 承認不要: 参加完了画面（次回からのログイン方法の案内）→「ホームへ進む」で /home
         → 承認が必要: 承認待ち画面（同じ案内。承認前は「承認後は」と案内）
+```
+
+#### ログイン後の所属による振り分けと承認待ち画面（F-AUTH-003 / F-AUTH-004、ADR-0066）
+
+```
+判定（resolveMembershipDestination、src/lib/utils/invite-membership.ts。本人の team_members 全行）
+  → 在籍中（is_active = true）の行が1つでもある: /home
+  → 在籍中の行が無く、承認待ち（is_active = false かつ left_at IS NULL）の行がある: /pending
+  → それ以外（行なし・退団済みの行だけ）: /onboarding
+
+同じ判定を使う場所（Middleware は認証 Cookie の有無しか見ず、所属は判定しない）
+  → ログイン API（/api/auth/line・/api/auth/email）: getLoginDestination（service_role）。
+    取得失敗 → /home（下の (main) レイアウトのガードが振り分け直す）
+  → (main) レイアウトのガード（useTeamMembershipGuard）: useCurrentTeam の在籍中のチームが0件のとき、
+    本人の行（RLS: team_members_select_own）を取得し直し、承認待ちなら /pending、それ以外は /onboarding。
+    取得失敗 → /onboarding（/onboarding で判定し直す）
+  → /onboarding: 在籍中 → /home、承認待ち → /pending（window.location.replace）。
+    確認が済むまでローディング、取得失敗 → チーム作成フォームを出さず再試行つきのエラー
+  → /pending（src/app/(auth)/pending/page.tsx。Middleware の認証不要パス）
+    → セッション復元を最大3回（1秒間隔）試し、復元できなければ /login
+    → 在籍中 → /home、承認待ちでない → /onboarding（window.location.replace）
+    → 承認待ち: PendingApprovalNotice（申請中のチーム名〔teams_select_member で name を取得。
+      失敗時はチーム名なし〕、次回からのログイン方法の案内）＋「承認状況を確認する」「ログアウト」
+    → 取得失敗 → 再試行つきのエラー
 ```
 
 #### ログイン設定（メール/パスワードの後設定、F-AUTH-008）
@@ -930,7 +961,7 @@ DB 側の表記ゆれ解消:
 
 | グループ | パス | 用途 |
 |---------|------|------|
-| `(auth)` | `/login`, `/register`, `/onboarding`, `/invite/[code]` | 認証前ページ。ミドルウェアで未認証ユーザーをここにリダイレクト |
+| `(auth)` | `/login`, `/register`, `/onboarding`, `/pending`, `/invite/[code]` | 認証前ページ。ミドルウェアで未認証ユーザーをここにリダイレクト |
 | `(main)` | `/home`, `/calendar`, `/posts`, ... | 認証後ページ。未認証時は `/login` にリダイレクト |
 | なし（`public`） | `/public/games/*`, `/public/teams/*` | 認証不要の公開ページ（F-SCR-005）。`middleware.ts` の `PUBLIC_PATHS` に `/public/` を追加して認証除外 |
 | なし | `/` | ルート（認証状態に応じてリダイレクト） |

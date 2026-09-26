@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { getLoginDestination } from "@/lib/supabase/login-destination";
 
 /**
  * メール認証後のCookie設定・遷移先判定API
@@ -73,15 +74,8 @@ export async function POST(req: Request) {
       }
     }
 
-    // チーム所属チェック
-    const { data: teamMember } = await supabaseAdmin
-      .from("team_members")
-      .select("id")
-      .eq("user_id", user.id)
-      .limit(1)
-      .maybeSingle();
-
-    const redirectTo = teamMember ? "/home" : "/onboarding";
+    // チーム所属（在籍中・承認待ち・なし）に応じた遷移先
+    const redirectTo = await getLoginDestination(supabaseAdmin, user.id);
 
     const response = NextResponse.json({
       userId: user.id,

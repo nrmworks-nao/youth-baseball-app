@@ -35,6 +35,12 @@ import { getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
 import { logout } from "@/lib/line/liff";
+import {
+  ONBOARDING_PATH,
+  PENDING_APPROVAL_PATH,
+  isMembershipStateRow,
+  resolveMembershipDestination,
+} from "@/lib/utils/invite-membership";
 
 const TAB_ITEMS = [
   {
@@ -467,16 +473,48 @@ function useUnreadNotificationCount() {
   return count;
 }
 
+/**
+ * 在籍中のチームがないときの移動先を決める（承認待ちの参加申請があれば承認待ち画面、なければチーム作成）。
+ * useCurrentTeam は在籍中のチームしか返さないため、本人の team_members 行を在籍状態を問わず取得し直す。
+ * 取得に失敗した場合はチーム作成へ送る（/onboarding でも同じ判定をして承認待ち画面へ送り直す）
+ */
+async function resolveNoTeamDestination(): Promise<string> {
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return ONBOARDING_PATH;
+    const { data, error } = await supabase
+      .from("team_members")
+      .select("is_active, left_at")
+      .eq("user_id", session.user.id);
+    if (error) return ONBOARDING_PATH;
+    const destination = resolveMembershipDestination(
+      (data ?? []).filter(isMembershipStateRow)
+    );
+    // 在籍中の行があるのに useCurrentTeam が空を返した（直後に承認された等）場合も、
+    // /home へ送るとこのガードに戻ってくるため、判定し直せるチーム作成（→ /home へ送り直す）へ進める
+    return destination === PENDING_APPROVAL_PATH ? PENDING_APPROVAL_PATH : ONBOARDING_PATH;
+  } catch {
+    return ONBOARDING_PATH;
+  }
+}
+
 function useTeamMembershipGuard() {
   const { teams, currentMembership, isLoading } = useCurrentTeam();
   const router = useRouter();
 
   useEffect(() => {
     if (isLoading) return;
-    if (teams.length === 0) {
-      // ユーザーがどのチームにも所属していない場合、オンボーディングへリダイレクト
-      router.replace("/onboarding");
-    }
+    if (teams.length > 0) return;
+    // 在籍中のチームがない場合、承認待ちなら承認待ち画面、そうでなければオンボーディングへリダイレクト
+    let cancelled = false;
+    resolveNoTeamDestination().then((destination) => {
+      if (!cancelled) router.replace(destination);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isLoading, teams, router]);
 
   return { isLoading, hasTeam: teams.length > 0, currentMembership };

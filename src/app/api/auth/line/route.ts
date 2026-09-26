@@ -6,6 +6,7 @@ import {
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { buildLineDummyEmail } from "@/lib/utils/auth";
+import { getLoginDestination } from "@/lib/supabase/login-destination";
 
 /**
  * LINE認証後のSupabase Auth連携API
@@ -24,7 +25,7 @@ import { buildLineDummyEmail } from "@/lib/utils/auth";
  * - 未登録なら Supabase Auth ユーザーを作成
  * - generateLink(magiclink) + verifyOtp でセッション確立（メール送信なし・SMTP不要）
  * - usersテーブルにUPSERT
- * - team_membersの所属チェック
+ * - team_membersの所属チェック（在籍中 → /home、承認待ちのみ → /pending、なし → /onboarding）
  * - セッションCookieを設定
  *
  * セッション確立に signInWithPassword を使わない理由：
@@ -319,19 +320,8 @@ async function determineRedirect(
     // エラーでも続行（遷移先判定は行う）
   }
 
-  // team_membersの所属チェック
-  const { data: teamMember } = await supabaseAdmin
-    .from("team_members")
-    .select("id")
-    .eq("user_id", authUserId)
-    .limit(1)
-    .maybeSingle();
-
-  if (teamMember) {
-    return "/home";
-  }
-
-  return "/onboarding";
+  // チーム所属（在籍中・承認待ち・なし）に応じた遷移先
+  return getLoginDestination(supabaseAdmin, authUserId);
 }
 
 /**

@@ -7,6 +7,13 @@ import { Select } from "@/components/ui/select";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { ROLE_OPTIONS } from "@/lib/utils/roles";
+import { Loading } from "@/components/ui/loading";
+import { ErrorDisplay } from "@/components/ui/error-display";
+import {
+  ONBOARDING_PATH,
+  isMembershipStateRow,
+  resolveMembershipDestination,
+} from "@/lib/utils/invite-membership";
 
 type Step = "team" | "role";
 
@@ -19,6 +26,9 @@ export default function OnboardingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  // 所属状況の確認が済むまでフォームを出さない（在籍中・承認待ちの人にチーム作成フォームを一瞬見せない）
+  const [isCheckingMembership, setIsCheckingMembership] = useState(true);
+  const [membershipCheckFailed, setMembershipCheckFailed] = useState(false);
   const [teamData, setTeamData] = useState({
     name: "",
     region: "",
@@ -48,18 +58,30 @@ export default function OnboardingPage() {
       if (session?.user) {
         setUserId(session.user.id);
 
-        // 既にチームに所属している場合は /home にリダイレクト
-        const { data: existingMemberships } = await supabase
+        // 在籍中のチームがあれば /home、在籍中のチームがなく参加申請の承認待ちがあれば承認待ち画面へ移動する。
+        // 自分の行は在籍状態にかかわらず RLS（team_members_select_own）で閲覧できる
+        const { data: memberships, error: membershipsError } = await supabase
           .from("team_members")
-          .select("id")
-          .eq("user_id", session.user.id)
-          .eq("is_active", true)
-          .limit(1);
+          .select("is_active, left_at")
+          .eq("user_id", session.user.id);
         if (cancelled) return;
 
-        if (existingMemberships && existingMemberships.length > 0) {
-          window.location.href = "/home";
+        if (membershipsError) {
+          // 所属状況が分からないままチーム作成フォームを出すと、在籍中・承認待ちの人が
+          // チームを作成できてしまう（チーム作成 API は所属を確認しない）ため、再試行させる
+          setMembershipCheckFailed(true);
+          setIsCheckingMembership(false);
+          return;
         }
+        const destination = resolveMembershipDestination(
+          (memberships ?? []).filter(isMembershipStateRow)
+        );
+        if (destination !== ONBOARDING_PATH) {
+          // 戻るボタンでチーム作成に戻らないよう replace（遷移が終わるまでローディング表示のまま）
+          window.location.replace(destination);
+          return;
+        }
+        setIsCheckingMembership(false);
         return;
       }
 
@@ -118,6 +140,19 @@ export default function OnboardingPage() {
       setIsSubmitting(false);
     }
   };
+
+  if (isCheckingMembership) return <Loading className="min-h-screen" />;
+
+  if (membershipCheckFailed) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white px-4">
+        <ErrorDisplay
+          message="参加状況の確認に失敗しました。時間をおいて再度お試しください。"
+          onRetry={() => window.location.reload()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-white">

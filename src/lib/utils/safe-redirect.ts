@@ -5,6 +5,11 @@
  * DOM や Cookie に触れない純粋関数だけを置く（Cookie の読み書きは login-return-path.ts）。
  */
 
+import {
+  ONBOARDING_PATH,
+  PENDING_APPROVAL_PATH,
+} from "@/lib/utils/invite-membership";
+
 /** 戻り先として受け付けるパスの最大長（異常に長い値を Cookie・URL に載せないため） */
 const MAX_REDIRECT_PATH_LENGTH = 2048;
 
@@ -61,7 +66,7 @@ export function isInvitePath(path: string): boolean {
 /**
  * サーバーが指定した遷移先ごとに、戻り先より優先するかを決める規則。
  * 規則のない遷移先（/home 等）は、戻り先があれば戻り先を優先する。
- * サーバーの遷移先が増えたら（例: 承認待ち画面）ここに規則を追加する。
+ * サーバーの遷移先が増えたらここに規則を追加する。
  */
 type ServerDestinationRule = (returnTo: string | null) => string;
 
@@ -70,9 +75,19 @@ const SERVER_DESTINATION_RULES: ReadonlyMap<string, ServerDestinationRule> =
     // チーム未所属の新規ユーザー。招待ページから来た場合はチームに参加できるよう招待ページへ戻し、
     // それ以外の戻り先（チーム所属が前提の画面）ではチーム作成へ進める
     [
-      "/onboarding",
+      ONBOARDING_PATH,
       (returnTo) =>
-        returnTo !== null && isInvitePath(returnTo) ? returnTo : "/onboarding",
+        returnTo !== null && isInvitePath(returnTo) ? returnTo : ONBOARDING_PATH,
+    ],
+    // 在籍中のチームがなく参加申請の承認待ち。チーム所属が前提の画面へ戻しても承認待ち画面へ
+    // 送り直されるだけなので、承認待ち画面へ直接進める。招待ページから来た場合は招待ページへ戻す
+    // （招待ページもそのチームの承認待ちなら承認待ちの表示を出し、別チームへの招待なら参加フォームを出す）
+    [
+      PENDING_APPROVAL_PATH,
+      (returnTo) =>
+        returnTo !== null && isInvitePath(returnTo)
+          ? returnTo
+          : PENDING_APPROVAL_PATH,
     ],
   ]);
 
