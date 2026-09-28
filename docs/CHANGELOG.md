@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面を使う）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。DB 変更なし。ADR-0074 に注記。
+
+### Changed
+
+- **カード写真の設定・変更で、アイコン画像と同じ切り抜き画面を使う**（F-KIDS-001、`src/app/(main)/kids/card/[playerId]/page.tsx`）: ファイルを選ぶと `ImageCropper`（`src/components/ui/image-cropper.tsx`）が 2:3 の枠で開き、アイコン画像と同じ操作（範囲の拡大縮小・移動、確定／キャンセル）で範囲を選べる。確定すると選んだ範囲がカード写真になる。キャンセルしたときは写真も `card_image_url` も変わらない
+  - HEIC/HEIF は切り抜き画面で表示できないため、アイコン画像（`PlayerPhotoUpload`）と同じく切り抜きを省いてそのままアップロードする（カードの枠には中央が表示される）
+  - 以前の「写真の中央を自動で 2:3 に切り抜く」処理と、ボタンの下の「写真の中央を縦長（2:3）に切り抜いて使います」の注記を削除した
+- **保存処理**（`uploadPlayerCardImage`、`src/lib/supabase/storage.ts`）: 切り抜き画面の出力（元画像の実寸・JPEG、PNG 入力なら PNG）を必ずデコードし、縦横比を保って長辺 1200px までに縮小して（拡大はしない）、JPEG に描き直す。EXIF は残らない。保存先（`avatars/{teamId}/{playerId}-card.jpg`、upsert）と `card_image_url` の更新は従来どおり
+- `src/lib/utils/card-image-crop.ts`（中央切り抜きの計算）を `src/lib/utils/card-image-resize.ts`（縦横比 `CARD_IMAGE_ASPECT_RATIO` と縮小サイズの計算 `computeCardImageSize`）に置き換えた
+- `ImageCropper` 本体とアイコン画像側（`PlayerPhotoUpload`・設定画面・招待ページ）は変更なし
+
 ## [Unreleased] - 2026-09-29 第2弾（マイ選手カードを縦長写真のトレーディングカード型に）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 REQUEST_CHANGES〔Critical: 広い画面で画像化するとカードが右にずれて切れる。Warning: 完了メッセージが下部タブに重なる／ダウンロード・共有のボタンが閲覧者全員に出ている。Suggestion: 写真の取得のタイムアウト／`<a download>` が効かない環境の案内〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `20260928000007_players_card_image_url.sql` は 2026-09-29 に本番適用済み。**依存追加**: `html-to-image@^1.11.13`。ADR-0074。

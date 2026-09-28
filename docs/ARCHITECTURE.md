@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -133,7 +133,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・グラフの点。純粋関数、ADR-0073〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-crop.ts〔カード写真の中央 2:3 切り抜きと縮小サイズの計算 computeCardImageCrop〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・グラフの点。純粋関数、ADR-0073〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -329,11 +329,15 @@ youth-baseball-app/
 
 ```
 カード写真の設定（その子の保護者・管理者のみボタンを表示）
+  → ファイル選択（input はすぐ value をリセット）→ ACCEPTED_TYPES（JPEG / PNG / HEIC / HEIF）を確認
+  → JPEG / PNG: ImageCropper（src/components/ui/image-cropper.tsx、aspectRatio = 2/3。アイコン画像と共用）
+      確定 → 選んだ範囲を元画像の実寸で切り出した File（入力が PNG なら PNG、それ以外は JPEG 0.9）
+      キャンセル → 何もしない（Storage も DB も変わらない）
+    HEIC/HEIF: 切り抜き画面を出さずにそのまま次へ（PlayerPhotoUpload と同じ扱い。カードの枠は object-cover で中央を表示）
   → uploadPlayerCardImage(file, teamId, playerId)（src/lib/supabase/storage.ts）
-    → ACCEPTED_TYPES（JPEG / PNG / HEIC / HEIF）を確認
     → <img> でデコード（HEIC/HEIF も含め必ず canvas を通す。デコード不可は日本語エラー）
-    → computeCardImageCrop: 中央を 2:3 で切り抜き、長辺 1200px まで縮小（拡大しない）
-    → canvas.toBlob("image/jpeg") → EXIF は残らない
+    → computeCardImageSize: 縦横比を保って長辺 1200px まで縮小（拡大しない）
+    → 白で塗った canvas に描いて toBlob("image/jpeg", 0.85) → EXIF は残らない（PNG の透明部分は白）
     → storage.from("avatars").upload("{teamId}/{playerId}-card.jpg", upsert)
       （avatars の INSERT / UPDATE ポリシー: パス先頭の teamId に在籍中のメンバー）
     → players.update({ card_image_url: public URL 形式 + ?t=キャッシュバスト })
@@ -825,7 +829,7 @@ DB 側の表記ゆれ解消:
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
 | `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config/team_color〔チームカラー、6桁HEX〕カラム追加） | Phase 1 |
 | `team_members` | チームメンバー（permission_group + is_admin〔チーム管理者の実効フラグ。トリガで `is_active AND (役員 OR is_admin_manual)` に自動計算、`20260928000001`〕 + is_admin_manual〔チーム管理者の個別付与フラグ〕 + left_at〔退団日時〕 + previous_left_at〔再参加で解除する前の退団日時。承認待ちの行で NULL 以外なら再参加の申請、`20260926000001`〕）。UNIQUE(team_id, user_id)。状態と遷移は 3.2 の「`team_members` の状態と遷移」 | Phase 1 |
-| `players` | 選手情報。`card_photo_url` はアイコン画像（丸い顔写真）、`card_image_url` はマイ選手カード専用の縦長（2:3）写真（`20260928000007`、ADR-0074）。どちらも `avatars` の public URL 形式の文字列を保存し、表示時に署名URLへ解決する | Phase 1 |
+| `players` | 選手情報。`card_photo_url` はアイコン画像（丸い顔写真）、`card_image_url` はマイ選手カード専用の縦長（2:3）写真（HEIC/HEIF は切り抜き画面を省くため元の縦横比のまま。`20260928000007`、ADR-0074）。どちらも `avatars` の public URL 形式の文字列を保存し、表示時に署名URLへ解決する | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール。`end_at` は NULL = 終了時間「未定」（終日・練習なしは `start_at` と同じ 00:00 JST）。`location_map_url` / `meeting_place_map_url`（任意の地図リンク。text・NULL 可。CHECK `events_location_map_url_format` / `events_meeting_place_map_url_format`: 2000文字以下・空白/制御文字なし・https の Google マップのホスト〔maps.app.goo.gl / goo.gl/maps / (www.)google.com/maps / (www.)google.co.jp/maps / maps.google.com / maps.google.co.jp〕。アプリ側は正規化後のパスでさらに厳しく判定する。`20260928000005`、ADR-0072）。`rsvp_deadline` は廃止（未使用。列は残し、既存の値は NULL。アプリは読み書きしない） | Phase 2 |
 | `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止。`status` の「参加」は現行の書き込み値 `present` と旧データの `attend` / `attending` が混在するため、読み取り側の判定は `src/lib/utils/attendance-status.ts` の `isAttendingStatus` / `ATTENDING_DB_STATUSES` に集約する（ADR-0049） | Phase 2 |

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
 import { TradingPlayerCard } from "@/components/features/kids/trading-player-card";
 import { Button } from "@/components/ui/button";
+import { ImageCropper } from "@/components/ui/image-cropper";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
@@ -20,6 +21,7 @@ import {
   fetchImageAsDataUrl,
   uploadPlayerCardImage,
 } from "@/lib/supabase/storage";
+import { CARD_IMAGE_ASPECT_RATIO } from "@/lib/utils/card-image-resize";
 import { buildPlayerCardMeasurements } from "@/lib/utils/player-card-measurements";
 import {
   buildPlayerCardFileName,
@@ -55,6 +57,8 @@ export default function PlayerCardPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // 切り抜き待ちの選択ファイル（null = 切り抜き画面を出さない）
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
 
   // 画像化・ダウンロード・共有
   const cardRef = useRef<HTMLDivElement>(null);
@@ -153,20 +157,11 @@ export default function PlayerCardPage() {
     return () => clearTimeout(timer);
   }, [toastMessage]);
 
-  const handleCardImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // 同じファイルを選び直せるよう先にリセット
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    if (!file || !player) return;
-    setUploadError(null);
-
-    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
-    if (!ACCEPTED_TYPES.includes(file.type)) {
-      setUploadError("JPEG / PNG / HEIC形式の画像を選択してください");
-      return;
-    }
-
+  /** 切り抜き済み（または HEIC/HEIF の元ファイル）のカード写真をアップロードする */
+  const uploadCardImage = async (file: File) => {
+    if (!player) return;
     setIsUploading(true);
+    setUploadError(null);
     try {
       const url = await uploadPlayerCardImage(file, player.team_id, player.id);
       setPlayer((prev) => (prev ? { ...prev, card_image_url: url } : prev));
@@ -177,6 +172,29 @@ export default function PlayerCardPage() {
       );
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  // アイコン画像の PlayerPhotoUpload と同じ流れ: ファイル選択 → 切り抜き画面（2:3）→ 確定でアップロード
+  const handleCardImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 同じファイルを選び直せるよう先にリセット（キャンセル後の選び直しも含む）
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!file || !player) return;
+    setUploadError(null);
+
+    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setUploadError("JPEG / PNG / HEIC形式の画像を選択してください");
+      return;
+    }
+
+    // HEIC/HEIF はブラウザの <img> で描画できず切り抜き画面を出せないため、そのままアップロードする
+    // （uploadPlayerCardImage が描き直せない環境ではエラーにする。カードの枠では中央が表示される）
+    if (file.type === "image/heic" || file.type === "image/heif") {
+      await uploadCardImage(file);
+    } else {
+      setPendingCropFile(file);
     }
   };
 
@@ -292,13 +310,23 @@ export default function PlayerCardPage() {
                 `カード写真を${player.card_image_url ? "変更" : "設定"}`
               )}
             </Button>
-            <p className="text-center text-[11px] text-gray-500">
-              写真の中央を縦長（2:3）に切り抜いて使います
-            </p>
             {uploadError && (
               <p className="text-center text-xs text-red-500" role="alert">
                 {uploadError}
               </p>
+            )}
+
+            {/* アップロード前の切り抜き（カード写真は縦長 2:3）。キャンセルなら写真も DB も変わらない */}
+            {pendingCropFile && (
+              <ImageCropper
+                imageFile={pendingCropFile}
+                aspectRatio={CARD_IMAGE_ASPECT_RATIO}
+                onCrop={(file) => {
+                  setPendingCropFile(null);
+                  void uploadCardImage(file);
+                }}
+                onCancel={() => setPendingCropFile(null)}
+              />
             )}
           </div>
         )}

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
-import { computeCardImageCrop } from "@/lib/utils/card-image-crop";
+import { computeCardImageSize } from "@/lib/utils/card-image-resize";
 
 /** 選手顔写真の保存先バケット（private、パス先頭セグメントは teamId） */
 const AVATARS_BUCKET = "avatars";
@@ -270,8 +270,10 @@ function decodeImageFile(file: File): Promise<HTMLImageElement> {
 }
 
 /**
- * カード写真用に、中央を 2:3（縦長）で切り抜き、長辺 CARD_IMAGE_MAX_LONG_SIDE px までに縮小した JPEG を作る。
- * 形式を問わず必ず canvas で描き直すため、EXIF（位置情報など）は書き出した画像に残らない。
+ * カード写真用に、長辺 CARD_IMAGE_MAX_LONG_SIDE px までに縮小した JPEG を作る（縦横比はそのまま）。
+ * 2:3 の切り抜きは呼び出し側の切り抜き画面（ImageCropper）で済ませておく。
+ * 切り抜き画面の出力は元画像の実寸・JPEG / PNG のため、ここで縮小と JPEG への描き直しを必ず行う。
+ * 形式を問わず canvas で描き直すため、EXIF（位置情報など）は書き出した画像に残らない。
  * 向き（EXIF Orientation）はブラウザがデコード時に反映した状態で描かれる。
  */
 async function createCardImageJpeg(file: File): Promise<Blob> {
@@ -279,28 +281,18 @@ async function createCardImageJpeg(file: File): Promise<Blob> {
   if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
     throw new CardImageError("画像のサイズを読み取れませんでした");
   }
-  const crop = computeCardImageCrop(img.naturalWidth, img.naturalHeight);
+  const size = computeCardImageSize(img.naturalWidth, img.naturalHeight);
 
   const canvas = document.createElement("canvas");
-  canvas.width = crop.outWidth;
-  canvas.height = crop.outHeight;
+  canvas.width = size.width;
+  canvas.height = size.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new CardImageError("画像の変換に失敗しました");
   // PNG の透明部分が JPEG で黒くならないよう白で塗ってから描く
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, crop.outWidth, crop.outHeight);
+  ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(
-    img,
-    crop.sx,
-    crop.sy,
-    crop.sWidth,
-    crop.sHeight,
-    0,
-    0,
-    crop.outWidth,
-    crop.outHeight
-  );
+  ctx.drawImage(img, 0, 0, size.width, size.height);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -315,7 +307,8 @@ async function createCardImageJpeg(file: File): Promise<Blob> {
 }
 
 /**
- * マイ選手カード専用の写真（縦長 2:3）をアップロードし、players.card_image_url を更新する。
+ * マイ選手カード専用の写真（縦長 2:3。切り抜き画面で切り抜いたもの）をアップロードし、
+ * players.card_image_url を更新する。
  * アイコン画像（card_photo_url）とは別のファイル・別の列に保存する。
  * 戻り値は保存した URL（public URL 形式 + ?t= キャッシュバスト）。
  */
