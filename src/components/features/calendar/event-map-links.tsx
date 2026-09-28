@@ -1,7 +1,7 @@
 import { buildMapHref } from "@/lib/utils/map-link";
 
 /**
- * 予定一覧（ホーム「直近の予定」・カレンダーのリスト表示）の地図ボタン
+ * 予定一覧（カレンダーのリスト表示）の地図ボタン
  *
  * 「場所」「集合場所」それぞれの地図を新しいタブで開く。地図リンクがあればそれを、
  * なければ名前で Google マップを検索する。どちらもなければ何も表示しない。
@@ -25,7 +25,7 @@ export function EventMapLinks({
   meetingPlace?: string | null;
   meetingPlaceMapUrl?: string | null;
 }) {
-  // 狭い画面（320px のホーム）でも1行に収まるよう、見た目のラベルは地図ピンのアイコン＋「場所」「集合場所」と短くし、
+  // 狭い画面（320px）でも1行に収まるよう、見た目のラベルは地図ピンのアイコン＋「場所」「集合場所」と短くし、
   // ツールチップには「〜の地図を開く」、読み上げには予定名と新しいタブで開くことを付ける
   const links: { key: string; label: string; title: string; href: string }[] = [];
   if (location) {
