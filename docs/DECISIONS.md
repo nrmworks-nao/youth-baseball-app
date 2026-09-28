@@ -2301,3 +2301,54 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 - ADR-0031（`team_members` の同チーム閲覧 RLS と `countAdmins`）
 - ADR-0032（`team_members.left_at` と承認待ち・退団済みの区別）
 - ADR-0067（退団済みメンバーの再参加）
+
+> **2026-09-28 の注記（ショップの商品管理権限は ADR-0070 で解消）**: デメリットに挙げた「ショップ商品の管理用 RLS が『いずれかのチームで `is_admin`』を条件にしているため、商品を編集できる人が全チームの役員に広がった」は、ADR-0070 で全チーム横断のサイト管理者（`platform_admins`・`is_site_admin()`）を新設し、ショップ4テーブルの書き込みと `team-assets` の `shop/` 枝をサイト管理者だけにしたことで解消した（`supabase/migrations/20260928000003_site_admin_and_shop.sql`）。バグ報告・商品リクエストの画面文言「サイト管理者」は、ADR-0070 の後も実際にはチーム管理者（`team_members.is_admin`）を指したまま（ADR-0070 の既知の課題）。
+
+---
+
+## ADR-0070: 全チーム横断の「サイト管理者」を `platform_admins` テーブルと DB 関数 `is_site_admin()` で新設し、ショップの商品管理（全チーム共通のデータの書き込み）をサイト管理者だけにする。画面は `useSiteAdmin` で RPC を呼んで同じ関数で判定する
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-28
+
+### コンテキスト
+
+- ショップ（`shop_categories` / `shop_products` / `shop_product_images` / `shop_product_links` と `team-assets` の `shop/` パス）は全チーム共通の機能だが、書き込みの RLS は「いずれかのチームで `team_members.is_admin`」を条件にしていた。ADR-0069 で役員（監督・会長・副会長）にチーム管理者を自動付与したため、全チームの役員が全チーム共通の商品を編集できる状態になった。
+- 画面側も、「買い物」画面の「商品管理」リンクは `currentMembership?.is_admin`、商品管理画面 `/admin/shop` のガードは `usePermission.canManageShop`（`is_admin` のみ）で判定しており、チーム管理者と全チーム横断の管理者の区別がなかった。
+- `shop_products` の SELECT は認証済み全員に非公開の商品も見せていた（一覧の非公開の除外は画面側の `is_active = true` の絞り込みだけ）。
+
+### 決定
+
+1. **サイト管理者をチームに属さないテーブル `platform_admins`（`user_id` PK）で管理する**（`supabase/migrations/20260928000003_site_admin_and_shop.sql`）。登録・削除は SQL Editor からのみ行い、アプリからは書き込めない（書き込みポリシーを作らず、anon / authenticated の書き込み権限も REVOKE）。RLS は本人の行の SELECT のみ。
+2. **判定は DB 関数 `public.is_site_admin()`（SECURITY DEFINER・STABLE・`SET search_path = pg_catalog, public`）に一本化する**。EXECUTE は authenticated / service_role のみ（PUBLIC と anon から剥がす）。RLS とアプリの両方がこの関数を使い、UI と DB の条件を一致させる。
+3. **ショップ4テーブルの INSERT / UPDATE / DELETE を `is_site_admin()` だけで作り直す**。既存の書き込みポリシーは名前に依存せず `pg_policies` から全削除する（過去のマイグレーションでポリシー名が揃っていないため）。UPDATE は WITH CHECK も同条件。`team-assets` の4ポリシーの `shop/` 枝も `is_site_admin()` に置き換える（`{teamId}/...` 枝は変更しない）。
+4. **`shop_products` の SELECT を「`is_active = true` OR `is_site_admin()`」に絞る**。管理画面用の全商品取得（`getAllShopProducts`）はサイト管理者だけが使う。
+5. **画面の判定は新しいフック `useSiteAdmin`（`src/hooks/useSiteAdmin.ts`）で行う**。`supabase.rpc("is_site_admin")` をマウント時に1回呼び、判定中は `isLoading = true`、エラー・例外は false（fail-closed）。ログイン・ログアウトは全画面遷移（ページの再読み込み）のため、ユーザーの切り替えを購読して再判定する仕組みは入れない。
+   - 「買い物」画面の「商品管理」リンクは `isSiteAdmin` のときだけ表示する。
+   - `/admin/shop` は、判定中はリダイレクトもデータ取得もせずローディング表示、判定後にサイト管理者でなければ `/shop` へリダイレクトしてデータを取得しない。サイト管理者の判定にチームへの所属（`currentMembership`・`teamLoading`）は使わない。データ取得は、商品リクエスト（チーム単位）のために所属チームの確定を待ってから行う。
+   - `usePermission` から `canManageShop` を削除し、`usePermission` はチーム内の権限判定専用とする。
+6. **チームおすすめ（`team_pinned_products`。ピン留め・コメント）はチーム単位の機能のため変更しない**。
+7. **名称**: 「サイト管理者」は `platform_admins` の意味に限って使う。`team_members.is_admin` は「チーム管理者」（ADR-0069）。要件定義書の「システム管理者」（F-SHOP-001 / F-SHOP-005 / 5.1）を「サイト管理者」にし、2.1 にサイト管理者を追加、2.2 の「商品管理（登録・編集・削除）」をサイト管理者のみにした。
+
+### 結果
+
+- **メリット**:
+  - 全チーム共通の商品を編集できる人が、登録されたサイト管理者だけになる。チームの役員の自動付与（ADR-0069）の影響を受けない。
+  - UI と RLS が同じ関数で判定するため、「リンクは見えるのに保存が失敗する」不整合が起きにくい。
+  - 非公開の商品が一般ユーザーに API 経由でも見えなくなる。
+- **デメリット（既知の課題）**:
+  - 商品管理画面の商品リクエストは現在のチーム（`currentTeam`）の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もそのチームのチーム管理者限定のため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない。
+  - 商品リクエストの説明文「サイト管理者に伝えられます」は、上の課題が解消するまで実態と合わない（実際に届くのは各チームのチーム管理者）。
+  - ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（決定4 の SELECT 制限による後退。本番ではすでに起こりうる）。
+  - `useSiteAdmin` はセッションの復元に失敗すると false になり、サイト管理者本人でも `/admin/shop` から `/shop` に戻される（fail-closed を優先）。
+  - バグ報告の説明文「サイト管理者に報告できます」は、実際にはチーム管理者（`team_members.is_admin`）に届く。
+- **代替案**:
+  - **`users` に `is_site_admin` 列を追加する**。`users` の UPDATE ポリシーの調整を誤ると本人が自分を昇格できるため、書き込みを持たない別テーブルにした。
+  - **画面の判定を `platform_admins` の SELECT（本人の行）で行う**。RLS と別の条件式を画面側に持つことになり、判定がずれうるため、RLS と同じ関数を RPC で呼ぶ形にした。
+  - **ショップの書き込みを service_role の API に移す**。既存の画面はクライアントから直接書き込んでおり改修範囲が大きい。RLS の条件の差し替えで足りる。
+
+### 関連
+
+- ADR-0069（`team_members.is_admin` をチーム管理者と位置づけ、役員に自動付与）
+- ADR-0052（商品追加リクエスト `product_requests` の URL の制限）
+- ADR-0039（商品画像の形式と `team-assets` の public バケット）

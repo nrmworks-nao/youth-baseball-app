@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { supabase } from "@/lib/supabase/client";
 import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import { createProductRequest } from "@/lib/supabase/queries/product-requests";
@@ -24,7 +25,9 @@ const REQUEST_NAME_MAX_LENGTH = 200;
 const REQUEST_URL_MAX_LENGTH = 2000;
 
 export default function ShopPage() {
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  // 「商品管理」リンクはサイト管理者（platform_admins）のみ。チーム管理者（is_admin）ではない
+  const { isSiteAdmin } = useSiteAdmin();
   const [activeCategory, setActiveCategory] = useState("all");
   const [categories, setCategories] = useState<ShopCategory[]>([]);
   const [products, setProducts] = useState<ShopProduct[]>([]);
@@ -178,7 +181,7 @@ export default function ShopPage() {
               {showRequestForm ? "閉じる" : "＋ 商品リクエスト"}
             </button>
           )}
-          {currentMembership?.is_admin && (
+          {isSiteAdmin && (
             <Link
               href="/admin/shop"
               className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200"

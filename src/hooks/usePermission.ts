@@ -15,6 +15,7 @@ export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "pre
 /**
  * 権限チェック用フック
  * permission_group で役割判定、is_admin でチーム管理者判定を行う
+ * チーム内の権限判定専用。サイト管理者（全チーム横断。ショップ管理など）の判定は useSiteAdmin を使う
  */
 export function usePermission(
   currentPermission: PermissionGroup | null,
@@ -191,11 +192,6 @@ export function usePermission(
     return hasPermission(["director", "publicity"]);
   }, [hasPermission]);
 
-  // ショップ管理権限（is_adminのみ）
-  const canManageShop = useCallback((): boolean => {
-    return isAdminFlag;
-  }, [isAdminFlag]);
-
   // おすすめピン留め権限
   const canPinProduct = useCallback((): boolean => {
     return hasPermission(["director", "coach"]);
@@ -242,7 +238,6 @@ export function usePermission(
     canRecordPayment,
     canManagePhotos,
     canUploadPhotos,
-    canManageShop,
     canPinProduct,
     canSendInterTeamMessage,
     canRequestMatch,

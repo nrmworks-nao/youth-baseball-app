@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第4弾（全チーム横断の「サイト管理者」を新設し、ショップの商品管理をサイト管理者だけにする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし（F-SHOP-001 / F-SHOP-005 の権限変更）。**DB 変更あり**（`supabase/migrations/20260928000003_site_admin_and_shop.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕にはユーザーが適用済み）。ADR-0070。
+
+### Added
+
+- **`platform_admins` テーブル**（`supabase/migrations/20260928000003_site_admin_and_shop.sql`、ADR-0070）: チームに属さない全チーム横断のサイト管理者。登録・削除は SQL Editor からのみ（書き込みポリシーなし、anon / authenticated の書き込み権限を REVOKE）。RLS は本人の行の SELECT のみ。本番の登録は1名
+- **DB 関数 `public.is_site_admin()`**（同マイグレーション）: `auth.uid()` が `platform_admins` に登録済みかを返す（SECURITY DEFINER・STABLE・`SET search_path = pg_catalog, public`）。EXECUTE は authenticated / service_role のみ（anon は不可）。RLS とアプリの RPC の両方で使う
+- **フック `useSiteAdmin`**（`src/hooks/useSiteAdmin.ts`）: `supabase.rpc("is_site_admin")` をマウント時に1回呼んで `{ isSiteAdmin, isLoading }` を返す。エラーや例外（通信失敗）は false にし、`isLoading` は必ず false に戻す（fail-closed）。チーム管理者（`team_members.is_admin`）とは別の権限
+
+### Changed
+
+- **ショップ4テーブルの書き込みをサイト管理者だけにした**（F-SHOP-001 / F-SHOP-005、同マイグレーション）: `shop_categories` / `shop_products` / `shop_product_images` / `shop_product_links` の SELECT 以外のポリシーを名前に依存せず全削除し、INSERT / UPDATE / DELETE を `is_site_admin()` だけで再作成した（`*_site_admin`。UPDATE は WITH CHECK も同条件）。以前は「いずれかのチームのチーム管理者」が書き込めた
+- **`shop_products` の SELECT を「公開中（`is_active = true`）の商品、またはサイト管理者」に絞った**（`shop_products_select_active_or_site_admin`）。以前は認証済み全員が非公開の商品も閲覧できた。`shop_categories` / `shop_product_images` / `shop_product_links` の SELECT は変更なし
+- **`team-assets` バケットの `shop/` パス**（同マイグレーション）: 4ポリシー（admins can read / upload / update / delete）の `shop/` 枝を `is_site_admin()` に置き換えた。`{teamId}/...` 枝（在籍中の director / チーム管理者）は変更なし。バケットは public のまま
+- **「買い物」画面の「商品管理」リンクをサイト管理者にだけ表示する**（`src/app/(main)/shop/page.tsx`）: 判定を `currentMembership?.is_admin` から `useSiteAdmin` の `isSiteAdmin` に変えた
+- **商品管理画面 `/admin/shop` のガード**（`src/app/(main)/admin/shop/page.tsx`）: `usePermission.canManageShop` から `useSiteAdmin` に変えた。判定中はリダイレクトもデータ取得もせずローディング表示、判定後にサイト管理者でなければ `/shop` へリダイレクトしてデータを取得しない。サイト管理者の判定にチームへの所属は使わない（データ取得は、商品リクエストがチーム単位のため所属チームの確定を待ってから行う）
+- **`usePermission` から `canManageShop` を削除した**（`src/hooks/usePermission.ts`）: `usePermission` はチーム内の権限判定専用とする
+- 要件定義書: 2.1 にサイト管理者（`platform_admins`）を追加し、2.2 の「商品管理（登録・編集・削除）」をサイト管理者のみにした。F-SHOP-001 / F-SHOP-005 / 5.1 の「システム管理者」を「サイト管理者」にした（5.1 は名称の置き換えのみ。ユーザーの指示による）
+- チームおすすめ（`team_pinned_products`。ピン留め・コメント）はチーム単位の機能のため変更していない
+
+### Fixed
+
+- **全チームの役員が全チーム共通のショップ商品を編集できた**（ADR-0069 の既知の課題、ADR-0070）: 上の RLS の変更で、商品・カテゴリ・画像・購入リンクと商品画像の保存先を編集できるのはサイト管理者だけになった
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- `grep -rn "canManageShop" src` は0件。`/admin/shop` への入口は「買い物」画面のリンク1か所のみ
+- 本番（`zmzllmpqurgzrqcqybqs`）で `platform_admins` が1名・RLS 有効・ポリシーは select_own のみ、`is_site_admin()` は authenticated だけが実行できること、ショップ4テーブルの書き込みポリシーが `*_site_admin` だけであること、`team-assets` の `shop/` パスの書き込みが `is_site_admin()` だけであることを確認した（親が確認）
+- 買い物画面の商品一覧は `getShopProducts` の `.eq("is_active", true)` で公開中だけを取得しており、SELECT の制限の前後で表示は変わらない
+
+### 既知の課題（本コミットのスコープ外、ADR-0070）
+
+- 商品管理画面の商品リクエストは `currentTeam` の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もチーム管理者限定。そのため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない
+- 商品リクエストの説明文「サイト管理者に伝えられます」（`src/app/(main)/shop/page.tsx`）は、上の課題が解消するまで実態と合わない
+- ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（`20260928000003` の SELECT 制限による後退で、本番ではすでに起こりうる状態）
+- `useSiteAdmin` はセッションの復元に失敗すると false になり、サイト管理者本人でも `/admin/shop` から `/shop` に戻される（fail-closed）
+- バグ報告の説明文「サイト管理者に報告できます」（`src/app/(main)/bugs/page.tsx`）は、実際にはチーム管理者（`team_members.is_admin`）に届く
+
+---
+
 ## [Unreleased] - 2026-09-28 第3弾（退団済みメンバーの再参加で、チーム管理者の個別付与を引き継がない）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: 再参加前のスナップショットの型が `src/types/index.ts` と `route.ts` の交差型の2か所に分かれていた〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260928000002_rejoin_reset_admin_manual.sql`。本番〔`zmzllmpqurgzrqcqybqs`〕には push の前に apply_migration で適用済み）。第2弾（チーム管理者の自動付与と個別付与）の後に適用する。
@@ -69,7 +111,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `guard_last_admin` は AFTER トリガで件数を数えるだけのため、2人のチーム管理者が同時に互いを外す（または同時に退会する）と、両方の UPDATE が通って0人になりうる（ロックは入れていない）
 - 役員を役員以外の役割に変えると、個別付与（`is_admin_manual`）がなければチーム管理者の自動付与が黙って外れる（確認や通知は出さない）
 - 個別付与を受けた人が役員になると `is_admin_manual = true` が残る。役員の間は解除操作が出ないため、後で役員以外に戻してもチーム管理者のままになる
-- ショップ商品の管理用 RLS（`shop_products` の UPDATE、`shop_product_links` の DELETE など）は「いずれかのチームで `is_admin`」を条件にしているため、自動付与により商品を編集できる人が全チームの役員に広がった
+- ショップ商品の管理用 RLS（`shop_products` の UPDATE、`shop_product_links` の DELETE など）は「いずれかのチームで `is_admin`」を条件にしているため、自動付与により商品を編集できる人が全チームの役員に広がった（**2026-09-28 第4弾で解消済み**: 全チーム横断のサイト管理者〔`platform_admins`〕を新設し、ショップの書き込みをサイト管理者だけにした。`20260928000003`、ADR-0070）
 - バグ報告（`src/app/(main)/bugs/page.tsx`）とショップ（`src/app/(main)/shop/page.tsx`）の画面文言の「サイト管理者」は据え置いた（将来新設する全チーム横断のサイト管理者を指す可能性があるため。現在の判定はどちらも `team_members.is_admin`）
 - 要件定義書 5.1（セキュリティ要件）と CLAUDE.md の会計データの項の「サイト管理者」は変更していない（セキュリティ要件の記述のため）
 

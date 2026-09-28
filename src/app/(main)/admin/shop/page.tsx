@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { usePermission } from "@/hooks/usePermission";
+import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import {
   getAllShopProducts,
   getShopCategories,
@@ -81,8 +81,10 @@ const PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export default function AdminShopPage() {
   const router = useRouter();
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canManageShop } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  // currentTeam は商品リクエスト（チーム単位）の取得にだけ使う。商品管理の可否はチームに依存しない
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  // 商品管理はサイト管理者（platform_admins）のみ。チーム管理者（team_members.is_admin）ではない
+  const { isSiteAdmin, isLoading: siteAdminLoading } = useSiteAdmin();
 
   const [tab, setTab] = useState<Tab>("products");
   const [products, setProducts] = useState<ShopProduct[]>([]);
@@ -179,14 +181,17 @@ export default function AdminShopPage() {
   };
 
   useEffect(() => {
-    if (!teamLoading) {
-      if (!canManageShop()) {
-        router.replace("/shop");
-        return;
-      }
-      fetchData();
+    // 判定中はリダイレクトもデータ取得もしない
+    if (siteAdminLoading) return;
+    if (!isSiteAdmin) {
+      router.replace("/shop");
+      return;
     }
-  }, [teamLoading, canManageShop, fetchData, router]);
+    // 商品リクエストがチーム単位のため、所属チームの確定を待ってから取得する
+    // （サイト管理者かどうかの判定には使わない。所属なしでも isLoading は false になる）
+    if (teamLoading) return;
+    fetchData();
+  }, [siteAdminLoading, isSiteAdmin, teamLoading, fetchData, router]);
 
   const resetProductForm = () => {
     setProductName("");
@@ -384,7 +389,8 @@ export default function AdminShopPage() {
 
   const pendingRequestCount = requests.filter((r) => r.status === "pending").length;
 
-  if (teamLoading || isLoading) {
+  // 非サイト管理者はリダイレクトされるまで何も表示しない（fetchData も呼ばれないため isLoading は true のまま）
+  if (siteAdminLoading || !isSiteAdmin || teamLoading || isLoading) {
     return <Loading text="商品管理を読み込み中..." />;
   }
 

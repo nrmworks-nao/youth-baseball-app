@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-28 第2弾・第3弾（第2弾: 3.2 の「メンバーの承認・拒否・退会」をチーム管理者の自動付与・個別付与〔`updateMemberAdminManual`〕と DB トリガによる最後のチーム管理者の保護に更新し、「`team_members` の状態と遷移」に `is_admin` の自動計算トリガ・最後のチーム管理者の保護トリガを追記。4 の `team_members` に `is_admin_manual`、5 に `20260928000001_team_admin_auto_grant.sql`、7.2 に `is_admin` を直接更新しないことを追記。ADR-0069。第3弾: 3.1 の招待リンクからの参加のフローと 7.4 に、再参加で `is_admin_manual` を引き継がないことと巻き戻しでの書き戻しを追記。5 に `20260928000002_rejoin_reset_admin_manual.sql`。ADR-0067 の注記）。前回更新 2026-09-26 第6弾（3.2 に「`team_members` の状態と遷移」を追加し、招待リンクからの参加のフローに退団済みの人の再参加、メンバーの承認・拒否のフローに再参加の申請の拒否と紐づけの整理範囲を追記。4 の `team_members` に `previous_left_at`、5 に `20260926000001_team_members_rejoin.sql`、7.4 に再参加時の権限のリセットと紐づけの扱いを追記。ADR-0067）。前回更新 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
+> 最終更新: 2026-09-28 第4弾（全チーム横断のサイト管理者〔`platform_admins`・`is_site_admin()`〕を新設し、ショップの商品管理をサイト管理者だけにした。ディレクトリ構成に `hooks/useSiteAdmin.ts` を追記。4 に `platform_admins` を追加し、ショップ4テーブルの RLS を追記。5 に `20260928000003_site_admin_and_shop.sql`。6 の `team-assets` の `shop/` 枝をサイト管理者に更新。7.1 の認可（UI）に `useSiteAdmin`、7.2 にサイト管理者とチーム管理者の区別を追記。ADR-0070）。前回更新 2026-09-28 第2弾・第3弾（第2弾: 3.2 の「メンバーの承認・拒否・退会」をチーム管理者の自動付与・個別付与〔`updateMemberAdminManual`〕と DB トリガによる最後のチーム管理者の保護に更新し、「`team_members` の状態と遷移」に `is_admin` の自動計算トリガ・最後のチーム管理者の保護トリガを追記。4 の `team_members` に `is_admin_manual`、5 に `20260928000001_team_admin_auto_grant.sql`、7.2 に `is_admin` を直接更新しないことを追記。ADR-0069。第3弾: 3.1 の招待リンクからの参加のフローと 7.4 に、再参加で `is_admin_manual` を引き継がないことと巻き戻しでの書き戻しを追記。5 に `20260928000002_rejoin_reset_admin_manual.sql`。ADR-0067 の注記））
 
 ---
 
@@ -52,7 +52,7 @@ youth-baseball-app/
 │   │   │   ├── accounting/      # 会計管理
 │   │   │   ├── teams/           # チーム間連携
 │   │   │   ├── shop/            # ショップ（商品追加リクエストのフォームを含む、F-SHOP-007）
-│   │   │   ├── admin/shop/      # 商品管理（サイト管理者専用。商品 / カテゴリ / リクエストの3タブ）
+│   │   │   ├── admin/shop/      # 商品管理（サイト管理者〔platform_admins〕専用。商品 / カテゴリ / リクエストの3タブ）
 │   │   │   ├── bugs/            # バグ報告（全メンバーが報告、is_admin が修正済みに変更）
 │   │   │   ├── members/         # メンバー一覧
 │   │   │   ├── settings/        # チーム設定（公開ページ設定含む）
@@ -92,7 +92,8 @@ youth-baseball-app/
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
 │   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
-│   │   ├── usePermission.ts     # 権限チェックフック
+│   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
+│   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
 │   │   └── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
 │   ├── lib/
 │   │   ├── supabase/
@@ -825,11 +826,12 @@ DB 側の表記ゆれ解消:
 | `invoice_items` | 請求明細。RLS: SELECT = 会計の5ロール（チーム全体）と請求の対象者本人、INSERT = 会計の5ロール、DELETE = 会計の5ロール（`20260923000003` で追加。請求編集の delete → insert で使う）（`20260923000004` で在籍条件、`20260923000006` で5ロール化）、UPDATE なし（明細の編集は `update_invoice_with_items` 内の置き換えで行う） | Phase 6 |
 | `payments` | 入金記録。RLS: SELECT = 会計の5ロール（チーム全体）と支払者本人、INSERT / UPDATE = 会計の5ロール（`20260923000004` で在籍条件、`20260923000006` で5ロール化。UPDATE は WITH CHECK なし）、DELETE なし | Phase 6 |
 | `ledger_entries` | 収支台帳。入金記録の画面が入金ごとに収入として自動計上する（`payment_id` で紐づけ）。RLS: SELECT / INSERT / UPDATE = 会計の5ロール（`20260923000006` で5ロール化し、在籍条件と `TO authenticated` を追加。UPDATE は WITH CHECK なし）、DELETE なし | Phase 6 |
-| `shop_categories` | 商品カテゴリ | Phase 7 |
-| `shop_products` | 商品 | Phase 7 |
-| `shop_product_images` | 商品画像 | Phase 7 |
-| `shop_product_links` | 商品購入リンク（EC連携） | Phase 7 |
-| `team_pinned_products` | チームおすすめ商品 | Phase 7 |
+| `shop_categories` | 商品カテゴリ。RLS: SELECT = 認証済み全員、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
+| `shop_products` | 商品。RLS: SELECT = 公開中（`is_active = true`）の商品、またはサイト管理者は全商品（`shop_products_select_active_or_site_admin`）、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
+| `shop_product_images` | 商品画像。RLS: SELECT = 認証済み全員、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
+| `shop_product_links` | 商品購入リンク（EC連携）。RLS: SELECT = 認証済み全員、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
+| `team_pinned_products` | チームおすすめ商品（チーム単位。サイト管理者の新設〔`20260928000003`〕では変更していない） | Phase 7 |
+| `platform_admins` | サイト管理者（チームに属さない全チーム横断の管理者。`user_id`〔PK、`users` への FK・ON DELETE CASCADE〕/ `created_at`）。登録・削除は SQL Editor からのみ。RLS: SELECT = 本人の行のみ（`platform_admins_select_own`）、書き込みポリシーなし（anon / authenticated のテーブル権限も剥がしている）。判定は DB 関数 `public.is_site_admin()`（SECURITY DEFINER・STABLE・`SET search_path = pg_catalog, public`、EXECUTE は authenticated / service_role のみ） | 追加（2026-09-28） |
 | `team_profiles` | チーム公開プロフィール | Phase 8 |
 | `team_line_config` | LINE Messaging API 設定 | Phase 8 |
 | `inter_team_messages` | チーム間メッセージ | Phase 8 |
@@ -923,6 +925,7 @@ DB 側の表記ゆれ解消:
 | `20260926000001_team_members_rejoin.sql` | 退団済みメンバーの再参加（ADR-0067）。`team_members.previous_left_at`（TIMESTAMPTZ）を追加。`left_at` 正規化トリガ関数 `team_members_normalize_left_at` を置き換え、`current_user = 'service_role'` に限り非在籍の行どうしの遷移で `left_at` を明示的に解除・設定できる枝を追加（`authenticated` には従来の制約）。DB 関数 `public.rejoin_team_member(p_team_id uuid, p_user_id uuid, p_is_active boolean) RETURNS SETOF team_members`（SECURITY INVOKER、実行は service_role のみ）を追加: 退団済みの行だけを条件付き UPDATE で再参加用にリセット（`permission_group = parent`・`is_admin = false`・`display_title` / `experience` / `motivation` を NULL・`joined_at` / `created_at` を `now()`・`previous_left_at` に旧 `left_at`）。冪等。`20260830000002` の後、push の前に本番適用する |
 | `20260928000001_team_admin_auto_grant.sql` | チーム管理者の自動付与と個別付与（ADR-0069）。`team_members.is_admin_manual`（BOOLEAN NOT NULL DEFAULT false）を追加。DB 関数 `public.is_officer_role(text)`（director / president / vice_president）を追加。BEFORE INSERT / UPDATE トリガ `sync_is_admin_team_members`（`is_admin = is_active AND (役員 OR is_admin_manual)` に正規化。`is_admin` を直接書いた INSERT / UPDATE は `is_admin_manual` に読み替える互換あり）と、AFTER UPDATE トリガ `guard_last_admin_team_members`（SECURITY DEFINER。在籍中のチーム管理者が0人になる UPDATE を P0001 で拒否）を追加。既存データを移行（役員以外の `is_admin = true` は `is_admin_manual = true`）。冪等。`20260830000002` の後に適用。本番はユーザーが適用済み（`schema_migrations` には記録なし） |
 | `20260928000002_rejoin_reset_admin_manual.sql` | 再参加でチーム管理者の個別付与を引き継がない（ADR-0067 の 2026-09-28 の注記）。`rejoin_team_member` を置き換え、SET に `is_admin_manual = false` を追加（それ以外と実行権限は `20260926000001` と同じ）。冪等。`20260926000001`・`20260928000001` の後に適用 |
+| `20260928000003_site_admin_and_shop.sql` | サイト管理者（全チーム横断）の新設とショップ権限の移行（ADR-0070）。`platform_admins` テーブル（RLS は本人の行の SELECT のみ。書き込みポリシーなし、anon / authenticated の書き込み権限を REVOKE）と DB 関数 `public.is_site_admin()`（SECURITY DEFINER、EXECUTE は authenticated / service_role のみ）を追加。`shop_categories` / `shop_products` / `shop_product_images` / `shop_product_links` の SELECT 以外のポリシーを名前に依存せず全削除し、INSERT / UPDATE / DELETE を `is_site_admin()` だけで再作成（UPDATE は WITH CHECK も同条件）。`shop_products` の SELECT を「`is_active = true` OR `is_site_admin()`」に絞った。`team-assets` の4ポリシーの `shop/` 枝を `is_site_admin()` に置き換え（`{teamId}/...` 枝は `20260901000001` と同じ）。サイト管理者を1名登録（対象が1件でなければ例外で全体をロールバック）。`team_pinned_products` は対象外。冪等。`20260928000001` の後に適用。本番はユーザーが適用済み |
 
 ---
 
@@ -930,7 +933,7 @@ DB 側の表記ゆれ解消:
 
 | バケット名 | 公開設定 | 用途 | アクセス制御 |
 |-----------|---------|------|------------|
-| `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝が在籍中の is_admin に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
+| `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝がサイト管理者（`is_site_admin()`）に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加、`20260928000003` で `shop/` 枝を在籍中の is_admin からサイト管理者に変更）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
 | `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（`posts` の `posts_insert` と同一集合。`20260912000003` 適用後は**在籍中のチームメンバー全員**）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
 | `event-attachments` | public（`20260910000001` で作成） | イベントの添付画像（`{teamId}/{eventId}/{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。INSERT は在籍中かつイベント編集権限のあるロール（`20260912000003` 適用後は parent 以外の全ロール + is_admin）、DELETE は owner または在籍中のイベント編集権限のあるロール。`teamId` は第1セグメントで text 比較。アップロード前に `stripExif` で EXIF/GPS を除去する |
 | `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
@@ -953,7 +956,7 @@ DB 側の表記ゆれ解消:
 | 認証 | Supabase Auth（JWT）。クライアント側は `NEXT_PUBLIC_SUPABASE_ANON_KEY` を使用 |
 | 認可（DB） | PostgreSQL RLS（Row Level Security）。全テーブルに必須設定。`team_id` による行レベル分離 |
 | 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証 |
-| 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御。ナビゲーション（PC サイドバーの `SIDEBAR_ITEMS`〔`src/app/(main)/layout.tsx`〕とモバイルのメニューの `MENU_ITEMS`〔`src/app/(main)/menu/page.tsx`〕）の表示条件は、同じ `usePermission` の関数・`roles.ts` の定数で判定して一致させる。サイドバーは `requiredPermissions`（権限グループの一覧。`hasPermission` で判定）と `visible`（`usePermission` の関数を使う条件）を持ち、両方を指定した項目は両方を満たすときだけ表示する（ADR-0058）。表示の出し分けは導線の整理であり、各ページのガードと RLS が本来の防御 |
+| 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御。ナビゲーション（PC サイドバーの `SIDEBAR_ITEMS`〔`src/app/(main)/layout.tsx`〕とモバイルのメニューの `MENU_ITEMS`〔`src/app/(main)/menu/page.tsx`〕）の表示条件は、同じ `usePermission` の関数・`roles.ts` の定数で判定して一致させる。サイドバーは `requiredPermissions`（権限グループの一覧。`hasPermission` で判定）と `visible`（`usePermission` の関数を使う条件）を持ち、両方を指定した項目は両方を満たすときだけ表示する（ADR-0058）。表示の出し分けは導線の整理であり、各ページのガードと RLS が本来の防御。`usePermission` はチーム内の権限判定専用で、全チーム横断のサイト管理者（ショップの商品管理）は `useSiteAdmin`（`src/hooks/useSiteAdmin.ts`。DB 関数 `is_site_admin()` を RPC で呼び、RLS と同じ条件で判定。判定中は `isLoading`、失敗時は false〔fail-closed〕。判定はマウント時に1回）で判定する（ADR-0070） |
 | 認可（RLS・自己参照回避） | `team_members` のように「自テーブルへの所属」を条件にする RLS は、自己参照サブクエリ（`team_id IN (SELECT ... FROM team_members ...)`）を直接書くと Postgres が無限再帰（42P17）と判定し適用できない場合がある。`get_my_team_ids()`（SECURITY DEFINER・`uuid[]` 戻り・`= ANY (...)` で比較）のように、対象テーブルを読む処理を関数に閉じ込めてポリシーからは関数呼び出しのみにする回避パターンを採用する（ADR-0031） |
 
 ### 7.2 マルチテナント設計
@@ -969,6 +972,7 @@ DB 側の表記ゆれ解消:
 - RLS で拒否された DELETE / UPDATE はエラーにならず 0 行で終わる。行を delete してから insert し直す置き換え処理（請求明細）は、削除件数を既存件数と突き合わせ、一致しなければ insert せずに例外にする（検証しないと insert だけが成功して行が重複する。ADR-0054）。請求明細では、この検証を DB 関数 `update_invoice_with_items` の中で行う（`GET DIAGNOSTICS … ROW_COUNT`。ADR-0056）
 - 複数のテーブルをまとめて書き換える処理で途中失敗を許さない場合は、PL/pgSQL の DB 関数（RPC）にまとめて1トランザクションにする。関数は `SECURITY INVOKER`（呼び出したユーザーの RLS をそのまま適用し、関数内で権限を判定し直さない）と `SET search_path = pg_catalog, public` を基本とし、EXECUTE は必要なロール（`authenticated`）だけに付けて PUBLIC と anon から剥がす。関数が意図的に投げる業務エラーは `ERRCODE = 'P0001'` と画面にそのまま出せる日本語の MESSAGE にし、アプリ側は `code === "P0001"` のときだけ `new Error(error.message)` にして `getErrorMessage` で表示する。それ以外のエラーは `handleSupabaseError` のコード分類で汎用メッセージにし、DB 内部のメッセージを画面に出さない（`update_invoice_with_items`。ADR-0056）
 - `team_members.is_admin`（チーム管理者）は DB トリガ `sync_is_admin_team_members` が `is_active AND (役員 OR is_admin_manual)` に自動計算する実効フラグで、アプリから直接更新しない。役員以外への付与・解除は `is_admin_manual` を更新する。在籍中のチーム管理者が0人になる UPDATE は `guard_last_admin_team_members` が拒否する（ADR-0069）
+- サイト管理者（`platform_admins`、判定は `is_site_admin()`）はチームに属さない全チーム横断の権限で、チーム管理者（`team_members.is_admin`）とは別。全チーム共通のデータ（ショップの商品・カテゴリ・画像・購入リンクと `team-assets` の `shop/` パス）の書き込みはサイト管理者だけに許し、「いずれかのチームのチーム管理者」を条件にしない（チームの役員が全チーム共通のデータを書き換えられるのを防ぐ）。サイト管理者の登録は SQL Editor からのみ行い、アプリからは書き込めない（ADR-0070）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理
