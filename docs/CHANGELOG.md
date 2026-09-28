@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第5弾（要件定義書・CLAUDE.md の管理者の呼び方を実装に合わせる）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。ドキュメントの文言修正のみ（コード・DB の変更なし。要件の中身は変えていない）。
+
+### Changed
+
+- **会計データの権限の記述**（要件定義書 5.1、CLAUDE.md のセキュリティ要件）: 「在籍中のサイト管理者・監督・会長・副会長・会計のみ」の「サイト管理者」を「チーム管理者」にした。第4弾でサイト管理者を全チーム横断の管理者（`platform_admins`）と定義したため、チーム単位の `team_members.is_admin` を指すこの記述とずれていた。実装（会計テーブルの RLS はチーム管理者を判定）に合わせるだけで、権限は変えていない
+- **要件定義書に残っていた「システム管理者」4か所**を置き換えた
+  - F-SHOP-004（登録しただけの商品はお知らせに出ない）→ サイト管理者
+  - DB 設計の `shop_products.created_by` の説明 → サイト管理者
+  - 画面一覧の48番「商品管理」→ サイト管理者（商品の登録・編集・削除・カテゴリ管理の画面で、第4弾でサイト管理者専用にした `/admin/shop` にあたるため）
+  - F-KIDS-001 のカードのランクアップ条件 → サイト管理者（条件はチームごとの設定や承認ではなく、全チーム共通。実装も `src/app/(main)/kids/card/[playerId]/page.tsx` に全チーム共通の値として固定されている）
+- 修正後、要件定義書と CLAUDE.md に「システム管理者」が残っていないことを grep で確認した（旧ロール名 `system_admin` の記述は対象外）
+
+---
+
 ## [Unreleased] - 2026-09-28 第4弾（全チーム横断の「サイト管理者」を新設し、ショップの商品管理をサイト管理者だけにする）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし（F-SHOP-001 / F-SHOP-005 の権限変更）。**DB 変更あり**（`supabase/migrations/20260928000003_site_admin_and_shop.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕にはユーザーが適用済み）。ADR-0070。
