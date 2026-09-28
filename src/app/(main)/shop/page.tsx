@@ -16,9 +16,10 @@ import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib
 import { createProductRequest } from "@/lib/supabase/queries/product-requests";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { resolveProductImage } from "@/lib/utils/shop-product-image";
+import { filterVisiblePinnedProducts } from "@/lib/utils/shop-pinned-products";
 import { isHttpsUrl } from "@/lib/utils/url";
 import { getAffiliateDescription } from "@/lib/constants/affiliate";
-import type { ShopCategory, ShopProduct, TeamPinnedProduct } from "@/types";
+import type { ShopCategory, ShopProduct, VisibleTeamPinnedProduct } from "@/types";
 
 /** 商品リクエストの入力上限（product_requests の CHECK 制約と同じ） */
 const REQUEST_NAME_MAX_LENGTH = 200;
@@ -31,7 +32,7 @@ export default function ShopPage() {
   const [activeCategory, setActiveCategory] = useState("all");
   const [categories, setCategories] = useState<ShopCategory[]>([]);
   const [products, setProducts] = useState<ShopProduct[]>([]);
-  const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
+  const [pinnedProducts, setPinnedProducts] = useState<VisibleTeamPinnedProduct[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,8 +59,9 @@ export default function ShopPage() {
       setProducts(prods);
 
       if (currentTeam) {
+        // 非公開・取得できない商品のピン留めは除外済み（getTeamPinnedProducts）
         const pinned = await getTeamPinnedProducts(currentTeam.id);
-        setPinnedProducts(pinned);
+        setPinnedProducts(filterVisiblePinnedProducts(pinned));
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -266,7 +268,7 @@ export default function ShopPage() {
           </h3>
           <div className="space-y-3">
             {pinnedProducts.map((pin) => {
-              const product = pin.product as ShopProduct | undefined;
+              const product = pin.product;
               const pinnerName = pin.pinner?.display_name ?? "メンバー";
               // アップロード画像 → HTML リンク内の画像 → プレースホルダー の順
               const image = resolveProductImage(product);
@@ -276,7 +278,7 @@ export default function ShopPage() {
                     <div className="flex gap-3">
                       <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-lg bg-gray-50 overflow-hidden">
                         {image ? (
-                          <Image src={image.url} alt={product?.name ?? ""} width={64} height={64} unoptimized={image.isExternal} className="h-full w-full max-w-full object-contain p-1" />
+                          <Image src={image.url} alt={product.name} width={64} height={64} unoptimized={image.isExternal} className="h-full w-full max-w-full object-contain p-1" />
                         ) : (
                           <svg className="h-8 w-8 text-gray-300" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
@@ -284,10 +286,10 @@ export default function ShopPage() {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="truncate text-sm font-medium text-gray-900">{product?.name}</p>
+                        <p className="truncate text-sm font-medium text-gray-900">{product.name}</p>
                         <div className="mt-0.5 flex items-center gap-2">
                           <span className="text-xs text-gray-500">
-                            ¥{product?.price_min?.toLocaleString()}〜
+                            ¥{product.price_min?.toLocaleString()}〜
                           </span>
                         </div>
                         {pin.comment && (

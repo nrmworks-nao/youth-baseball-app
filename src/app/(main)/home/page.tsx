@@ -20,6 +20,7 @@ import { getPlayByPlays, getSubstitutions } from "@/lib/supabase/queries/scorebo
 import { buildLiveScoreboard, type LiveScoreboard } from "@/lib/scorebook/live-scoreboard";
 import { LiveScoreboardCard } from "@/components/features/home/live-scoreboard-card";
 import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
+import { filterVisiblePinnedProducts } from "@/lib/utils/shop-pinned-products";
 import {
   getTeamChallenges,
   getMyChildrenActiveGoals,
@@ -36,7 +37,7 @@ import {
 import type {
   PostPriority,
   LatestPost,
-  TeamPinnedProduct,
+  VisibleTeamPinnedProduct,
   TeamChallenge,
 } from "@/types";
 
@@ -162,7 +163,7 @@ export default function HomePage() {
     meeting_time: string | null;
     meeting_place: string | null;
   }[]>([]);
-  const [pinnedProducts, setPinnedProducts] = useState<TeamPinnedProduct[]>([]);
+  const [pinnedProducts, setPinnedProducts] = useState<VisibleTeamPinnedProduct[]>([]);
   const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
   const [myChildGoals, setMyChildGoals] = useState<MyChildGoal[]>([]);
   const [dataLoaded, setDataLoaded] = useState(false);
@@ -190,7 +191,8 @@ export default function HomePage() {
       setRecentGames(completedGames);
       setUnreadCount(count);
       setUpcomingEvents(events);
-      setPinnedProducts(pinned.slice(0, 3));
+      // 非公開・取得できない商品のピン留めを除いてから先頭3件を表示する
+      setPinnedProducts(filterVisiblePinnedProducts(pinned).slice(0, 3));
       setTeamChallenges(challenges);
       setMyChildGoals(myGoals);
     } catch {
@@ -474,7 +476,7 @@ export default function HomePage() {
               {pinnedProducts.map((pin) => {
                 const product = pin.product;
                 const pinnerName = pin.pinner?.display_name ?? "メンバー";
-                const imageUrl = product?.images?.[0]?.image_url;
+                const imageUrl = product.images?.[0]?.image_url;
                 return (
                   <Link
                     key={pin.id}
@@ -483,13 +485,13 @@ export default function HomePage() {
                   >
                     <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 overflow-hidden">
                       {imageUrl ? (
-                        <Image src={imageUrl} alt={product?.name ?? ""} width={48} height={48} className="h-full w-full object-cover" />
+                        <Image src={imageUrl} alt={product.name} width={48} height={48} className="h-full w-full object-cover" />
                       ) : (
                         <span className="text-xl" aria-hidden="true">🛍️</span>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="truncate text-sm font-medium text-gray-900">{product?.name}</p>
+                      <p className="truncate text-sm font-medium text-gray-900">{product.name}</p>
                       <p className="text-xs text-gray-500">{pinnerName}さんおすすめ</p>
                       {pin.comment && (
                         <p className="truncate text-xs text-gray-400">&ldquo;{pin.comment}&rdquo;</p>

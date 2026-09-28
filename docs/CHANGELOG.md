@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第7弾（ピン留めした商品を非公開にしたとき、おすすめ欄・お知らせから外し、詳細は「商品が見つかりません」にする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。**ユーザーの指示により reviewer のレビューは行っていない**。機能IDの追加なし（F-SHOP-003 / F-SHOP-004 の表示の修正。要件定義書の両機能に非公開商品の扱いを追記）。**DB 変更なし**（RLS も変更していない）。第4弾（ADR-0070）の既知の課題「ピン留めした商品を非公開にすると…」の解消。
+
+### Fixed
+
+- **ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカード（商品名が空・「¥〜」・プレースホルダー画像）が出た**（F-SHOP-003 / F-SHOP-004）: `20260928000003` 以降、`shop_products` の SELECT は「公開中 or サイト管理者」のため、一般ユーザーが読むとピン留めの埋め込み `shop_products` が null になっていた
+  - `getTeamPinnedProducts`（`src/lib/supabase/queries/shop.ts`）の埋め込みを `shop_products!inner(...)` にし、`.eq("shop_products.is_active", true)` を加えた。RLS で商品が見えないピン留めは行ごと除外され、非公開商品も読めるサイト管理者でも公開中の商品だけになる（埋め込みへのフィルタは `!inner` と組み合わせたときだけ親行を絞り込む。通常の埋め込みのままだと親行が残り、埋め込みが null になる）。戻り値は型 `VisibleTeamPinnedProduct[]`（`product` が必ずある）
+  - 取得後にも同じ条件で絞り込む純粋関数 `isVisiblePinnedProduct` / `filterVisiblePinnedProducts` を `src/lib/utils/shop-pinned-products.ts` に追加し、クエリ関数と、買い物画面のおすすめ欄（`src/app/(main)/shop/page.tsx`）・ホームのおすすめ商品（`src/app/(main)/home/page.tsx`）の両方で使う。ホームは絞り込んでから先頭3件を選ぶため、非公開分があっても公開中のピン留めで3件を埋める
+  - ピン留めとコメントのデータは削除しない。商品を再公開すれば元どおり表示される
+- **非公開・削除済みの商品の詳細ページを通知や古いリンクから開くとエラー画面になった**（`src/app/(main)/shop/[productId]/page.tsx`）: `getShopProduct` を `.single()` から `.maybeSingle()` にし、該当行がなければ null を返すようにした（戻り値 `ShopProduct | null`）。画面の既存の「商品が見つかりません」の表示に乗る。通信エラーなどそのほかのエラーは従来どおりエラー表示
+- **商品詳細のピン留め情報の取得を1件取得にした**: 新設の `getTeamPinForProduct(teamId, productId)`（`team_pinned_products` を `team_id` / `product_id` で `.maybeSingle()`。商品の公開状態では絞り込まない）を使う。サイト管理者が非公開商品の詳細を開いたときも、ピン留めが残っていればコメントと削除ボタンが表示され、未ピン留めと誤認して重複登録（`UNIQUE(team_id, product_id)` 違反）に進むことがない。商品が見つからない場合はピン留めを取得しない
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- scratchpad で jiti により実物の `src/lib/supabase/queries/shop.ts` を、実物の supabase-js（2.101.0）と `fetch` のスタブで実行した。`getTeamPinnedProducts` の URL が `select=*,shop_products!inner(...)...&team_id=eq.<id>&shop_products.is_active=eq.true&order=sort_order.asc` になること、応答に商品 null・非公開が混ざっても公開中だけを返すこと、再公開後は同じピン留めが返ること、`getShopProduct` が 0 件で null・1 件で商品・500 で例外になること、`getTeamPinForProduct` が商品を埋め込まず 1 件または null を返すことを確認した
+- ピン留めの件数上限はコード・DB とも存在しない（`UNIQUE(team_id, product_id)` のみ）。上限判定を追加する場合は、表示用の `getTeamPinnedProducts` ではなく `team_pinned_products` の実データ数で数えること（関数のコメントに明記）
+
+---
+
 ## [Unreleased] - 2026-09-28 第6弾（商品リクエストの宛先をサイト管理者にする。全チーム分がサイト管理者に直接届き、承認・却下もサイト管理者だけが行う）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし（F-SHOP-007 の宛先・権限の変更。要件定義書に F-SHOP-007 の仕様を追記）。**DB 変更あり**（`supabase/migrations/20260928000004_product_requests_site_admin.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕には、ユーザーの確認後に Claude が `apply_migration` で適用済み）。ADR-0071。
@@ -102,7 +123,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - 商品管理画面の商品リクエストは `currentTeam` の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もチーム管理者限定。そのため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない（**2026-09-28 第6弾で解消済み**: 全チーム分を `get_product_requests_for_site_admin()` で取得し、承認・却下の RLS をサイト管理者だけにした。`20260928000004`、ADR-0071）
 - 商品リクエストの説明文「サイト管理者に伝えられます」（`src/app/(main)/shop/page.tsx`）は、上の課題が解消するまで実態と合わない（**2026-09-28 第6弾で解消済み**: 宛先がサイト管理者になり、文言を変えずに実態と一致した）
-- ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（`20260928000003` の SELECT 制限による後退で、本番ではすでに起こりうる状態）
+- ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（`20260928000003` の SELECT 制限による後退で、本番ではすでに起こりうる状態）（**2026-09-28 第7弾で解消済み**: おすすめ欄・ホームのお知らせは公開中の商品のピン留めだけを表示し、非公開商品の詳細は「商品が見つかりません」を表示する。ピン留めデータは保持）
 - `useSiteAdmin` はセッションの復元に失敗すると false になり、サイト管理者本人でも `/admin/shop` から `/shop` に戻される（fail-closed）
 - バグ報告の説明文「サイト管理者に報告できます」（`src/app/(main)/bugs/page.tsx`）は、実際にはチーム管理者（`team_members.is_admin`）に届く
 

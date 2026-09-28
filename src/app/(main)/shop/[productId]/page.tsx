@@ -11,7 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getShopProduct, getTeamPinnedProducts, pinProduct, unpinProduct } from "@/lib/supabase/queries/shop";
+import { getShopProduct, getTeamPinForProduct, pinProduct, unpinProduct } from "@/lib/supabase/queries/shop";
 import { sendNotification } from "@/lib/notifications/send";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isHtmlLink } from "@/lib/utils/affiliate-html";
@@ -72,13 +72,15 @@ export default function ProductDetailPage() {
     setIsLoading(true);
     setError(null);
     try {
+      // 見つからない（削除済み・非公開で見えない）場合は null → 「商品が見つかりません」を表示
       const prod = await getShopProduct(productId);
       setProduct(prod);
 
-      if (currentTeam) {
-        const pinned = await getTeamPinnedProducts(currentTeam.id);
-        const thisPin = pinned.find((p) => p.product_id === productId);
-        setPinnedData(thisPin ?? null);
+      if (currentTeam && prod) {
+        const thisPin = await getTeamPinForProduct(currentTeam.id, productId);
+        setPinnedData(thisPin);
+      } else {
+        setPinnedData(null);
       }
     } catch (err) {
       setError(getErrorMessage(err));

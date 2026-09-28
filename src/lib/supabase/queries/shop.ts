@@ -1,5 +1,12 @@
 import { supabase } from "@/lib/supabase/client";
-import type { ShopCategory, ShopProduct, ShopProductImage, TeamPinnedProduct } from "@/types";
+import { filterVisiblePinnedProducts } from "@/lib/utils/shop-pinned-products";
+import type {
+  ShopCategory,
+  ShopProduct,
+  ShopProductImage,
+  TeamPinnedProduct,
+  VisibleTeamPinnedProduct,
+} from "@/types";
 
 // === カテゴリ ===
 
@@ -94,17 +101,22 @@ export async function getAllShopProducts() {
   return (data ?? []).map(mapProductRelations);
 }
 
-/** 商品詳細取得 */
-export async function getShopProduct(productId: string) {
+/**
+ * 商品詳細取得
+ *
+ * 該当行がない場合（存在しない・削除済み・非公開で RLS により見えない）は null を返す。
+ * 画面側はこれを「商品が見つかりません」として表示する。通信エラーなどは従来どおり例外にする。
+ */
+export async function getShopProduct(productId: string): Promise<ShopProduct | null> {
   const { data, error } = await supabase
     .from("shop_products")
     .select(
       "*, shop_categories(name, slug), shop_product_images(id, image_url, sort_order), shop_product_links(id, store_name, url, price, sort_order)"
     )
     .eq("id", productId)
-    .single();
+    .maybeSingle();
   if (error) throw error;
-  return mapProductRelations(data);
+  return data ? mapProductRelations(data) : null;
 }
 
 /** 商品作成 */
@@ -268,21 +280,34 @@ export async function deleteProductImage(imageId: string, imageUrl: string) {
 
 // === チームおすすめ ===
 
-/** チームのおすすめ商品一覧 */
-export async function getTeamPinnedProducts(teamId: string) {
+/**
+ * チームのおすすめ商品一覧（おすすめ欄・ホームのお知らせ用）
+ *
+ * 公開中（is_active = true）の商品のピン留めだけを返す。
+ * - `shop_products!inner` にして、商品が取得できない（RLS で見えない）ピン留めの行ごと除外する。
+ *   通常の埋め込み（LEFT JOIN）のままだと、親行が残り shop_products が null になる。
+ * - `.eq("shop_products.is_active", true)` で、非公開商品も読めるサイト管理者でも同じ結果にする。
+ *   埋め込みへのフィルタは !inner と組み合わせたときだけ親行を絞り込む。
+ * - 念のため取得後にも同じ条件で絞り込む（filterVisiblePinnedProducts）。
+ *
+ * ピン留めのデータは削除しないので、商品を再公開すれば元どおり表示される。
+ * 件数の上限判定などに使う実データ数が必要な場合は、この関数を使わないこと。
+ */
+export async function getTeamPinnedProducts(teamId: string): Promise<VisibleTeamPinnedProduct[]> {
   const { data, error } = await supabase
     .from("team_pinned_products")
     .select(
-      "*, shop_products(*, shop_categories(name), shop_product_images(image_url, sort_order), shop_product_links(id, store_name, url, price, sort_order)), users!team_pinned_products_pinned_by_fkey(display_name)"
+      "*, shop_products!inner(*, shop_categories(name), shop_product_images(image_url, sort_order), shop_product_links(id, store_name, url, price, sort_order)), users!team_pinned_products_pinned_by_fkey(display_name)"
     )
     .eq("team_id", teamId)
+    .eq("shop_products.is_active", true)
     .order("sort_order", { ascending: true });
   if (error) throw error;
   type PinnedProductRow = Record<string, unknown> & {
     shop_products?: ProductRow | null;
     users?: { display_name: string } | null;
   };
-  return (data ?? []).map((row: PinnedProductRow) => {
+  const pins = (data ?? []).map((row: PinnedProductRow) => {
     const { shop_products, users, ...rest } = row;
     return {
       ...rest,
@@ -290,6 +315,28 @@ export async function getTeamPinnedProducts(teamId: string) {
       pinner: users ?? undefined,
     } as TeamPinnedProduct;
   });
+  return filterVisiblePinnedProducts(pins);
+}
+
+/**
+ * 1商品のピン留め（商品詳細画面用）
+ *
+ * 商品の公開状態では絞り込まない。サイト管理者が非公開商品の詳細を開いたときも、
+ * ピン留めが残っていることを正しく表示する（一覧用の getTeamPinnedProducts では除外されるため）。
+ */
+export async function getTeamPinForProduct(teamId: string, productId: string) {
+  const { data, error } = await supabase
+    .from("team_pinned_products")
+    .select("*, users!team_pinned_products_pinned_by_fkey(display_name)")
+    .eq("team_id", teamId)
+    .eq("product_id", productId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const { users, ...rest } = data as Record<string, unknown> & {
+    users?: { display_name: string } | null;
+  };
+  return { ...rest, pinner: users ?? undefined } as TeamPinnedProduct;
 }
 
 /** おすすめ追加 */

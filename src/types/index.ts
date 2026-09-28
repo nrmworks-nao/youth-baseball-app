@@ -1042,6 +1042,9 @@ export interface TeamPinnedProduct {
   pinner?: { display_name: string };
 }
 
+/** おすすめ欄・ホームに表示できるピン留め（商品が取得でき、かつ公開中） */
+export type VisibleTeamPinnedProduct = TeamPinnedProduct & { product: ShopProduct };
+
 // === チーム間連携 ===
 
 export interface TeamProfile {
