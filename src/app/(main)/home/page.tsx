@@ -242,6 +242,10 @@ export default function HomePage() {
               upcomingEvents.map((event) => {
                 const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
                 const dayOff = isDayOff(event.event_type);
+                // 集合場所名のリンク行を出すときの名称（集合時間と集合場所があり、練習なしでない）。
+                // 場所名の行と両方出るときは、境目で当たり判定が重ならないよう互いに広げない
+                const meetingPlaceLinkName =
+                  !dayOff && event.meeting_time && event.meeting_place ? event.meeting_place : null;
                 return (
                   // 行全体は予定詳細へのリンク（タイトルのリンクを after で行全体に広げる）。
                   // 場所名・集合場所名の地図リンクはその上に重ねる（<a> の入れ子を避けるため）
@@ -296,15 +300,17 @@ export default function HomePage() {
                           mapUrl={event.location_map_url}
                           eventTitle={event.title}
                           kind="location"
+                          extendBottom={!meetingPlaceLinkName}
                         />
                       )}
                       {!dayOff && event.meeting_time && (
-                        event.meeting_place ? (
+                        meetingPlaceLinkName ? (
                           <MapNameLink
-                            name={event.meeting_place}
+                            name={meetingPlaceLinkName}
                             mapUrl={event.meeting_place_map_url}
                             eventTitle={event.title}
                             kind="meeting"
+                            extendTop={!event.location}
                             prefix={`集合 ${formatTimeOnly(event.meeting_time)} / `}
                           />
                         ) : (

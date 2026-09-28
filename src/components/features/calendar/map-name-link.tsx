@@ -1,4 +1,5 @@
 import { buildMapHref } from "@/lib/utils/map-link";
+import { cn } from "@/lib/utils/cn";
 
 /** 場所・集合場所の種類ごとの読み上げ名・ツールチップ */
 const MAP_NAME_KIND_LABELS = {
@@ -11,12 +12,22 @@ export type MapNameKind = keyof typeof MAP_NAME_KIND_LABELS;
 /**
  * 場所名・集合場所名（地図リンク）の見た目
  *
- * 青字・下線でリンクと分かるようにし、行（min-h 44px）の高さいっぱいに広げてタップしやすくする。
- * relative z-10 で行・カード全体を覆う詳細リンク（after:absolute）より上に重ねる。
+ * 青字・下線でリンクと分かるようにする。行の高さは文字の高さ（text-xs の行の高さ 16px）のままにし、
+ * タップの当たり判定だけを ::after（absolute）で上下に 2px ずつ広げる（レイアウトは広げない）。
+ * - 2px の根拠: 一覧の各行は text-xs（文字 12px・行の高さ 16px）で、文字の上下に (16 - 12) / 2 = 2px の
+ *   空きがある。隣の行（日時の行など）の文字に重ならないよう、はみ出しはその空きの 2px までにする。
+ * - 場所名の行の直後に集合場所名の行が続くときは、2行の境目で互いの当たり判定が重ならないよう、
+ *   場所名は下に、集合場所名は上にはみ出さない（境目は行の境界＝両方の文字のちょうど中間）。
+ *   どちらにするかは呼び出し側が extendBottom / extendTop で指定する（CSS の :has() などに頼らず、
+ *   LINE アプリ内ブラウザや古い Android の WebView でも同じ動作にするため）。
+ * - 横方向はリンクの幅のまま（inset-x-0）。「集合 07:30 / 」の文字には重ならない。
+ *
+ * relative z-10 で行・カード全体を覆う詳細リンク（after:absolute）より上に重ねる。::after は
+ * リンク自身の重なり（z-10）の中に描かれるため、詳細リンクより上に来る。
  * 長い名称でも 320px 幅に収まるよう、単語の途中でも折り返す。
  */
 const MAP_NAME_LINK_CLASS =
-  "relative z-10 flex min-w-0 items-center text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+  "relative z-10 block min-w-0 text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:absolute after:inset-x-0";
 
 /**
  * 予定一覧（ホームの直近の予定・カレンダーのリスト）の場所名・集合場所名の行
@@ -35,6 +46,8 @@ export function MapNameLink({
   eventTitle,
   kind,
   prefix,
+  extendTop = true,
+  extendBottom = true,
 }: {
   /** 場所名・集合場所名（表示する文字。地図リンクがないときの検索語） */
   name: string;
@@ -44,21 +57,27 @@ export function MapNameLink({
   kind: MapNameKind;
   /** 名称の前に置く文字（リンクにしない） */
   prefix?: string;
+  /** 当たり判定を上に 2px 広げるか（場所名の行の直後の集合場所名の行では false） */
+  extendTop?: boolean;
+  /** 当たり判定を下に 2px 広げるか（直後に集合場所名の行が続く場所名の行では false） */
+  extendBottom?: boolean;
 }) {
   const { label, title } = MAP_NAME_KIND_LABELS[kind];
-  // タップしやすいよう行の高さを 44px 確保し、リンクはその高さいっぱいに広げる
+  // 行の高さは文字の高さのまま（日時の行と同じ間隔）。当たり判定はリンクの ::after で広げる
   return (
-    <p className="flex min-h-[44px] items-stretch text-xs text-gray-400">
-      {prefix && (
-        <span className="flex flex-shrink-0 items-center whitespace-pre">{prefix}</span>
-      )}
+    <p className="flex items-start text-xs text-gray-400">
+      {prefix && <span className="flex-shrink-0 whitespace-pre">{prefix}</span>}
       <a
         href={buildMapHref(name, mapUrl)}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`${eventTitle}の${label}「${name}」の地図を開く（新しいタブ）`}
         title={title}
-        className={MAP_NAME_LINK_CLASS}
+        className={cn(
+          MAP_NAME_LINK_CLASS,
+          extendTop ? "after:-top-0.5" : "after:top-0",
+          extendBottom ? "after:-bottom-0.5" : "after:bottom-0"
+        )}
       >
         {name}
       </a>
