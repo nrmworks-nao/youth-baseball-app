@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第11弾（カレンダーのリスト表示の地図ボタンを場所名・集合場所名のリンクに変更）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
+
+### Changed
+
+- **カレンダーのリスト表示の地図の開き方**（`src/app/(main)/calendar/page.tsx`）: 予定カードの「場所」「集合場所」の地図ボタン（`EventMapLinks`）を削除し、第10弾のホームと同じく、場所名と集合場所名の文字（青字・下線）を地図リンクにした。開く先は従来どおり `buildMapHref`（地図リンクがあればそれ、なければ名称で自動検索）。`target="_blank"` / `rel="noopener noreferrer"`、読み上げ名は「{予定名}の場所「{場所名}」の地図を開く（新しいタブ）」
+  - 「集合 07:30 / 」は文字のまま残し、集合場所名の部分だけをリンクにした。集合場所がない・練習なし・集合時間なしの表示は従来どおり
+  - カードは元からホームと同じ構造（`Card` が `relative`、タイトルのリンクを `after:absolute after:inset-0` でカード全体に広げた形）のため構造は変えず、名称リンクを `relative z-10` で上に重ねた。名称のタップは地図だけが開き、名称以外（予定名・日時・「集合 07:30 /」・人数・空き部分）のタップは従来どおり詳細へ遷移する
+  - 過去の予定（`opacity-50` で薄く表示）でも同じ動作。カード全体が薄くなるが、リンクは青字・下線のままで `pointer-events` も変わらない
+- **名称リンクの共通化**: ホームの名称リンク（`MAP_NAME_LINK_CLASS` と `<a>`）を共通コンポーネント `MapNameLink`（`src/components/features/calendar/map-name-link.tsx`。props は `name` / `mapUrl` / `eventTitle` / `kind`〔`location` / `meeting`〕/ `prefix`）にし、ホーム「直近の予定」とカレンダーのリストの両方で使う。高さ 44px の行・リンクの見た目・読み上げ名・ツールチップ・開く先はホームの実装をそのまま移した。ホームはリファクタのみで、見た目と動作は変わらない（場所の行の外枠に `text-gray-400` が付いたが、リンクが `text-blue-600` で上書きするため表示は同じ）
+- 予定の詳細画面の地図アイコン（`MapLinkIcon`）は変更していない
+
+### Removed
+
+- `src/components/features/calendar/event-map-links.tsx`（`EventMapLinks`）: どこからも使われなくなったため削除した
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功。実物の `MapNameLink` を SSR で描画し、ホーム3行・カレンダーのリスト（今後の予定3件・過去の予定3件）の模擬ページを headless Chrome（320px）で実測した
+  - 横スクロールなし（ページ幅 320px）。長い場所名・集合場所名・長い英字の名称は枠内で折り返す。名称リンクはすべて高さ 44px 以上
+  - `elementFromPoint` で、名称の上（中央・左上・左下）は地図リンク、名称以外（予定名・日時・「集合 07:30 /」・「集合 09:00」だけの行・名称の右の余白・名称のすぐ下・人数・カードの余白）は詳細リンクに当たる。過去の予定のカードと、回帰確認したホームの行でも同じ
+  - 過去の予定のリンクは、カードの不透明度 0.5 の中でも青字・下線・`pointer-events: auto` のまま
+
+### 既知の課題（レビューの Suggestion）
+
+- 過去の予定は既存の仕様（カード全体に `opacity-50`）により、名称リンクの青字と背景のコントラストが約 2.3:1 になる（下線があるためリンクとは判別できる）
+- 名称にマウスを乗せても、カード全体の hover 表示（`hover:bg-gray-50`）が出る
+
+---
+
 ## [Unreleased] - 2026-09-28 第10弾（ホーム「直近の予定」の地図ボタンを場所名・集合場所名のリンクに変更）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
@@ -17,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - カードは詳細へのリンク（タイトルのリンクを `after:absolute inset-0` で行全体に広げた形）のため、`<a>` は入れ子にせず、名称リンクを `relative z-10` で上に重ねた。名称のタップは地図だけが開き、名称以外のタップは従来どおり詳細へ遷移する
   - タップしやすさのため、名称の行は高さ 44px 以上にしてリンクを行の高さいっぱいに広げた（上下に当たり判定を広げる方式は隣の行と重なるため採らなかった）。そのぶん行の間隔が少し広がった
 - カレンダーのリスト（地図ボタン `EventMapLinks`）と詳細画面（地図アイコン）は変更していない
+  - （注記）カレンダーのリストは第11弾で同じ名称リンクに変更し、`EventMapLinks` は削除した。名称リンクは共通コンポーネント `MapNameLink` になった
 
 ### 調査（コード変更なし）: 地図リンクがないときの自動検索 URL（1fb9247 の前後の比較）
 
@@ -54,6 +86,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - 受け付けるのは https の Google マップのリンクだけ（maps.app.goo.gl / goo.gl/maps / (www.)google.com/maps / (www.)google.co.jp/maps / maps.google.com / maps.google.co.jp）。前後の空白は取り除き、空欄は NULL。不正なら入力欄の下と送信ボタンの上にエラーを表示して保存しない
   - 検証は `src/lib/utils/map-link.ts` の純粋関数（`normalizeMapUrl` / `isValidMapUrl` / `validateEventMapUrls`）。DB の CHECK と同じ正規表現（i フラグ）に加えて、`new URL()` で正規化した後の hostname / pathname で再判定する（maps.app.goo.gl はホストだけで可、goo.gl・(www.)google.com・(www.)google.co.jp は `/maps` 配下のみ、maps.google.com・maps.google.co.jp は `/` と `/maps` 配下のみ）
   - 表示は `buildMapHref`（地図リンクが判定に通ればそれを、なければ名前で Google マップを検索）。予定の詳細は場所・集合場所の横の地図アイコン（`map-link-icon.tsx`、44×44px）、ホーム「直近の予定」とカレンダーのリスト表示は「場所」「集合場所」のボタン（`event-map-links.tsx`、高さ44px。読み上げ名は「〇〇の場所の地図を開く（新しいタブ）」）。外部リンクは `target="_blank" rel="noopener noreferrer"`
+    - （注記）ホームは第10弾、カレンダーのリストは第11弾で、ボタンをやめて場所名・集合場所名の文字を地図リンク（`MapNameLink`）にした。`event-map-links.tsx` は第11弾で削除した
   - 複製でもコピーする。繰り返し予定は親の予定の列として、場所・集合場所と同じに扱う
 - **終了時間「未定」**（F-CAL-001、ADR-0072）: 作成・編集フォームの終了時間の下に「未定」のチェックボックス（44px）を追加した。選ぶと `end_at` を NULL で保存する（終日・練習なしは従来どおり）。編集画面は `end_at` が NULL の予定を未定の状態で開き、複製でも未定をコピーする
 - **時間帯の表示の共通関数 `formatEventTimeRange`**（`src/lib/utils/event-time.ts`）: 「09:00〜12:00」、未定なら「09:00〜未定」、終了が別の日の既存データは「22:00〜10/4 01:00」。予定の詳細・ホーム・カレンダーのリスト・作成/編集時の通知文で使う
@@ -91,6 +124,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **地図リンクの判定はアプリ側が DB の CHECK より厳しい**（正規化後のパスで再判定。maps.google.* は `/` と `/maps` 配下のみ）。DB の CHECK はユーザー承認済みのまま変えていない
 - **`rsvp_deadline IS NULL` の CHECK は入れない**（マイグレーションの適用からアプリの push までの間は旧アプリが締切を書き込めるため）
 - ホームとカレンダーのリストでは、集合場所に加えて場所にも地図ボタンを付けた。集合場所のボタンは、従来どおり集合時間があって集合場所が表示されているときだけ出る
+  - （注記）地図ボタンは第10弾（ホーム）・第11弾（カレンダーのリスト）で場所名・集合場所名のリンクに置き換えた。集合場所名のリンクが出る条件は同じ
 - 送信中はモーダルを閉じられないようにした
 
 ### 検証

@@ -32,7 +32,7 @@ import {
 import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
 import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
-import { EventMapLinks } from "@/components/features/calendar/event-map-links";
+import { MapNameLink } from "@/components/features/calendar/map-name-link";
 import { formatEventTimeRange } from "@/lib/utils/event-time";
 import type { Event } from "@/types";
 
@@ -509,7 +509,7 @@ function CalendarPageInner() {
               const allDay = dayOff || event.is_all_day;
               return (
                 // カード全体は予定詳細へのリンク（タイトルのリンクを after でカード全体に広げる）。
-                // 地図ボタンはその上に重ねる（<a> の入れ子を避けるため）
+                // 場所名・集合場所名の地図リンクはその上に重ねる（<a> の入れ子を避けるため）
                 <Card
                   key={event.id}
                   className={cn("relative p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}
@@ -533,14 +533,29 @@ function CalendarPageInner() {
                         {!dayOff && allDay && " 終日"}
                         {!allDay && ` ${formatEventTimeRange(event.start_at, event.end_at)}`}
                       </p>
+                      {/* 場所名・集合場所名は地図を開くリンク（カード全体を覆う詳細リンクの上に重ねる） */}
                       {event.location && (
-                        <p className="text-xs text-gray-400">{event.location}</p>
+                        <MapNameLink
+                          name={event.location}
+                          mapUrl={event.location_map_url}
+                          eventTitle={event.title}
+                          kind="location"
+                        />
                       )}
                       {!dayOff && event.meeting_time && (
-                        <p className="text-xs text-gray-400">
-                          集合 {formatTime(event.meeting_time)}
-                          {event.meeting_place && ` / ${event.meeting_place}`}
-                        </p>
+                        event.meeting_place ? (
+                          <MapNameLink
+                            name={event.meeting_place}
+                            mapUrl={event.meeting_place_map_url}
+                            eventTitle={event.title}
+                            kind="meeting"
+                            prefix={`集合 ${formatTime(event.meeting_time)} / `}
+                          />
+                        ) : (
+                          <p className="text-xs text-gray-400">
+                            集合 {formatTime(event.meeting_time)}
+                          </p>
+                        )
                       )}
                       {!dayOff && counts && (counts.players > 0 || counts.parents > 0) && (
                         <p className="mt-0.5 text-xs text-gray-500">
@@ -553,13 +568,6 @@ function CalendarPageInner() {
                           )}
                         </p>
                       )}
-                      <EventMapLinks
-                        eventTitle={event.title}
-                        location={event.location}
-                        locationMapUrl={event.location_map_url}
-                        meetingPlace={!dayOff && event.meeting_time ? event.meeting_place : null}
-                        meetingPlaceMapUrl={event.meeting_place_map_url}
-                      />
                     </div>
                   </div>
                 </Card>

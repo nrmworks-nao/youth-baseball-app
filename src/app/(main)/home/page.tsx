@@ -31,7 +31,7 @@ import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
 import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { formatEventTimeRange } from "@/lib/utils/event-time";
 import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
-import { buildMapHref } from "@/lib/utils/map-link";
+import { MapNameLink } from "@/components/features/calendar/map-name-link";
 import { cn } from "@/lib/utils/cn";
 import {
   getGameTypeLabel,
@@ -52,16 +52,6 @@ const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
   accounting: { label: "会計", className: "bg-purple-100 text-purple-700" },
   other: { label: "その他", className: "bg-gray-100 text-gray-700" },
 };
-
-/**
- * 直近の予定の場所名・集合場所名（地図リンク）の見た目
- *
- * 青字・下線でリンクと分かるようにし、行（min-h 44px）の高さいっぱいに広げてタップしやすくする。
- * relative z-10 で行全体を覆う詳細リンク（after:absolute）より上に重ねる。
- * 長い名称でも 320px 幅に収まるよう、単語の途中でも折り返す。
- */
-const MAP_NAME_LINK_CLASS =
-  "relative z-10 flex min-w-0 items-center text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
 
 const PRIORITY_CONFIG: Record<
   PostPriority,
@@ -299,39 +289,24 @@ export default function HomePage() {
                             ? `${formatJstDateShort(event.start_at)}終日`
                             : `${formatJstDateShort(event.start_at)}${formatEventTimeRange(event.start_at, event.end_at)}`}
                       </p>
-                      {/* 場所名・集合場所名は地図を開くリンク（行全体を覆う詳細リンクの上に relative z-10 で重ねる）。
-                          タップしやすいよう行の高さを 44px 確保し、リンクはその高さいっぱいに広げる */}
+                      {/* 場所名・集合場所名は地図を開くリンク（行全体を覆う詳細リンクの上に重ねる） */}
                       {event.location && (
-                        <p className="flex min-h-[44px] items-stretch text-xs">
-                          <a
-                            href={buildMapHref(event.location, event.location_map_url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`${event.title}の場所「${event.location}」の地図を開く（新しいタブ）`}
-                            title="場所の地図を開く"
-                            className={MAP_NAME_LINK_CLASS}
-                          >
-                            {event.location}
-                          </a>
-                        </p>
+                        <MapNameLink
+                          name={event.location}
+                          mapUrl={event.location_map_url}
+                          eventTitle={event.title}
+                          kind="location"
+                        />
                       )}
                       {!dayOff && event.meeting_time && (
                         event.meeting_place ? (
-                          <p className="flex min-h-[44px] items-stretch text-xs text-gray-400">
-                            <span className="flex flex-shrink-0 items-center whitespace-pre">
-                              {`集合 ${formatTimeOnly(event.meeting_time)} / `}
-                            </span>
-                            <a
-                              href={buildMapHref(event.meeting_place, event.meeting_place_map_url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`${event.title}の集合場所「${event.meeting_place}」の地図を開く（新しいタブ）`}
-                              title="集合場所の地図を開く"
-                              className={MAP_NAME_LINK_CLASS}
-                            >
-                              {event.meeting_place}
-                            </a>
-                          </p>
+                          <MapNameLink
+                            name={event.meeting_place}
+                            mapUrl={event.meeting_place_map_url}
+                            eventTitle={event.title}
+                            kind="meeting"
+                            prefix={`集合 ${formatTimeOnly(event.meeting_time)} / `}
+                          />
                         ) : (
                           <p className="text-xs text-gray-400">
                             集合 {formatTimeOnly(event.meeting_time)}

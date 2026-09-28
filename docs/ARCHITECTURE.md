@@ -83,7 +83,7 @@ youth-baseball-app/
 │   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
 │   │   └── features/            # 機能別コンポーネント
 │   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
-│   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・カレンダーのリストの地図ボタン（event-map-links.tsx。ホームは第10弾から場所名・集合場所名の文字を地図リンクにしている）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
+│   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・場所名・集合場所名の地図リンク（map-name-link.tsx〔MapNameLink。ホーム「直近の予定」とカレンダーのリストで共用、第10弾・第11弾〕）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
 │   │       ├── charts/          # グラフコンポーネント
 │   │       ├── kids/            # キッズ機能（PlayerCard等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）

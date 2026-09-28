@@ -1,0 +1,67 @@
+import { buildMapHref } from "@/lib/utils/map-link";
+
+/** 場所・集合場所の種類ごとの読み上げ名・ツールチップ */
+const MAP_NAME_KIND_LABELS = {
+  location: { label: "場所", title: "場所の地図を開く" },
+  meeting: { label: "集合場所", title: "集合場所の地図を開く" },
+} as const;
+
+export type MapNameKind = keyof typeof MAP_NAME_KIND_LABELS;
+
+/**
+ * 場所名・集合場所名（地図リンク）の見た目
+ *
+ * 青字・下線でリンクと分かるようにし、行（min-h 44px）の高さいっぱいに広げてタップしやすくする。
+ * relative z-10 で行・カード全体を覆う詳細リンク（after:absolute）より上に重ねる。
+ * 長い名称でも 320px 幅に収まるよう、単語の途中でも折り返す。
+ */
+const MAP_NAME_LINK_CLASS =
+  "relative z-10 flex min-w-0 items-center text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500";
+
+/**
+ * 予定一覧（ホームの直近の予定・カレンダーのリスト）の場所名・集合場所名の行
+ *
+ * 名称の文字が地図を開くリンクになる（地図リンクがあればそれを、なければ名前で Google マップを検索）。
+ * prefix（例: 「集合 07:30 / 」）は文字のまま名称の前に置き、タップしても地図は開かない。
+ *
+ * 一覧の行・カードは予定詳細へのリンクになっているため、呼び出し側はタイトルのリンクを
+ * after:absolute after:inset-0 で行全体に広げ（行・カードは relative）、本コンポーネントの
+ * 名称リンクは relative z-10 でその上に重ねる（<a> の入れ子を避けるため）。
+ * 名称以外（prefix・右側の余白）のタップは下の詳細リンクに届く。
+ */
+export function MapNameLink({
+  name,
+  mapUrl,
+  eventTitle,
+  kind,
+  prefix,
+}: {
+  /** 場所名・集合場所名（表示する文字。地図リンクがないときの検索語） */
+  name: string;
+  mapUrl?: string | null;
+  /** 予定名（一覧に同じ名称が並ぶため、読み上げ名で予定を区別する） */
+  eventTitle: string;
+  kind: MapNameKind;
+  /** 名称の前に置く文字（リンクにしない） */
+  prefix?: string;
+}) {
+  const { label, title } = MAP_NAME_KIND_LABELS[kind];
+  // タップしやすいよう行の高さを 44px 確保し、リンクはその高さいっぱいに広げる
+  return (
+    <p className="flex min-h-[44px] items-stretch text-xs text-gray-400">
+      {prefix && (
+        <span className="flex flex-shrink-0 items-center whitespace-pre">{prefix}</span>
+      )}
+      <a
+        href={buildMapHref(name, mapUrl)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`${eventTitle}の${label}「${name}」の地図を開く（新しいタブ）`}
+        title={title}
+        className={MAP_NAME_LINK_CLASS}
+      >
+        {name}
+      </a>
+    </p>
+  );
+}
