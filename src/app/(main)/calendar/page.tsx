@@ -523,9 +523,12 @@ function CalendarPageInner() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <EventTypeBadge type={event.event_type} />
+                        {/* min-h-0! / min-w-0!: globals.css の a { min-height: 44px; min-width: 44px }（@layer の外）を
+                            打ち消す。flex の子のリンクは block 扱いになり、そのままだと題名の行が 44px の高さになる。
+                            詳細を開く当たり判定は after でカード全体に広げているため狭くならない */}
                         <Link
                           href={`/calendar/${baseId}`}
-                          className="truncate text-sm font-medium text-gray-900 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
+                          className="min-h-0! min-w-0! truncate text-sm font-medium text-gray-900 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
                         >
                           {isRecurring && <span className="mr-0.5 text-gray-400">↺</span>}
                           {event.title}

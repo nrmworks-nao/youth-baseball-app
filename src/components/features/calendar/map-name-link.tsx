@@ -25,9 +25,15 @@ export type MapNameKind = keyof typeof MAP_NAME_KIND_LABELS;
  * relative z-10 で行・カード全体を覆う詳細リンク（after:absolute）より上に重ねる。::after は
  * リンク自身の重なり（z-10）の中に描かれるため、詳細リンクより上に来る。
  * 長い名称でも 320px 幅に収まるよう、単語の途中でも折り返す。
+ *
+ * min-h-0! / min-w-0!: globals.css のタップ領域確保の全体指定（a { min-height: 44px; min-width: 44px }）を
+ * 打ち消す。この全体指定は @layer の外にあるため、通常の Tailwind のクラス（@layer utilities）では
+ * 上書きできず、!important 付きのクラスが必要。打ち消さないと block のリンクが 44px の高さになり、
+ * 場所名・集合場所名の行が 16px ではなく 44px になって行の下に大きな空きができる。
+ * タップの当たり判定は上の ::after（上下 2px）と、行全体を覆う詳細リンクとの分担で決めている。
  */
 const MAP_NAME_LINK_CLASS =
-  "relative z-10 block min-w-0 text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:absolute after:inset-x-0";
+  "relative z-10 block min-h-0! min-w-0! text-blue-600 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-700 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:absolute after:inset-x-0";
 
 /**
  * 予定一覧（ホームの直近の予定・カレンダーのリスト）の場所名・集合場所名の行

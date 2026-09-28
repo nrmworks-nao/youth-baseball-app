@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第14弾（ホーム「直近の予定」・カレンダーのリストの余分な余白を修正）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
+
+### Fixed
+
+- **ホーム「直近の予定」で、場所名の下・場所名と「集合」の行の間・予定と予定の間に大きな余白が残っていた**（実機で報告）。原因は `src/app/globals.css` の全体指定 `button, a, [role="button"], … { min-height: 44px; min-width: 44px; }`（タップ領域確保用）。この指定はビルド後の CSS で `@layer` の外にあるため、`@layer utilities` の Tailwind クラス（`min-h-0` 等）より優先され、`block` の `<a>` である場所名・集合場所名の地図リンク（`MapNameLink`）の行が 16px ではなく 44px になっていた。幅に関係なく（320〜768px のすべて）発生していた
+  - `src/components/features/calendar/map-name-link.tsx`: リンクのクラスを `min-h-0! min-w-0!`（`!important`）にして全体指定を打ち消した
+  - カレンダーのリスト表示（`src/app/(main)/calendar/page.tsx`）も、題名リンク（flex の子）と場所・集合の行が同じ原因で 44px になっていたため、題名リンクに `min-h-0! min-w-0!` を付けた（詳細を開く当たり判定は題名リンクの `::after` でカード全体のまま）
+  - ホームの題名リンクは `<p>` 内の inline 要素で min-height が効かないため変更不要
+  - `globals.css` はアプリ全体のボタン・リンクに影響するため変更していない（`@layer base` へ移す案は影響範囲が大きいため採らなかった）
+  - 当たり判定（`::after` で上下 2px、`extendTop` / `extendBottom`）と、名称のタップで地図・それ以外で詳細画面の動作は変更なし
+- 第12弾・第13弾の確認は、`globals.css` を読み込まない簡易ページ（Tailwind を作り直した CSS）で測っていたため、この全体指定の影響を見逃していた。今回は `npm run build` の実物の CSS（`.next/static/css`）を読み込んだ再現ページで測った
+
+### 検証
+
+- 本番は b77d1ba（READY）で配信されていた。Service Worker（`public/sw.js`）はページ遷移のみネットワーク優先でオフラインページだけをキャッシュするため、JS / CSS の古いキャッシュが残る原因にはならない（開いたままのホーム画面アプリは再読み込みまで古い画面のまま）
+- 実物の CSS・headless Chrome で 320 / 375 / 390 / 430 / 640 / 768px を実測。「最新の連絡」の行は 76px・間隔 12px。予定の行は、場所・集合なし 76px（一致）、場所だけ 92px（+16）、場所と集合場所名 108px（名称が2行に折り返す幅では +16）で、場所名と集合の行の間の空きは 0。修正前は同じ予定が 120〜164px だった。カレンダーのリストは題名の行 44→20px、場所・集合の行 44→16px
+- `elementFromPoint`（各幅 108 点）で、名称と上下 2px 以内は地図リンク、それ以外は詳細リンクに当たり、境目で重ならないことを確認
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功
+
+### 既知の課題（今回の範囲外）
+
+- 他の画面で `a` / `button` に付けている `min-h-0` / `sm:min-h-0` 等（`settings/members/page.tsx`、`settings/page.tsx` など）も、同じ理由で効いていない可能性がある
+- 1〜2文字の短い名称では、地図リンクの横幅が 44px より狭くなる（名称以外のタップは詳細リンクに当たる）
+
+---
+
 ## [Unreleased] - 2026-09-28 第13弾（ホーム「直近の予定」のレイアウトを「最新の連絡」にそろえる）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
