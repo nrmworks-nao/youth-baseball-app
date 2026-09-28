@@ -7,7 +7,6 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
@@ -38,20 +37,24 @@ import {
 } from "@/lib/utils/datetime";
 import {
   DAY_OFF_TITLE,
-  EVENT_TYPE_LABELS,
   EVENT_TYPE_OPTIONS,
   isDayOff,
   isRoleEvent,
   usesSupportRoles,
   usesUmpireRoles,
 } from "@/lib/utils/event-types";
+import {
+  END_BEFORE_START_MESSAGE,
+  formatEventTimeRange,
+  isEndTimeBeforeStart,
+} from "@/lib/utils/event-time";
+import { validateEventMapUrls } from "@/lib/utils/map-link";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
+import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
+import { MapLinkIcon } from "@/components/features/calendar/map-link-icon";
+import { MapUrlField } from "@/components/features/calendar/map-url-field";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import type { Event, EventAttachment, EventType } from "@/types";
-
-function formatDateTime(dateStr: string) {
-  return `${formatJstDateLong(dateStr)}${formatJstTime(dateStr)}`;
-}
 
 function formatDateOnly(dateStr: string) {
   return formatJstDateLong(dateStr);
@@ -97,7 +100,13 @@ function EditEventModal({
   const [endTime, setEndTime] = useState(
     formatJstTime(event.end_at ?? event.start_at)
   );
+  // 終了時間「未定」（end_at = NULL）の予定は未定の状態で開く（終日・練習なしは対象外）
+  const [endUndecided, setEndUndecided] = useState(
+    event.end_at === null && !event.is_all_day && !isDayOff(event.event_type)
+  );
   const [location, setLocation] = useState(event.location || "");
+  const [locationMapUrl, setLocationMapUrl] = useState(event.location_map_url ?? "");
+  const [locationMapUrlError, setLocationMapUrlError] = useState<string | null>(null);
   const [description, setDescription] = useState(event.description || "");
 
   // 集合情報
@@ -105,14 +114,9 @@ function EditEventModal({
     event.meeting_time ? formatTimeOnly(event.meeting_time) : ""
   );
   const [meetingPlace, setMeetingPlace] = useState(event.meeting_place || "");
+  const [meetingPlaceMapUrl, setMeetingPlaceMapUrl] = useState(event.meeting_place_map_url ?? "");
+  const [meetingPlaceMapUrlError, setMeetingPlaceMapUrlError] = useState<string | null>(null);
   const [itemsToBring, setItemsToBring] = useState(event.items_to_bring || "");
-  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState(() =>
-    event.rsvp_deadline ? formatJstDateInput(event.rsvp_deadline) : ""
-  );
-  const [rsvpDeadlineTime, setRsvpDeadlineTime] = useState(() => {
-    if (!event.rsvp_deadline) return "18:00";
-    return formatTimeOnly(event.rsvp_deadline);
-  });
 
   // 繰り返し設定（初期値をRRULEから復元）
   const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>(() => {
@@ -242,13 +246,40 @@ function EditEventModal({
 
   const handleSubmit = async () => {
     if (!title.trim() || !date) return;
-    setIsSubmitting(true);
     setSubmitError(null);
+
+    // 入力チェック（保存前）
+    // 終了が開始より前はエラー（同時刻は許可。終日・練習なし・未定はチェックしない）
+    if (!allDay && !endUndecided && isEndTimeBeforeStart(startTime, endTime)) {
+      setSubmitError(END_BEFORE_START_MESSAGE);
+      return;
+    }
+    const mapUrls = validateEventMapUrls({
+      location,
+      locationMapUrl,
+      meetingPlace,
+      meetingPlaceMapUrl,
+      includeMeetingPlace: !dayOff,
+    });
+    if (!mapUrls.ok) {
+      setLocationMapUrlError(mapUrls.locationMapUrlError);
+      setMeetingPlaceMapUrlError(mapUrls.meetingPlaceMapUrlError);
+      setSubmitError("地図リンクを確認してください");
+      return;
+    }
+    setLocationMapUrlError(null);
+    setMeetingPlaceMapUrlError(null);
+
+    setIsSubmitting(true);
     try {
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
-      // 終日（練習なし含む）は 00:00 JST で登録する
+      // 終日（練習なし含む）は 00:00 JST で登録する。終了「未定」は end_at = NULL
       const startAt = buildJstTimestamp(date, allDay ? "00:00" : startTime);
-      const endAt = buildJstTimestamp(date, allDay ? "00:00" : endTime);
+      const endAt = allDay
+        ? buildJstTimestamp(date, "00:00")
+        : endUndecided
+          ? null
+          : buildJstTimestamp(date, endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -262,16 +293,14 @@ function EditEventModal({
         event_type: eventType,
         description: description.trim() || undefined,
         location: location.trim() || undefined,
+        location_map_url: mapUrls.locationMapUrl,
         start_at: startAt,
         end_at: endAt,
         is_all_day: allDay,
         meeting_time: !dayOff && meetingTime ? buildJstTimestamp(date, meetingTime) : null,
         meeting_place: dayOff ? null : meetingPlace.trim() || null,
+        meeting_place_map_url: mapUrls.meetingPlaceMapUrl,
         items_to_bring: dayOff ? null : itemsToBring.trim() || null,
-        rsvp_deadline:
-          !dayOff && rsvpDeadlineDate
-            ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
-            : null,
         recurrence_rule: rrule ?? null,
       });
 
@@ -284,7 +313,7 @@ function EditEventModal({
           ? `${date} ${DAY_OFF_TITLE}`
           : allDay
             ? `${date} 終日`
-            : `${date} ${startTime}〜${endTime}`,
+            : `${date} ${formatEventTimeRange(startAt, endAt)}`,
         link: `/calendar/${event.id}`,
         meta: { event_title: title.trim() },
       });
@@ -421,13 +450,27 @@ function EditEventModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
+                <label htmlFor="edit-event-end-time" className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
                 <input
+                  id="edit-event-end-time"
                   type="time"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  className={cn(
+                    "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20",
+                    endUndecided && "bg-gray-100 text-gray-400"
+                  )}
                   value={endTime}
+                  disabled={endUndecided}
                   onChange={(e) => setEndTime(e.target.value)}
                 />
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-gray-300"
+                    checked={endUndecided}
+                    onChange={(e) => setEndUndecided(e.target.checked)}
+                  />
+                  未定
+                </label>
               </div>
             </div>
           )}
@@ -439,6 +482,14 @@ function EditEventModal({
               placeholder="例: 中央公園グラウンド"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
+            />
+            <MapUrlField
+              id="edit-event-location-map-url"
+              label="地図リンク（任意）"
+              className="mt-2"
+              value={locationMapUrl}
+              onChange={setLocationMapUrl}
+              error={locationMapUrlError}
             />
           </div>
 
@@ -466,6 +517,14 @@ function EditEventModal({
                 />
               </div>
             </div>
+            <MapUrlField
+              id="edit-event-meeting-place-map-url"
+              label="集合場所の地図リンク（任意）"
+              className="mt-3"
+              value={meetingPlaceMapUrl}
+              onChange={setMeetingPlaceMapUrl}
+              error={meetingPlaceMapUrlError}
+            />
             <div className="mt-3">
               <label className="mb-1 block text-xs font-medium text-gray-600">持ち物</label>
               <input
@@ -474,23 +533,6 @@ function EditEventModal({
                 value={itemsToBring}
                 onChange={(e) => setItemsToBring(e.target.value)}
               />
-            </div>
-            <div className="mt-3">
-              <label className="mb-1 block text-xs font-medium text-gray-600">出欠締切</label>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="date"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                  value={rsvpDeadlineDate}
-                  onChange={(e) => setRsvpDeadlineDate(e.target.value)}
-                />
-                <input
-                  type="time"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                  value={rsvpDeadlineTime}
-                  onChange={(e) => setRsvpDeadlineTime(e.target.value)}
-                />
-              </div>
             </div>
           </div>
           )}
@@ -598,9 +640,10 @@ function EditEventModal({
             />
           </div>
 
-          {/* 添付画像（追加・削除は保存を待たず即時反映） */}
+          {/* 添付画像（追加・削除は保存を待たず即時反映。練習なしでは使わないため非表示） */}
+          {!dayOff && (
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">添付画像（任意）</label>
+            <p className="mb-1 block text-sm font-medium text-gray-700">添付画像（任意）</p>
             {attachments.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {attachments.map((attachment, i) => {
@@ -667,9 +710,10 @@ function EditEventModal({
               <p className="mt-1 text-sm text-red-600">{attachmentError}</p>
             )}
           </div>
+          )}
 
           {submitError && (
-            <p className="text-sm text-red-600">{submitError}</p>
+            <p role="alert" className="text-sm text-red-600">{submitError}</p>
           )}
 
           <div className="flex gap-3">
@@ -798,13 +842,11 @@ export default function EventDetailPage() {
     return <ErrorDisplay title="イベントが見つかりません" message="指定されたイベントは存在しません。" />;
   }
 
-  const typeLabel = EVENT_TYPE_LABELS[event.event_type] || "その他";
   // 準備手伝いは試合系イベント（練習試合・公式戦）のみ集計表示
   const isSetupEvent = isRoleEvent(event.event_type);
   // 救護係・投球数カウントは公式戦のみ、球審・塁審は練習試合のみ集計表示
   const showSupportRoles = usesSupportRoles(event.event_type);
   const showUmpireRoles = usesUmpireRoles(event.event_type);
-  const isRsvpPast = event.rsvp_deadline ? new Date(event.rsvp_deadline) < new Date() : false;
   // 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする
   const isAllDayEvent = event.is_all_day || isDayOff(event.event_type);
 
@@ -854,13 +896,7 @@ export default function EventDetailPage() {
       <Card>
         <CardContent className="space-y-3 pt-4">
           <div className="flex items-center gap-2">
-            {event.event_type === "game" ? (
-              <Badge variant="game">{typeLabel}</Badge>
-            ) : event.event_type === "practice" ? (
-              <Badge variant="practice">{typeLabel}</Badge>
-            ) : (
-              <Badge>{typeLabel}</Badge>
-            )}
+            <EventTypeBadge type={event.event_type} className="text-xs" />
             {(event.recurrence_rule || event.parent_event_id) && (
               <span className="text-xs text-gray-400">↺ 繰り返し</span>
             )}
@@ -872,38 +908,28 @@ export default function EventDetailPage() {
               <svg className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
               </svg>
-              <div>
-                <p>
-                  {/* 練習なしは従来どおり日付のみ、それ以外の終日イベントは（終日）を付ける */}
-                  {isDayOff(event.event_type)
-                    ? formatDateOnly(event.start_at)
-                    : isAllDayEvent
-                      ? `${formatDateOnly(event.start_at)}（終日）`
-                      : formatDateTime(event.start_at)}
-                </p>
-                {!isAllDayEvent && event.end_at && (
-                  <p className="text-xs text-gray-900">〜 {formatDateTime(event.end_at)}</p>
-                )}
-              </div>
+              <p>
+                {/* 練習なしは従来どおり日付のみ、それ以外の終日イベントは（終日）を付ける。
+                    時間帯は終了「未定」なら「09:00〜未定」 */}
+                {isDayOff(event.event_type)
+                  ? formatDateOnly(event.start_at)
+                  : isAllDayEvent
+                    ? `${formatDateOnly(event.start_at)}（終日）`
+                    : `${formatDateOnly(event.start_at)}${formatEventTimeRange(event.start_at, event.end_at)}`}
+              </p>
             </div>
             {event.location && (
               <div className="flex items-center gap-2">
-                <svg className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                <svg className="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
                 </svg>
-                <span>{event.location}</span>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center text-blue-500 hover:text-blue-700"
-                  title="Googleマップで開く"
-                >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z" />
-                  </svg>
-                </a>
+                <span className="min-w-0 break-words">{event.location}</span>
+                <MapLinkIcon
+                  name={event.location}
+                  mapUrl={event.location_map_url}
+                  label="場所の地図を開く（新しいタブ）"
+                />
               </div>
             )}
           </div>
@@ -939,7 +965,7 @@ export default function EventDetailPage() {
       </Card>
 
       {/* 集合情報カード */}
-      {(event.meeting_time || event.meeting_place || event.items_to_bring || event.rsvp_deadline || event.recurrence_rule) && (
+      {(event.meeting_time || event.meeting_place || event.items_to_bring || event.recurrence_rule) && (
         <Card>
           <CardContent className="pt-4">
             <h2 className="mb-3 text-sm font-semibold text-gray-700">集合情報</h2>
@@ -959,8 +985,13 @@ export default function EventDetailPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
                   </svg>
-                  <span className="text-gray-500">集合場所</span>
-                  <span className="font-medium text-gray-900">{event.meeting_place}</span>
+                  <span className="flex-shrink-0 text-gray-500">集合場所</span>
+                  <span className="min-w-0 break-words font-medium text-gray-900">{event.meeting_place}</span>
+                  <MapLinkIcon
+                    name={event.meeting_place}
+                    mapUrl={event.meeting_place_map_url}
+                    label="集合場所の地図を開く（新しいタブ）"
+                  />
                 </div>
               )}
               {event.items_to_bring && (
@@ -970,20 +1001,6 @@ export default function EventDetailPage() {
                   </svg>
                   <span className="text-gray-500 flex-shrink-0">持ち物</span>
                   <span className="font-medium text-gray-900">{event.items_to_bring}</span>
-                </div>
-              )}
-              {event.rsvp_deadline && (
-                <div className="flex items-center gap-2 text-sm">
-                  <svg className="h-4 w-4 flex-shrink-0 text-green-500" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
-                  </svg>
-                  <span className="text-gray-500">出欠締切</span>
-                  <span className="font-medium text-gray-900">{formatDateTime(event.rsvp_deadline)}</span>
-                  {isRsvpPast && (
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
-                      締切済み
-                    </span>
-                  )}
                 </div>
               )}
               {event.recurrence_rule && (

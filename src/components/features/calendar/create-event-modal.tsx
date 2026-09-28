@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
-import { createEvent } from "@/lib/supabase/queries/events";
+import { createEvent, uploadEventAttachment } from "@/lib/supabase/queries/events";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
@@ -22,7 +22,15 @@ import {
   EVENT_TYPE_OPTIONS,
   isDayOff,
 } from "@/lib/utils/event-types";
-import type { Event, EventType } from "@/types";
+import {
+  END_BEFORE_START_MESSAGE,
+  formatEventTimeRange,
+  isEndTimeBeforeStart,
+} from "@/lib/utils/event-time";
+import { validateEventMapUrls } from "@/lib/utils/map-link";
+import { MapUrlField } from "@/components/features/calendar/map-url-field";
+import { PendingAttachmentPicker } from "@/components/features/calendar/pending-attachment-picker";
+import type { Event, EventType, PendingEventImage } from "@/types";
 
 /** 複製時の既定日付: 複製元の翌週同曜日（JST） */
 function nextWeekSameDay(startAt: string): string {
@@ -35,9 +43,13 @@ function nextWeekSameDay(startAt: string): string {
  * イベント作成モーダル
  *
  * カレンダーページ（新規・日付セル）とイベント詳細ページ（複製）で共用する。
- * duplicateFrom を渡すと、日付以外の内容（タイトル・種別・場所・時間・
- * 集合情報・持ち物・メモ）をプリセットし、日付は翌週同曜日を既定にする。
- * 繰り返し設定と出欠締切は日付に紐づく設定のため複製しない。
+ * duplicateFrom を渡すと、日付以外の内容（タイトル・種別・場所と地図リンク・時間（終了「未定」を含む）・
+ * 集合情報と地図リンク・持ち物・メモ）をプリセットし、日付は翌週同曜日を既定にする。
+ * 繰り返し設定（日付に紐づく設定のため）と添付画像（複製元のファイルを持たないため）は複製しない。
+ *
+ * 添付画像（練習なし以外）は選んだファイルを手元に保持し、予定の作成に成功してから
+ * アップロードする（繰り返し予定は親の予定＝作成した行に添付する）。アップロードに
+ * 失敗しても予定の作成は取り消さず、何枚中何枚失敗したかを表示してから閉じる。
  */
 export function CreateEventModal({
   teamId,
@@ -72,7 +84,19 @@ export function CreateEventModal({
       ? formatJstTime(duplicateFrom.end_at ?? duplicateFrom.start_at)
       : "12:00"
   );
+  // 終了時間「未定」（end_at = NULL）。終日の予定は end_at に開始と同じ値を持つため対象外
+  const [endUndecided, setEndUndecided] = useState(
+    duplicateFrom
+      ? duplicateFrom.end_at === null &&
+          !duplicateFrom.is_all_day &&
+          !isDayOff(duplicateFrom.event_type)
+      : false
+  );
   const [location, setLocation] = useState(duplicateFrom?.location ?? "");
+  const [locationMapUrl, setLocationMapUrl] = useState(
+    duplicateFrom?.location_map_url ?? ""
+  );
+  const [locationMapUrlError, setLocationMapUrlError] = useState<string | null>(null);
   const [description, setDescription] = useState(duplicateFrom?.description ?? "");
 
   // 集合情報
@@ -82,11 +106,13 @@ export function CreateEventModal({
   const [meetingPlace, setMeetingPlace] = useState(
     duplicateFrom?.meeting_place ?? ""
   );
+  const [meetingPlaceMapUrl, setMeetingPlaceMapUrl] = useState(
+    duplicateFrom?.meeting_place_map_url ?? ""
+  );
+  const [meetingPlaceMapUrlError, setMeetingPlaceMapUrlError] = useState<string | null>(null);
   const [itemsToBring, setItemsToBring] = useState(
     duplicateFrom?.items_to_bring ?? ""
   );
-  const [rsvpDeadlineDate, setRsvpDeadlineDate] = useState("");
-  const [rsvpDeadlineTime, setRsvpDeadlineTime] = useState("18:00");
 
   // 繰り返し設定（複製時もコピーしない: 複製は単発の予定として作る）
   const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>("none");
@@ -96,8 +122,61 @@ export function CreateEventModal({
   const [recurrenceUntil, setRecurrenceUntil] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // 添付画像（作成に成功してからアップロードする）
+  const [pendingImages, setPendingImages] = useState<PendingEventImage[]>([]);
+  // 作成済みだが画像のアップロードに失敗した場合の結果（表示してから閉じる）
+  const [uploadFailure, setUploadFailure] = useState<{
+    createdDate: string;
+    failed: number;
+    total: number;
+  } | null>(null);
+
+  // プレビュー用 objectURL の解放漏れを防ぐため、作成済みの URL を控えておき、
+  // 取り消し時に個別に、モーダルを閉じた（アンマウントした）時に残りをまとめて解放する
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  const handleAddImages = (files: File[]) => {
+    const added = files.map((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.add(previewUrl);
+      return {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+        file,
+        previewUrl,
+      };
+    });
+    setPendingImages((prev) => [...prev, ...added]);
+  };
+
+  const handleRemoveImage = (id: string) => {
+    setPendingImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  // 作成済み（画像のアップロード失敗を表示中）なら、閉じる操作でも作成完了として扱う
+  const handleClose = () => {
+    if (uploadFailure) {
+      onCreated(uploadFailure.createdDate);
+      return;
+    }
+    onClose();
+  };
   // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
   const dayOff = isDayOff(eventType);
   // 終日トグルの手動設定分。「練習なし」は種別側で常に終日になるため、
@@ -145,17 +224,45 @@ export function CreateEventModal({
   };
 
   const handleSubmit = async () => {
-    if (!title.trim() || !date) return;
-    setIsSubmitting(true);
+    if (!title.trim() || !date || uploadFailure) return;
     setSubmitError(null);
+
+    // 入力チェック（保存前）
+    // 終了が開始より前はエラー（同時刻は許可。終日・練習なし・未定はチェックしない）
+    if (!allDay && !endUndecided && isEndTimeBeforeStart(startTime, endTime)) {
+      setSubmitError(END_BEFORE_START_MESSAGE);
+      return;
+    }
+    const mapUrls = validateEventMapUrls({
+      location,
+      locationMapUrl,
+      meetingPlace,
+      meetingPlaceMapUrl,
+      includeMeetingPlace: !dayOff,
+    });
+    if (!mapUrls.ok) {
+      setLocationMapUrlError(mapUrls.locationMapUrlError);
+      setMeetingPlaceMapUrlError(mapUrls.meetingPlaceMapUrlError);
+      setSubmitError("地図リンクを確認してください");
+      return;
+    }
+    setLocationMapUrlError(null);
+    setMeetingPlaceMapUrlError(null);
+
+    setIsSubmitting(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("ログインが必要です");
 
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
       // 終日（練習なし含む）は 00:00 JST で登録する
+      // 終了「未定」は end_at = NULL（終日・練習なしは従来どおり開始と同じ 00:00）
       const startAt = buildJstTimestamp(date, allDay ? "00:00" : startTime);
-      const endAt = buildJstTimestamp(date, allDay ? "00:00" : endTime);
+      const endAt = allDay
+        ? buildJstTimestamp(date, "00:00")
+        : endUndecided
+          ? null
+          : buildJstTimestamp(date, endTime);
       const rrule = buildRRule({
         recurrenceType,
         recurrenceDays,
@@ -170,19 +277,33 @@ export function CreateEventModal({
         event_type: eventType,
         description: description.trim() || undefined,
         location: location.trim() || undefined,
+        location_map_url: mapUrls.locationMapUrl,
         start_at: startAt,
         end_at: endAt,
         is_all_day: allDay,
         created_by: user.id,
         meeting_time: !dayOff && meetingTime ? buildJstTimestamp(date, meetingTime) : undefined,
         meeting_place: dayOff ? undefined : meetingPlace.trim() || undefined,
+        meeting_place_map_url: mapUrls.meetingPlaceMapUrl,
         items_to_bring: dayOff ? undefined : itemsToBring.trim() || undefined,
-        rsvp_deadline:
-          !dayOff && rsvpDeadlineDate
-            ? buildJstTimestamp(rsvpDeadlineDate, rsvpDeadlineTime)
-            : undefined,
         recurrence_rule: rrule,
       });
+
+      // 添付画像（練習なし以外）: 作成した予定（繰り返しなら親の予定）にアップロードする。
+      // 失敗しても予定の作成は取り消さず、失敗した枚数を数えて最後に表示する
+      const imagesToUpload = dayOff ? [] : pendingImages;
+      let failedCount = 0;
+      if (imagesToUpload.length > 0) {
+        setIsUploadingImages(true);
+        for (const [index, image] of imagesToUpload.entries()) {
+          try {
+            await uploadEventAttachment(image.file, created.id, teamId, user.id, index);
+          } catch {
+            failedCount += 1;
+          }
+        }
+        setIsUploadingImages(false);
+      }
 
       // LINE通知 + アプリ内通知（非同期・失敗許容）
       // 通知タップでイベント詳細に直接遷移させる（詳細の「戻る」はその予定の月を指す）
@@ -194,7 +315,7 @@ export function CreateEventModal({
           ? `${date} ${DAY_OFF_TITLE}${location.trim() ? ` 場所: ${location.trim()}` : ""}`
           : allDay
             ? `${date} 終日${location.trim() ? ` 場所: ${location.trim()}` : ""}`
-            : `${date} ${startTime}〜${endTime} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
+            : `${date} ${formatEventTimeRange(startAt, endAt)} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
         link: `/calendar/${created.id}`,
         meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
       });
@@ -209,9 +330,17 @@ export function CreateEventModal({
         notificationType: "event",
       });
 
+      if (failedCount > 0) {
+        // 作成は完了しているため、失敗を表示してから「閉じる」で onCreated を呼ぶ
+        setUploadFailure({ createdDate: date, failed: failedCount, total: imagesToUpload.length });
+        setIsSubmitting(false);
+        return;
+      }
+
       onCreated(date);
     } catch (err) {
       setSubmitError(getErrorMessage(err));
+      setIsUploadingImages(false);
       setIsSubmitting(false);
     }
   };
@@ -224,9 +353,10 @@ export function CreateEventModal({
             {duplicateFrom ? "イベントを複製" : "イベント作成"}
           </h2>
           <button
-            onClick={onClose}
+            onClick={handleClose}
+            disabled={isSubmitting}
             aria-label="閉じる"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-gray-400 hover:text-gray-600"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-gray-400 hover:text-gray-600 disabled:opacity-50"
           >
             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -338,13 +468,27 @@ export function CreateEventModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
+                <label htmlFor="create-event-end-time" className="mb-1 block text-sm font-medium text-gray-700">終了時間</label>
                 <input
+                  id="create-event-end-time"
                   type="time"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                  className={cn(
+                    "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20",
+                    endUndecided && "bg-gray-100 text-gray-400"
+                  )}
                   value={endTime}
+                  disabled={endUndecided}
                   onChange={(e) => setEndTime(e.target.value)}
                 />
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-gray-300"
+                    checked={endUndecided}
+                    onChange={(e) => setEndUndecided(e.target.checked)}
+                  />
+                  未定
+                </label>
               </div>
             </div>
           )}
@@ -356,6 +500,14 @@ export function CreateEventModal({
               placeholder="例: 中央公園グラウンド"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
+            />
+            <MapUrlField
+              id="create-event-location-map-url"
+              label="地図リンク（任意）"
+              className="mt-2"
+              value={locationMapUrl}
+              onChange={setLocationMapUrl}
+              error={locationMapUrlError}
             />
           </div>
 
@@ -383,6 +535,14 @@ export function CreateEventModal({
                 />
               </div>
             </div>
+            <MapUrlField
+              id="create-event-meeting-place-map-url"
+              label="集合場所の地図リンク（任意）"
+              className="mt-3"
+              value={meetingPlaceMapUrl}
+              onChange={setMeetingPlaceMapUrl}
+              error={meetingPlaceMapUrlError}
+            />
             <div className="mt-3">
               <label className="mb-1 block text-xs font-medium text-gray-600">持ち物</label>
               <input
@@ -391,23 +551,6 @@ export function CreateEventModal({
                 value={itemsToBring}
                 onChange={(e) => setItemsToBring(e.target.value)}
               />
-            </div>
-            <div className="mt-3">
-              <label className="mb-1 block text-xs font-medium text-gray-600">出欠締切</label>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="date"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                  value={rsvpDeadlineDate}
-                  onChange={(e) => setRsvpDeadlineDate(e.target.value)}
-                />
-                <input
-                  type="time"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                  value={rsvpDeadlineTime}
-                  onChange={(e) => setRsvpDeadlineTime(e.target.value)}
-                />
-              </div>
             </div>
           </div>
           )}
@@ -515,22 +658,44 @@ export function CreateEventModal({
             />
           </div>
 
-          {submitError && (
-            <p className="text-sm text-red-600">{submitError}</p>
+          {/* 添付画像（練習なしでは使わないため非表示。作成に成功してからアップロードする） */}
+          {!dayOff && (
+            <PendingAttachmentPicker
+              items={pendingImages}
+              onAdd={handleAddImages}
+              onRemove={handleRemoveImage}
+              disabled={isSubmitting || uploadFailure !== null}
+            />
           )}
 
-          <div className="flex gap-3">
-            <Button variant="outline" className="flex-1" onClick={onClose}>
-              キャンセル
-            </Button>
-            <Button
-              className="flex-1"
-              onClick={handleSubmit}
-              disabled={!title.trim() || !date || isSubmitting}
-            >
-              {isSubmitting ? "作成中..." : "作成"}
-            </Button>
-          </div>
+          {submitError && (
+            <p role="alert" className="text-sm text-red-600">{submitError}</p>
+          )}
+
+          {uploadFailure ? (
+            <div className="space-y-3">
+              <p role="alert" className="rounded-lg bg-yellow-50 p-3 text-sm text-yellow-800">
+                予定は作成しました。画像{uploadFailure.total}枚中{uploadFailure.failed}枚のアップロードに失敗しました。
+                予定の編集画面から追加し直してください。
+              </p>
+              <Button className="w-full" onClick={handleClose}>
+                閉じる
+              </Button>
+            </div>
+          ) : (
+            <div className="flex gap-3">
+              <Button variant="outline" className="flex-1" onClick={onClose} disabled={isSubmitting}>
+                キャンセル
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={handleSubmit}
+                disabled={!title.trim() || !date || isSubmitting}
+              >
+                {isUploadingImages ? "画像をアップロード中..." : isSubmitting ? "作成中..." : "作成"}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -29,12 +29,11 @@ import {
   getJstStartOfToday,
   WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
-import {
-  EVENT_TYPE_COLORS,
-  EVENT_TYPE_LABELS,
-  isDayOff,
-} from "@/lib/utils/event-types";
+import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
+import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
+import { EventMapLinks } from "@/components/features/calendar/event-map-links";
+import { formatEventTimeRange } from "@/lib/utils/event-time";
 import type { Event } from "@/types";
 
 type ViewMode = "month" | "list";
@@ -75,16 +74,6 @@ function isPastEvent(startAt: string) {
   return new Date(startAt) < getJstStartOfToday();
 }
 
-
-function EventTypeBadge({ type }: { type: string }) {
-  const label = EVENT_TYPE_LABELS[type] || "その他";
-  const colors = EVENT_TYPE_COLORS[type] || EVENT_TYPE_COLORS.other;
-  return (
-    <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", colors.bg, colors.text)}>
-      {label}
-    </span>
-  );
-}
 
 /**
  * URL クエリ（?year=2026&month=9）から表示月を復元する。
@@ -519,49 +508,61 @@ function CalendarPageInner() {
               // 終日イベント（練習なし含む）は 00:00 を表示しない
               const allDay = dayOff || event.is_all_day;
               return (
-                <Link key={event.id} href={`/calendar/${baseId}`}>
-                  <Card className={cn("p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}>
-                    <div className="flex items-start gap-3">
-                      <div className={cn("mt-0.5 h-2 w-2 flex-shrink-0 rounded-full", colors.dot)} />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <EventTypeBadge type={event.event_type} />
-                          <span className="truncate text-sm font-medium text-gray-900">
-                            {isRecurring && <span className="mr-0.5 text-gray-400">↺</span>}
-                            {event.title}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-gray-500">
-                          {formatDateFull(event.start_at)}
-                          {/* 練習なしは従来どおり日付のみ、それ以外の終日イベントは「終日」を表示 */}
-                          {!dayOff && allDay && " 終日"}
-                          {!allDay && ` ${formatTime(event.start_at)}`}
-                          {!allDay && event.end_at && ` - ${formatTime(event.end_at)}`}
-                        </p>
-                        {event.location && (
-                          <p className="text-xs text-gray-400">{event.location}</p>
-                        )}
-                        {!dayOff && event.meeting_time && (
-                          <p className="text-xs text-gray-400">
-                            集合 {formatTime(event.meeting_time)}
-                            {event.meeting_place && ` / ${event.meeting_place}`}
-                          </p>
-                        )}
-                        {!dayOff && counts && (counts.players > 0 || counts.parents > 0) && (
-                          <p className="mt-0.5 text-xs text-gray-500">
-                            {counts.players > 0 && <span>部員{counts.players}</span>}
-                            {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
-                            {showFatherCount && counts.fathers > 0 && (
-                              <span className="ml-1 whitespace-nowrap rounded bg-blue-600 px-1 font-bold text-white">
-                                父{counts.fathers}
-                              </span>
-                            )}
-                          </p>
-                        )}
+                // カード全体は予定詳細へのリンク（タイトルのリンクを after でカード全体に広げる）。
+                // 地図ボタンはその上に重ねる（<a> の入れ子を避けるため）
+                <Card
+                  key={event.id}
+                  className={cn("relative p-3 transition-colors hover:bg-gray-50", past && "opacity-50")}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className={cn("mt-0.5 h-2 w-2 flex-shrink-0 rounded-full", colors.dot)} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <EventTypeBadge type={event.event_type} />
+                        <Link
+                          href={`/calendar/${baseId}`}
+                          className="truncate text-sm font-medium text-gray-900 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
+                        >
+                          {isRecurring && <span className="mr-0.5 text-gray-400">↺</span>}
+                          {event.title}
+                        </Link>
                       </div>
+                      <p className="mt-1 text-xs text-gray-500">
+                        {formatDateFull(event.start_at)}
+                        {/* 練習なしは従来どおり日付のみ、それ以外の終日イベントは「終日」を表示 */}
+                        {!dayOff && allDay && " 終日"}
+                        {!allDay && ` ${formatEventTimeRange(event.start_at, event.end_at)}`}
+                      </p>
+                      {event.location && (
+                        <p className="text-xs text-gray-400">{event.location}</p>
+                      )}
+                      {!dayOff && event.meeting_time && (
+                        <p className="text-xs text-gray-400">
+                          集合 {formatTime(event.meeting_time)}
+                          {event.meeting_place && ` / ${event.meeting_place}`}
+                        </p>
+                      )}
+                      {!dayOff && counts && (counts.players > 0 || counts.parents > 0) && (
+                        <p className="mt-0.5 text-xs text-gray-500">
+                          {counts.players > 0 && <span>部員{counts.players}</span>}
+                          {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
+                          {showFatherCount && counts.fathers > 0 && (
+                            <span className="ml-1 whitespace-nowrap rounded bg-blue-600 px-1 font-bold text-white">
+                              父{counts.fathers}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      <EventMapLinks
+                        eventTitle={event.title}
+                        location={event.location}
+                        locationMapUrl={event.location_map_url}
+                        meetingPlace={!dayOff && event.meeting_time ? event.meeting_place : null}
+                        meetingPlaceMapUrl={event.meeting_place_map_url}
+                      />
                     </div>
-                  </Card>
-                </Link>
+                  </div>
+                </Card>
               );
             })
           )}

@@ -28,7 +28,11 @@ import {
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
 import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
-import { EVENT_TYPE_LABELS, isDayOff } from "@/lib/utils/event-types";
+import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
+import { formatEventTimeRange } from "@/lib/utils/event-time";
+import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
+import { EventMapLinks } from "@/components/features/calendar/event-map-links";
+import { cn } from "@/lib/utils/cn";
 import {
   getGameTypeLabel,
   getGameTypeVariant,
@@ -90,12 +94,6 @@ async function loadLiveGameEntries(games: LiveGameSummary[]): Promise<LiveGameEn
   );
 }
 
-/** 開始・終了日時を "M/D（曜）HH:MM〜HH:MM" 形式にする（終了時刻がなければ開始時刻のみ） */
-function formatDateRange(startAt: string, endAt: string | null) {
-  const start = `${formatJstDateShort(startAt)}${formatJstTime(startAt)}`;
-  return endAt ? `${start}〜${formatJstTime(endAt)}` : start;
-}
-
 function formatTimeOnly(dateStr: string) {
   return formatJstTime(dateStr);
 }
@@ -116,13 +114,6 @@ function formatPostDate(dateStr: string) {
   if (days < 7) return `${days}日前`;
   const date = new Date(dateStr);
   return `${date.getMonth() + 1}/${date.getDate()}`;
-}
-
-function EventTypeBadge({ type }: { type: string }) {
-  const label = EVENT_TYPE_LABELS[type] || "その他";
-  if (type === "game") return <Badge variant="game">{label}</Badge>;
-  if (type === "practice") return <Badge variant="practice">{label}</Badge>;
-  return <Badge>{label}</Badge>;
 }
 
 /** データ取得中に表示するスケルトン行（空メッセージのフラッシュ防止） */
@@ -152,17 +143,9 @@ export default function HomePage() {
   const [inProgressGames, setInProgressGames] = useState<LiveGameEntry[]>([]);
   const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [upcomingEvents, setUpcomingEvents] = useState<{
-    id: string;
-    title: string;
-    event_type: string;
-    start_at: string;
-    end_at: string | null;
-    is_all_day: boolean;
-    location: string | null;
-    meeting_time: string | null;
-    meeting_place: string | null;
-  }[]>([]);
+  const [upcomingEvents, setUpcomingEvents] = useState<
+    Awaited<ReturnType<typeof getUpcomingEventsWithMeeting>>
+  >([]);
   const [pinnedProducts, setPinnedProducts] = useState<VisibleTeamPinnedProduct[]>([]);
   const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
   const [myChildGoals, setMyChildGoals] = useState<MyChildGoal[]>([]);
@@ -256,54 +239,76 @@ export default function HomePage() {
                 予定はありません
               </p>
             ) : (
-              upcomingEvents.map((event) => (
-                <Link
-                  key={event.id}
-                  href={`/calendar/${event.id}`}
-                  className="flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
-                >
-                  <div className="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-green-50">
-                    <svg
-                      className="h-5 w-5 text-green-600"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth={1.5}
-                      stroke="currentColor"
+              upcomingEvents.map((event) => {
+                const colors = EVENT_TYPE_COLORS[event.event_type] || EVENT_TYPE_COLORS.other;
+                const dayOff = isDayOff(event.event_type);
+                return (
+                  // 行全体は予定詳細へのリンク（タイトルのリンクを after で行全体に広げる）。
+                  // 地図ボタンはその上に重ねる（<a> の入れ子を避けるため）
+                  <div
+                    key={event.id}
+                    className="relative flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
+                  >
+                    {/* アイコンの色はカレンダーの種別色（EVENT_TYPE_COLORS）に合わせる */}
+                    <div
+                      className={cn(
+                        "mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg",
+                        colors.bg
+                      )}
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <EventTypeBadge type={event.event_type} />
-                      <span className="truncate text-sm font-medium text-gray-900">
-                        {event.title}
-                      </span>
+                      <svg
+                        className={cn("h-5 w-5", colors.text)}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={1.5}
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+                        />
+                      </svg>
                     </div>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                      {/* 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする */}
-                      {isDayOff(event.event_type)
-                        ? formatJstDateShort(event.start_at)
-                        : event.is_all_day
-                          ? `${formatJstDateShort(event.start_at)}終日`
-                          : formatDateRange(event.start_at, event.end_at)}
-                    </p>
-                    {event.location && (
-                      <p className="text-xs text-gray-400">{event.location}</p>
-                    )}
-                    {!isDayOff(event.event_type) && event.meeting_time && (
-                      <p className="text-xs text-gray-400">
-                        集合 {formatTimeOnly(event.meeting_time)}
-                        {event.meeting_place && ` / ${event.meeting_place}`}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <EventTypeBadge type={event.event_type} />
+                        <Link
+                          href={`/calendar/${event.id}`}
+                          className="truncate text-sm font-medium text-gray-900 after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
+                        >
+                          {event.title}
+                        </Link>
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {/* 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする */}
+                        {dayOff
+                          ? formatJstDateShort(event.start_at)
+                          : event.is_all_day
+                            ? `${formatJstDateShort(event.start_at)}終日`
+                            : `${formatJstDateShort(event.start_at)}${formatEventTimeRange(event.start_at, event.end_at)}`}
                       </p>
-                    )}
+                      {event.location && (
+                        <p className="text-xs text-gray-400">{event.location}</p>
+                      )}
+                      {!dayOff && event.meeting_time && (
+                        <p className="text-xs text-gray-400">
+                          集合 {formatTimeOnly(event.meeting_time)}
+                          {event.meeting_place && ` / ${event.meeting_place}`}
+                        </p>
+                      )}
+                      <EventMapLinks
+                        eventTitle={event.title}
+                        location={event.location}
+                        locationMapUrl={event.location_map_url}
+                        meetingPlace={!dayOff && event.meeting_time ? event.meeting_place : null}
+                        meetingPlaceMapUrl={event.meeting_place_map_url}
+                      />
+                    </div>
                   </div>
-                </Link>
-              ))
+                );
+              })
             )}
           </div>
         </CardContent>

@@ -45,7 +45,7 @@ export async function getUpcomingEvents(teamId: string, limit = 3) {
 export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
   const { data, error } = await supabase
     .from("events")
-    .select("id, title, event_type, start_at, end_at, is_all_day, location, meeting_time, meeting_place")
+    .select("id, title, event_type, start_at, end_at, is_all_day, location, location_map_url, meeting_time, meeting_place, meeting_place_map_url")
     .eq("team_id", teamId)
     .gte("start_at", getJstStartOfToday().toISOString())
     .order("start_at", { ascending: true })
@@ -59,8 +59,10 @@ export async function getUpcomingEventsWithMeeting(teamId: string, limit = 3) {
     end_at: string | null;
     is_all_day: boolean;
     location: string | null;
+    location_map_url: string | null;
     meeting_time: string | null;
     meeting_place: string | null;
+    meeting_place_map_url: string | null;
   }>;
 }
 
@@ -82,14 +84,16 @@ export async function createEvent(data: {
   event_type: EventType;
   description?: string;
   location?: string;
+  location_map_url?: string | null;
   start_at: string;
-  end_at: string;
+  /** null = 終了時間「未定」 */
+  end_at: string | null;
   is_all_day?: boolean;
   created_by: string;
   meeting_time?: string;
   meeting_place?: string;
+  meeting_place_map_url?: string | null;
   items_to_bring?: string;
-  rsvp_deadline?: string;
   recurrence_rule?: string;
   parent_event_id?: string;
 }) {
@@ -113,13 +117,15 @@ export async function updateEvent(
     event_type: EventType;
     description?: string;
     location?: string;
+    location_map_url?: string | null;
     start_at: string;
-    end_at: string;
+    /** null = 終了時間「未定」 */
+    end_at: string | null;
     is_all_day?: boolean;
     meeting_time?: string | null;
     meeting_place?: string | null;
+    meeting_place_map_url?: string | null;
     items_to_bring?: string | null;
-    rsvp_deadline?: string | null;
     recurrence_rule?: string | null;
   }
 ) {

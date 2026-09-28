@@ -207,18 +207,32 @@ export interface Event {
   event_type: EventType;
   description?: string;
   location?: string;
+  /** 場所の地図リンク（Google マップの URL。NULL なら場所名で検索する） */
+  location_map_url?: string | null;
   start_at: string;
-  end_at: string;
+  /** 終了日時。NULL = 終了時間「未定」（終日・練習なしは start_at と同じ値） */
+  end_at: string | null;
   is_all_day: boolean;
   recurrence_rule?: string;
   parent_event_id?: string;
   meeting_time?: string;
   meeting_place?: string;
+  /** 集合場所の地図リンク（Google マップの URL。NULL なら集合場所名で検索する） */
+  meeting_place_map_url?: string | null;
   items_to_bring?: string;
-  rsvp_deadline?: string;
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * 予定の作成時に選んだ添付画像（予定の作成に成功してからアップロードする）
+ * previewUrl は URL.createObjectURL で作ったプレビュー用の URL（不要になったら解放する）
+ */
+export interface PendingEventImage {
+  id: string;
+  file: File;
+  previewUrl: string;
 }
 
 /** イベント添付画像（event_attachments テーブル） */

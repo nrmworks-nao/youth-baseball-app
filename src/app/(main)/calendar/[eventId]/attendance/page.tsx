@@ -164,18 +164,13 @@ export default function AttendancePage() {
     }
   }, [teamLoading, fetchData]);
 
-  // 出欠回答の締切チェック
-  const isRsvpClosed = event && (event as Event & { rsvp_deadline?: string }).rsvp_deadline
-    ? new Date((event as Event & { rsvp_deadline?: string }).rsvp_deadline!) < new Date()
-    : false;
-
   // 回答が1つでも選択されているかチェック
   const hasAnySelection = myLocalStatus !== null || Object.values(childLocalStatuses).some((s) => s !== null);
 
   // 準備手伝いトグルは試合系イベント（練習試合・公式戦）のみ表示
   const isSetupEvent = event != null && isRoleEvent(event.event_type);
   // 出欠を「参加」にしたときのみ操作可能（不参加・未回答時はグレーアウト）
-  const canToggleSetup = myLocalStatus === "attending" && !isRsvpClosed;
+  const canToggleSetup = myLocalStatus === "attending";
   // 練習試合は審判もチーム内で分担するため、役割の選択肢をイベント種別で出し分ける
   const showUmpireRoles = event != null && usesUmpireRoles(event.event_type);
   const showSupportRoles = event != null && usesSupportRoles(event.event_type);
@@ -204,7 +199,7 @@ export default function AttendancePage() {
 
   // まとめて回答を登録
   const handleSubmitAll = async () => {
-    if (!userId || !currentTeam || isRsvpClosed) return;
+    if (!userId || !currentTeam) return;
     // 役割フラグを true にできる条件（「参加」かつ役割UIを表示している種別のときだけ）
     const canSetRoles = myLocalStatus === "attending" && isSetupEvent;
     setIsSubmitting(true);
@@ -285,12 +280,6 @@ export default function AttendancePage() {
 
       <h1 className="text-lg font-bold text-gray-900">出欠回答</h1>
 
-      {isRsvpClosed && (
-        <div className="rounded-lg bg-yellow-50 p-2 text-center text-sm font-medium text-yellow-700">
-          出欠回答は締め切りました
-        </div>
-      )}
-
       {/* 出欠回答フォーム */}
       <Card>
         <CardContent className="space-y-5 pt-4">
@@ -309,7 +298,6 @@ export default function AttendancePage() {
                     myLocalStatus === status && status === "undecided" && "bg-yellow-500 hover:bg-yellow-600"
                   )}
                   onClick={() => setMyLocalStatus(status)}
-                  disabled={isRsvpClosed}
                 >
                   {STATUS_CONFIG[status].label}
                 </Button>
@@ -337,7 +325,7 @@ export default function AttendancePage() {
                     {opt.label}
                   </label>
                 ))}
-                {!isRsvpClosed && !canToggleSetup && (
+                {!canToggleSetup && (
                   <p className="pl-6 text-xs text-gray-400">
                     出欠を「参加」にすると選択できます
                   </p>
@@ -351,7 +339,6 @@ export default function AttendancePage() {
               placeholder="コメント（任意）"
               value={myNote}
               onChange={(e) => setMyNote(e.target.value)}
-              disabled={isRsvpClosed}
             />
           </div>
 
@@ -391,7 +378,6 @@ export default function AttendancePage() {
                           onClick={() =>
                             setChildLocalStatuses((prev) => ({ ...prev, [player.id]: status }))
                           }
-                          disabled={isRsvpClosed}
                         >
                           {STATUS_CONFIG[status].label}
                         </Button>
@@ -404,17 +390,15 @@ export default function AttendancePage() {
           )}
 
           {/* 登録ボタン */}
-          {!isRsvpClosed && (
-            <div className="space-y-2">
-              <Button
-                className="w-full bg-green-600 hover:bg-green-700"
-                onClick={handleSubmitAll}
-                disabled={isSubmitting || !hasAnySelection}
-              >
-                {isSubmitting ? "登録中..." : "回答を登録"}
-              </Button>
-            </div>
-          )}
+          <div className="space-y-2">
+            <Button
+              className="w-full bg-green-600 hover:bg-green-700"
+              onClick={handleSubmitAll}
+              disabled={isSubmitting || !hasAnySelection}
+            >
+              {isSubmitting ? "登録中..." : "回答を登録"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>
