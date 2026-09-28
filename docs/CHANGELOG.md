@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第13弾（ホーム「直近の予定」のレイアウトを「最新の連絡」にそろえる）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
+
+### 比較した差分（変更前）
+
+- 同じだった点: 行の外側のクラス（`flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50`。予定は `<div>` に `relative` を加え、タイトルのリンクを `after:absolute` で行全体に広げる構造、連絡は行全体が `<Link>`）、行どうしの間隔（`space-y-3`）、アイコン（`mt-0.5 h-10 w-10 rounded-lg`・上揃え）、日時の行（`mt-0.5 text-xs text-gray-500`）。押下時の表示はどちらも `hover:bg-gray-50` だけ（`active:` の指定はない）
+- 違っていた点: 予定は種別バッジの右に題名を並べていた（`flex items-center gap-2`）。連絡はバッジの行（`flex items-center gap-1.5 flex-wrap`）の下に題名の `<p>`（`mt-0.5 truncate text-sm font-medium text-gray-900`）。予定の場所名・集合の行は `text-gray-400` で、連絡の補足行（`text-gray-500`）と色が違っていた
+- 場所名の下や場所名と「集合」の行の間の余分な空きは、第12弾で `min-h` を外した時点でなくなっていた（実測で間隔 0px）
+
+### Changed
+
+- **ホーム「直近の予定」の行の並び**（`src/app/(main)/home/page.tsx`）: 種別バッジ（`EventTypeBadge`）を単独の行（`flex flex-wrap items-center gap-1.5`）にし、その下に題名の `<p>`（連絡と同じクラス）、日時、場所名、「集合 07:30 / 集合場所名」の順に縦に並べた。詳細へのリンクは題名の `<p>` の中に置き、`after:absolute after:inset-0` で行全体に広げる構造（名称リンクを入れ子にしないため）は変えていない
+- **補足行の色**: 場所名・集合の行と「集合 HH:MM」だけの行を、連絡の補足行と同じ `text-xs text-gray-500` にした（名称リンクは青字・下線のまま）
+- **`MapNameLink` に `className` を追加**（`src/components/features/calendar/map-name-link.tsx`）: 行（`<p>`）に足すクラスで、`cn`（tailwind-merge）で合成するため `text-gray-500` が既定の `text-gray-400` を上書きする。ホームだけが `className="text-gray-500"` を渡し、カレンダーのリストは渡さない（表示は変わらない）。リンクの見た目・`extendTop` / `extendBottom`・当たり判定は変えていない
+- **押下時の表示**: 行の外側の div は連絡と同じ `hover:bg-gray-50` のまま。タイトルのリンクの ::after を押すと祖先の div にも hover が付くため、連絡と同じ `bg-gray-50` になる。連絡に `active:` の指定はないため `has-[a:active]` は付けていない（付けると地図リンクを押したときにも行の背景が変わるため）
+- カレンダーのリスト表示（`src/app/(main)/calendar/page.tsx`）は変更していない
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功。ホームのクラスをソースから取り出し、実物の `MapNameLink` / `EventTypeBadge` / `Badge` で「直近の予定」4行と「最新の連絡」3行の模擬ページを作り、headless Chrome（320px）で実測した
+  - 横スクロールなし。両セクションとも padding 8px・角丸 8px・アイコンとの間隔 12px・上揃え、行どうしの間隔 12px、アイコンは行の左上から (8, 10)px・40×40px・角丸 8px
+  - 文字の位置（行の上端から）: 予定はバッジ 8px（高さ 19px）→ 題名 29px（14px/20px・太さ 500・gray-900）→ 日時 51px（12px/16px・gray-500）で、重要度なしの連絡と同じ。場所・集合のない予定の行の高さは 75px で、重要度なしの連絡と同じ（「重要」バッジ付きの連絡はバッジの行が 20px のため、題名以降が 1px 下がる）
+  - 場所名・集合の行は 16px・gray-500・間隔 0px で続く
+  - `elementFromPoint` 64 か所がすべて期待どおり: 名称の中央・上端 −1・−2px・下端 +1・+2px は地図リンク、−3・+3px は詳細リンク。場所名と集合場所名の境目は −2・−1px が場所名、+0・+1・+2px が集合場所名で重ならない。バッジ・題名・日時・アイコン・「集合 07:30 /」（中央・上端・「/」の右端）・「集合 09:00」・名称の右の外・行の右下の空きは詳細リンク
+
+### 既知の課題（レビューの Info）
+
+- スマホのタップ時のハイライト（`-webkit-tap-highlight-color`。プロジェクトでは指定していない）は、連絡では行全体の `<a>` に出るが、予定ではタイトルの `<a>` に出るため、::after の範囲まで塗られるかはブラウザ次第で、見え方が連絡と違う可能性がある（headless Chrome では確認できず、実機で未確認）
+
+---
+
 ## [Unreleased] - 2026-09-28 第12弾（ホーム・カレンダーのリストの場所名・集合場所名リンクの上下の余白を詰める）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。

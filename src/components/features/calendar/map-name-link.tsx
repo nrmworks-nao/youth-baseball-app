@@ -48,6 +48,7 @@ export function MapNameLink({
   prefix,
   extendTop = true,
   extendBottom = true,
+  className,
 }: {
   /** 場所名・集合場所名（表示する文字。地図リンクがないときの検索語） */
   name: string;
@@ -61,11 +62,13 @@ export function MapNameLink({
   extendTop?: boolean;
   /** 当たり判定を下に 2px 広げるか（直後に集合場所名の行が続く場所名の行では false） */
   extendBottom?: boolean;
+  /** 行（<p>）に足すクラス（例: prefix の文字色を画面の補足行に合わせる text-gray-500） */
+  className?: string;
 }) {
   const { label, title } = MAP_NAME_KIND_LABELS[kind];
   // 行の高さは文字の高さのまま（日時の行と同じ間隔）。当たり判定はリンクの ::after で広げる
   return (
-    <p className="flex items-start text-xs text-gray-400">
+    <p className={cn("flex items-start text-xs text-gray-400", className)}>
       {prefix && <span className="flex-shrink-0 whitespace-pre">{prefix}</span>}
       <a
         href={buildMapHref(name, mapUrl)}

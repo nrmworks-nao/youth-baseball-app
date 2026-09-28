@@ -247,6 +247,7 @@ export default function HomePage() {
                 const meetingPlaceLinkName =
                   !dayOff && event.meeting_time && event.meeting_place ? event.meeting_place : null;
                 return (
+                  // 見た目（余白・アイコン・文字・hover の背景）は「最新の連絡」の行とそろえる。
                   // 行全体は予定詳細へのリンク（タイトルのリンクを after で行全体に広げる）。
                   // 場所名・集合場所名の地図リンクはその上に重ねる（<a> の入れ子を避けるため）
                   <div
@@ -276,15 +277,18 @@ export default function HomePage() {
                       </svg>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      {/* 種別バッジ → 題名 → 日時 → 場所名 → 集合の順に縦に並べる（「最新の連絡」と同じ） */}
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <EventTypeBadge type={event.event_type} />
+                      </div>
+                      <p className="mt-0.5 truncate text-sm font-medium text-gray-900">
                         <Link
                           href={`/calendar/${event.id}`}
-                          className="truncate text-sm font-medium text-gray-900 after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
+                          className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-green-500"
                         >
                           {event.title}
                         </Link>
-                      </div>
+                      </p>
                       <p className="mt-0.5 text-xs text-gray-500">
                         {/* 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする */}
                         {dayOff
@@ -293,7 +297,8 @@ export default function HomePage() {
                             ? `${formatJstDateShort(event.start_at)}終日`
                             : `${formatJstDateShort(event.start_at)}${formatEventTimeRange(event.start_at, event.end_at)}`}
                       </p>
-                      {/* 場所名・集合場所名は地図を開くリンク（行全体を覆う詳細リンクの上に重ねる） */}
+                      {/* 場所名・集合場所名は地図を開くリンク（行全体を覆う詳細リンクの上に重ねる）。
+                          日時・場所・集合の行は「最新の連絡」の補足行と同じ text-xs text-gray-500 */}
                       {event.location && (
                         <MapNameLink
                           name={event.location}
@@ -301,6 +306,7 @@ export default function HomePage() {
                           eventTitle={event.title}
                           kind="location"
                           extendBottom={!meetingPlaceLinkName}
+                          className="text-gray-500"
                         />
                       )}
                       {!dayOff && event.meeting_time && (
@@ -312,9 +318,10 @@ export default function HomePage() {
                             kind="meeting"
                             extendTop={!event.location}
                             prefix={`集合 ${formatTimeOnly(event.meeting_time)} / `}
+                            className="text-gray-500"
                           />
                         ) : (
-                          <p className="text-xs text-gray-400">
+                          <p className="text-xs text-gray-500">
                             集合 {formatTimeOnly(event.meeting_time)}
                           </p>
                         )
