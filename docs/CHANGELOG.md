@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28（メンバー管理のメンバー一覧を表示名順に表示する）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし。RLS も変更なし）。
+
+### Added
+
+- **表示名の比較関数 `compareMemberDisplayName`**（F-AUTH-006、`src/lib/utils/member-sort.ts`、ADR-0068）: `users.display_name` を比べて `Array.prototype.sort` に渡す比較関数。並び順は次のとおり
+  1. 先頭の文字がひらがな・カタカナ・漢字の名前（`Intl.Collator("ja")` で比較）
+  2. それ以外（ローマ字など）の名前（大文字小文字を区別しないアルファベット順。数字は数値として比較）
+  3. 表示名が空・空白だけ・null の人（画面では「不明」と表示される）
+  - 先頭の記号・句読点・空白・異体字セレクタなどは、グループの判定と比較の両方で無視する（例: 「⭐︎NOZO⭐︎」は N の位置）。記号だけの名前は元の文字列で比較する
+  - 比較結果が同じなら 0 を返すため、安定ソートと組み合わせると元の順序（`created_at` 順）が保たれる
+
+### Changed
+
+- **メンバー管理画面の「メンバー一覧」を表示名順に表示するようにした**（F-AUTH-006、`src/app/(main)/settings/members/page.tsx`、ADR-0068）: 変更前は `getTeamMembers` の取得順（`team_members.created_at` の昇順 = 参加順）のままだった。`members` を `compareMemberDisplayName` で並べ替えた `sortedMembers`（`useMemo`）で一覧を描画する
+  - 並べ替えは表示側で行う。`getTeamMembers`（`src/lib/supabase/queries/members.ts`）は会計画面（請求作成・入金状況）でも使うため、取得順は変えていない
+  - 承認待ち一覧、メンバーごとの保護者の表示、保護者を選ぶ候補の並びは変えていない
+  - 見出しの人数（「メンバー一覧（N名）」）は従来どおり `members.length`
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- 比較関数を単体で実行し、ひらがな・カタカナ・漢字 → ローマ字（先頭の記号は無視）→ 空・null・空白だけ、の順になることを確認した
+- 単体テスト基盤には追加していない（テスト基盤が未導入。ADR-0060）
+
+### 既知の課題（本コミットのスコープ外）
+
+- `users` には読み（ふりがな）の列がないため、表示名の文字列だけで並べる。漢字の名前は読みの順（五十音順）ではなく、ICU の日本語照合順（おおむね先頭の字の音読みに近い順）になる。たとえば「佐藤（さとう）」と「鈴木（すずき）」は読みどおりに並ぶとは限らず、かな書きの名前と漢字の名前も読みの順には混ざらない（ADR-0068）
+
+---
+
 ## [Unreleased] - 2026-09-26 第6弾（退団済みメンバーが同じチームの招待リンクから再参加できるようにする）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: 再参加の申請を拒否すると、申請前からの親子の紐づけと退団の記録が消える〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260926000001_team_members_rejoin.sql`。本番〔`zmzllmpqurgzrqcqybqs`〕には push の前に適用する）。

@@ -50,6 +50,7 @@ import {
   PLAYER_NUMBER_MAX,
   PLAYER_NUMBER_MIN,
 } from "@/lib/utils/player-options";
+import { compareMemberDisplayName } from "@/lib/utils/member-sort";
 import type { TeamMember } from "@/types";
 
 /**
@@ -148,6 +149,16 @@ export default function MembersPage() {
   const pendingUserIds = useMemo(
     () => new Set(pendingMembers.map((m) => m.user_id)),
     [pendingMembers]
+  );
+  // 在籍メンバー一覧の表示順（表示名順）。取得側（getTeamMembers）は会計画面とも
+  // 共用しているため、並べ替えはこの画面の一覧表示に限定する。
+  // members は created_at 順のまま保持し、安定ソートで同名時はその順を保つ。
+  const sortedMembers = useMemo(
+    () =>
+      [...members].sort((a, b) =>
+        compareMemberDisplayName(a.users?.display_name, b.users?.display_name)
+      ),
+    [members]
   );
 
   const loadDataRef = useRef(async (tId: string, canSeePlayers: boolean) => {
@@ -760,7 +771,7 @@ export default function MembersPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {members.map((member) => (
+              {sortedMembers.map((member) => (
                 <div
                   key={member.id}
                   className={cn(
