@@ -1196,15 +1196,20 @@ export interface BugReport {
 /** 商品追加リクエストのステータス（pending = 未対応 / approved = 承認 / rejected = 却下） */
 export type ProductRequestStatus = "pending" | "approved" | "rejected";
 
-/** 商品追加リクエスト（product_requests テーブル） */
+/**
+ * 商品追加リクエスト（サイト管理者向け一覧。get_product_requests_for_site_admin() の戻り値）
+ * product_requests の列に、チーム名とリクエスト者の表示名を加えたもの
+ */
 export interface ProductRequest {
   id: string;
   team_id: string;
+  /** チーム名（teams を LEFT JOIN。取得できない場合は null） */
+  team_name: string | null;
   requested_by: string;
+  /** リクエスト者の表示名（users を LEFT JOIN。取得できない場合は null） */
+  requester_name: string | null;
   product_name: string;
   product_url: string;
   status: ProductRequestStatus;
   created_at: string;
-  // 結合データ（users!product_requests_requested_by_fkey で埋め込み。読めない場合は null）
-  users?: { display_name: string } | null;
 }

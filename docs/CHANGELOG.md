@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第6弾（商品リクエストの宛先をサイト管理者にする。全チーム分がサイト管理者に直接届き、承認・却下もサイト管理者だけが行う）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし（F-SHOP-007 の宛先・権限の変更。要件定義書に F-SHOP-007 の仕様を追記）。**DB 変更あり**（`supabase/migrations/20260928000004_product_requests_site_admin.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕には、ユーザーの確認後に Claude が `apply_migration` で適用済み）。ADR-0071。
+
+### Added
+
+- **DB 関数 `public.get_product_requests_for_site_admin()`**（`supabase/migrations/20260928000004_product_requests_site_admin.sql`、ADR-0071。ユーザーが採用した追加の1点目）: 全チームの商品リクエストを、チーム名（`team_name`）とリクエスト者の表示名（`requester_name`）付きで新しい順に返す（引数なし）。`users` / `teams` の RLS をサイト管理者向けに広げると `users` の email / phone なども全チーム分読めてしまうため、RLS は広げず SECURITY DEFINER の関数で一覧に必要な列だけを返す（`SET search_path = pg_catalog, public`）。サイト管理者以外が呼ぶと 0 行ではなく例外（42501）。**EXECUTE は authenticated のみ**（PUBLIC・anon・service_role から剥がした）
+- 要件定義書: 3.12 に F-SHOP-007（商品追加リクエスト）の仕様（宛先・対応者・本人の閲覧・通知なし）を追記し、2.1 のサイト管理者の役割に商品リクエストの承認・却下を加え、2.2 の権限マトリクスに「商品リクエストの送信」「商品リクエストの承認・却下」の2行を追加した（承認・却下はサイト管理者のみで、表中のどの役割・チーム管理者も不可。注記に追加）。5.1（セキュリティ要件）は変更していない。画面一覧の48番「商品管理」の説明にリクエストの承認・却下を加えた
+
+### Changed
+
+- **`product_requests` の RLS を作り直した**（F-SHOP-007、同マイグレーション）: SELECT / UPDATE（と ALL）のポリシーを名前に依存せず全削除し、次で再作成した。INSERT（`product_requests_insert_member`: 本人名義かつ在籍チーム）は変更なし
+  - SELECT: リクエストした本人の行、またはサイト管理者なら全チーム分（`product_requests_select_own_or_site_admin`: `requested_by = auth.uid() OR is_site_admin()`）。以前は在籍チームメンバー全員がチームのリクエストを全件読めた
+  - UPDATE（承認・却下）: サイト管理者のみ（`product_requests_update_site_admin`。USING / WITH CHECK とも `is_site_admin()`）。以前はそのチームのチーム管理者（`team_members.is_admin`）
+  - チーム管理者・同じチームの他のメンバーは、閲覧も更新もできなくなった
+- **UPDATE できる列を `status` だけにした**（同マイグレーション、ADR-0071。ユーザーが採用した追加の2点目）: anon / authenticated からテーブル単位の UPDATE を剥がし、authenticated に `UPDATE (status)` だけを付与した。RLS は行単位の制御しかできず、UPDATE ポリシーだけではサイト管理者が商品名・URL・チーム・リクエスト者まで書き換えられるため。アプリの更新は `.update({ status })` だけなので影響しない
+- **商品管理画面のリクエスト一覧を全チーム分にした**（`src/app/(main)/admin/shop/page.tsx`、`src/lib/supabase/queries/product-requests.ts`）: `getProductRequests(teamId)` を、`supabase.rpc("get_product_requests_for_site_admin")` を呼ぶ `getProductRequestsForSiteAdmin()` に置き換えた。戻り値は `unknown` として受け、型ガード（`isProductRequest`。`status` の3値、`team_name` / `requester_name` の null を含む）で検証し、形の合わない行があればエラーにする（黙って落とさない）
+  - `useCurrentTeam`（`currentTeam` / `teamLoading`）への依存を外した。データ取得は所属チームの確定を待たない
+  - 各リクエストにチーム名を表示する（「チーム名 · リクエスト者名」の行と日時の行に分けた）。取得できない場合は「チーム不明」「不明」
+  - 説明文を「全チームのメンバーからの商品追加リクエストです。…」にした
+  - 承認・却下ボタンの表示条件は変えていない（画面自体がサイト管理者専用のため）
+- **型 `ProductRequest`**（`src/types/index.ts`）: 関数の戻り値に合わせ、`team_name` / `requester_name`（いずれも `string | null`）を追加し、`users` の埋め込み（`users.display_name`）を削除した
+- **`createProductRequest` から読み戻し（RETURNING の `.select()`）を外した**（`src/lib/supabase/queries/product-requests.ts`）: 登録結果は画面で使っておらず、型から `users` の埋め込みも消えたため、`Promise<void>` を返す。読み戻しを残しても本人の行は新しい SELECT ポリシーで読めるが、INSERT が SELECT ポリシーに依存しなくなる
+- `updateProductRequestStatus` のコメントを「サイト管理者のみ（RLS と列権限で制限）」にした（処理は変更なし）
+
+### Fixed
+
+- **サイト管理者が他チームの商品リクエストを見られず、チーム管理者でなければ承認・却下もできなかった**（第4弾の既知の課題、ADR-0070）: 上の RLS と一覧の変更で、全チーム分がサイト管理者に届き、サイト管理者が承認・却下できるようになった
+- **「買い物」画面の商品リクエストの説明文「ショップに追加してほしい商品をサイト管理者に伝えられます」**（`src/app/(main)/shop/page.tsx`）が実態（各チームのチーム管理者に届く）と合っていなかった: 宛先がサイト管理者になったため、文言を変えずに実態と一致した
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルと `src/app/(main)/shop/page.tsx` への `npx eslint` は成功（エラー・警告 0 件）
+- `grep` で `getProductRequests` の参照が残っていないこと、`product_requests` を参照するのは上のファイルと `src/lib/utils/url.ts`（コメントのみ）だけであることを確認した
+- 商品リクエストの作成時・承認/却下時の通知の仕組みはないことを確認した（`src` と `supabase/functions` の grep、`20260923000002` / `20260928000004` にトリガなし）。通知は追加していない
+- 本番（`zmzllmpqurgzrqcqybqs`）でポリシー・列権限・関数の適用を確認した（親が確認）
+
+### 既知の課題（本コミットのスコープ外、ADR-0071）
+
+- INSERT で `status` / `created_at` を指定できる。INSERT ポリシーは本人名義と在籍チームだけを見るため、PostgREST を直接呼べば `status = 'approved'` などのリクエストや、作成日時を偽ったリクエストを作れる（列単位の INSERT 権限やトリガでの固定はしていない）
+- `get_product_requests_for_site_admin()` の結果には PostgREST の件数上限（`max_rows`）がかかり、ページングがない。上限を超えると古いリクエストが一覧に出ない
+
+---
+
 ## [Unreleased] - 2026-09-28 第5弾（要件定義書・CLAUDE.md の管理者の呼び方を実装に合わせる）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。ドキュメントの文言修正のみ（コード・DB の変更なし。要件の中身は変えていない）。
@@ -56,8 +100,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 既知の課題（本コミットのスコープ外、ADR-0070）
 
-- 商品管理画面の商品リクエストは `currentTeam` の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もチーム管理者限定。そのため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない
-- 商品リクエストの説明文「サイト管理者に伝えられます」（`src/app/(main)/shop/page.tsx`）は、上の課題が解消するまで実態と合わない
+- 商品管理画面の商品リクエストは `currentTeam` の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もチーム管理者限定。そのため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない（**2026-09-28 第6弾で解消済み**: 全チーム分を `get_product_requests_for_site_admin()` で取得し、承認・却下の RLS をサイト管理者だけにした。`20260928000004`、ADR-0071）
+- 商品リクエストの説明文「サイト管理者に伝えられます」（`src/app/(main)/shop/page.tsx`）は、上の課題が解消するまで実態と合わない（**2026-09-28 第6弾で解消済み**: 宛先がサイト管理者になり、文言を変えずに実態と一致した）
 - ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（`20260928000003` の SELECT 制限による後退で、本番ではすでに起こりうる状態）
 - `useSiteAdmin` はセッションの復元に失敗すると false になり、サイト管理者本人でも `/admin/shop` から `/shop` に戻される（fail-closed）
 - バグ報告の説明文「サイト管理者に報告できます」（`src/app/(main)/bugs/page.tsx`）は、実際にはチーム管理者（`team_members.is_admin`）に届く
@@ -128,7 +172,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 役員を役員以外の役割に変えると、個別付与（`is_admin_manual`）がなければチーム管理者の自動付与が黙って外れる（確認や通知は出さない）
 - 個別付与を受けた人が役員になると `is_admin_manual = true` が残る。役員の間は解除操作が出ないため、後で役員以外に戻してもチーム管理者のままになる
 - ショップ商品の管理用 RLS（`shop_products` の UPDATE、`shop_product_links` の DELETE など）は「いずれかのチームで `is_admin`」を条件にしているため、自動付与により商品を編集できる人が全チームの役員に広がった（**2026-09-28 第4弾で解消済み**: 全チーム横断のサイト管理者〔`platform_admins`〕を新設し、ショップの書き込みをサイト管理者だけにした。`20260928000003`、ADR-0070）
-- バグ報告（`src/app/(main)/bugs/page.tsx`）とショップ（`src/app/(main)/shop/page.tsx`）の画面文言の「サイト管理者」は据え置いた（将来新設する全チーム横断のサイト管理者を指す可能性があるため。現在の判定はどちらも `team_members.is_admin`）
+- バグ報告（`src/app/(main)/bugs/page.tsx`）とショップ（`src/app/(main)/shop/page.tsx`）の画面文言の「サイト管理者」は据え置いた（将来新設する全チーム横断のサイト管理者を指す可能性があるため。現在の判定はどちらも `team_members.is_admin`）（ショップの商品リクエストの文言は **2026-09-28 第6弾で実態と一致**: 宛先を全チーム横断のサイト管理者にした。ADR-0071）
 - 要件定義書 5.1（セキュリティ要件）と CLAUDE.md の会計データの項の「サイト管理者」は変更していない（セキュリティ要件の記述のため）
 
 ---

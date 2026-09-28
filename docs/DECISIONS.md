@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 設計判断記録（ADR）
 
-> 最終更新: 2026-09-28（ADR-0068 を追加。メンバー管理の「メンバー一覧」は読みの列を追加せず表示名だけで画面側で並べる。ローマ字の名前はかな・漢字の後、先頭の記号は無視する。漢字の名前は五十音順にならない既知の制約あり）
+> 最終更新: 2026-09-28 第6弾（ADR-0071 を追加。商品リクエストは全チーム分をサイト管理者に直接届け、承認・却下もサイト管理者だけにする。一覧は SECURITY DEFINER の `get_product_requests_for_site_admin()` で必要な列だけを返し、UPDATE できる列は `status` に限る。ADR-0070 と ADR-0069 に注記）。前回更新 2026-09-28（ADR-0068 を追加。メンバー管理の「メンバー一覧」は読みの列を追加せず表示名だけで画面側で並べる。ローマ字の名前はかな・漢字の後、先頭の記号は無視する。漢字の名前は五十音順にならない既知の制約あり）
 
 Architecture Decision Records (ADR) 形式で重要な設計判断を記録します。
 既存ADRは無断で変更しません。
@@ -2302,7 +2302,7 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 - ADR-0032（`team_members.left_at` と承認待ち・退団済みの区別）
 - ADR-0067（退団済みメンバーの再参加）
 
-> **2026-09-28 の注記（ショップの商品管理権限は ADR-0070 で解消）**: デメリットに挙げた「ショップ商品の管理用 RLS が『いずれかのチームで `is_admin`』を条件にしているため、商品を編集できる人が全チームの役員に広がった」は、ADR-0070 で全チーム横断のサイト管理者（`platform_admins`・`is_site_admin()`）を新設し、ショップ4テーブルの書き込みと `team-assets` の `shop/` 枝をサイト管理者だけにしたことで解消した（`supabase/migrations/20260928000003_site_admin_and_shop.sql`）。バグ報告・商品リクエストの画面文言「サイト管理者」は、ADR-0070 の後も実際にはチーム管理者（`team_members.is_admin`）を指したまま（ADR-0070 の既知の課題）。
+> **2026-09-28 の注記（ショップの商品管理権限は ADR-0070 で解消）**: デメリットに挙げた「ショップ商品の管理用 RLS が『いずれかのチームで `is_admin`』を条件にしているため、商品を編集できる人が全チームの役員に広がった」は、ADR-0070 で全チーム横断のサイト管理者（`platform_admins`・`is_site_admin()`）を新設し、ショップ4テーブルの書き込みと `team-assets` の `shop/` 枝をサイト管理者だけにしたことで解消した（`supabase/migrations/20260928000003_site_admin_and_shop.sql`）。バグ報告・商品リクエストの画面文言「サイト管理者」は、ADR-0070 の後も実際にはチーム管理者（`team_members.is_admin`）を指したまま（ADR-0070 の既知の課題）。商品リクエストは ADR-0071（2026-09-28）で宛先をサイト管理者にしたため、その文言は実態と一致した（バグ報告は引き続きチーム管理者宛て）。
 
 ---
 
@@ -2337,8 +2337,8 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
   - UI と RLS が同じ関数で判定するため、「リンクは見えるのに保存が失敗する」不整合が起きにくい。
   - 非公開の商品が一般ユーザーに API 経由でも見えなくなる。
 - **デメリット（既知の課題）**:
-  - 商品管理画面の商品リクエストは現在のチーム（`currentTeam`）の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もそのチームのチーム管理者限定のため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない。
-  - 商品リクエストの説明文「サイト管理者に伝えられます」は、上の課題が解消するまで実態と合わない（実際に届くのは各チームのチーム管理者）。
+  - 商品管理画面の商品リクエストは現在のチーム（`currentTeam`）の分しか取得せず、承認・却下の RLS（`product_requests_update_admin`）もそのチームのチーム管理者限定のため、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできない。（**2026-09-28 に ADR-0071 で解消**: 全チーム分を `get_product_requests_for_site_admin()` で取得し、承認・却下の RLS をサイト管理者だけにした。`20260928000004`）
+  - 商品リクエストの説明文「サイト管理者に伝えられます」は、上の課題が解消するまで実態と合わない（実際に届くのは各チームのチーム管理者）。（**2026-09-28 に ADR-0071 で解消**: 宛先がサイト管理者になり、文言を変えずに実態と一致した）
   - ピン留めした商品を非公開にすると、一般ユーザーのおすすめ欄に空のカードが出て、詳細ページはエラーになる（決定4 の SELECT 制限による後退。本番ではすでに起こりうる）。
   - `useSiteAdmin` はセッションの復元に失敗すると false になり、サイト管理者本人でも `/admin/shop` から `/shop` に戻される（fail-closed を優先）。
   - バグ報告の説明文「サイト管理者に報告できます」は、実際にはチーム管理者（`team_members.is_admin`）に届く。
@@ -2352,3 +2352,58 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 - ADR-0069（`team_members.is_admin` をチーム管理者と位置づけ、役員に自動付与）
 - ADR-0052（商品追加リクエスト `product_requests` の URL の制限）
 - ADR-0039（商品画像の形式と `team-assets` の public バケット）
+
+> **2026-09-28 の注記（商品リクエストは ADR-0071 でサイト管理者宛てに変更）**: デメリットの1・2点目（商品リクエストが `currentTeam` の分しか取得されず承認・却下もチーム管理者限定だったこと、説明文「サイト管理者に伝えられます」が実態と合わなかったこと）は ADR-0071 で解消した。決定5 の「データ取得は、商品リクエスト（チーム単位）のために所属チームの確定を待ってから行う」は ADR-0071 で不要になり、`/admin/shop` は `useCurrentTeam` を使わなくなった。
+
+---
+
+## ADR-0071: 商品リクエストは全チーム分をサイト管理者に直接届け、承認・却下もサイト管理者だけにする。一覧は `users` / `teams` の RLS を広げず SECURITY DEFINER の関数 `get_product_requests_for_site_admin()` で必要な列だけを返し、UPDATE できる列は `status` に限る
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-28
+
+### コンテキスト
+
+- 商品追加リクエスト（F-SHOP-007、`product_requests`）は「チーム単位でチーム管理者（`team_members.is_admin`）が承認・却下する」設計だった（`20260923000002`）。SELECT は在籍チームメンバー全員、UPDATE はそのチームのチーム管理者。
+- ADR-0070 でショップの商品管理を全チーム横断のサイト管理者（`platform_admins`・`is_site_admin()`）に移したため、商品管理画面 `/admin/shop` のリクエストタブは `currentTeam` の分しか取得せず、サイト管理者は他チームのリクエストを見られず、チーム管理者でなければ承認・却下もできなかった（ADR-0070 の既知の課題）。「買い物」画面の説明文「サイト管理者に伝えられます」も実態と合っていなかった。
+- `users` の SELECT ポリシーは「本人」と「同じチームのメンバー」だけのため、サイト管理者は他チームのリクエスト者の `display_name` を埋め込み（`users!product_requests_requested_by_fkey`）で読めない。`teams` も招待コード用のポリシーでたまたま読めるだけだった。
+- ユーザーの仕様: 商品リクエストは全チーム分がサイト管理者に直接届く。承認・却下はサイト管理者だけで、チーム管理者は関与も閲覧もしない。本人向けの一覧画面は作らない。サイト管理者の判定はチームへの所属に依存させない。
+
+### 決定
+
+1. **`product_requests` の SELECT / UPDATE（と ALL）のポリシーを名前に依存せず全削除し、次で再作成する**（`supabase/migrations/20260928000004_product_requests_site_admin.sql`）。INSERT（本人名義かつ在籍チーム）は変えない。DELETE と本人による UPDATE（取り下げ等）は仕様にないため作らない。
+   - SELECT（`product_requests_select_own_or_site_admin`）: `requested_by = auth.uid() OR is_site_admin()`。本人は自分の分を DB 上で読めるが、本人向けの一覧画面は設けない。
+   - UPDATE（`product_requests_update_site_admin`）: USING / WITH CHECK とも `is_site_admin()`。
+2. **UPDATE できる列を `status` だけにする**（列単位の権限。ユーザーが採用した追加）。anon / authenticated からテーブル単位の UPDATE を剥がし、authenticated に `UPDATE (status)` だけを付与する。RLS は行単位の制御しかできず、UPDATE ポリシーだけではサイト管理者がリクエストの内容（誰がどのチームから何を頼んだか）まで書き換えられるため。将来 UPDATE で書く列を足すときは、マイグレーションで `GRANT UPDATE (列)` を追加する。
+3. **サイト管理者用の一覧は DB 関数 `public.get_product_requests_for_site_admin()` で返す**（ユーザーが採用した追加）。SECURITY DEFINER・STABLE・`SET search_path = pg_catalog, public`。引数なしで、`id` / `team_id` / `team_name` / `requested_by` / `requester_name` / `product_name` / `product_url` / `status` / `created_at` を新しい順に返す（`teams` / `users` は LEFT JOIN）。
+   - `users` / `teams` の RLS をサイト管理者向けに広げると、一覧に不要な `users` の email / phone なども全チーム分読めてしまうため、RLS は広げずに必要な列だけを返す。返す列を増やすときも個人情報は含めない。
+   - サイト管理者以外が呼ぶと 0 行ではなく例外（42501）にする（権限のなさと「リクエストがない」を区別する）。
+   - EXECUTE は authenticated のみ。PUBLIC・anon・service_role から剥がす（Supabase の既定権限で自動付与されるため明示的に剥がす。サーバー API からは使わない）。
+4. **アプリ側**:
+   - `getProductRequests(teamId)` を `getProductRequestsForSiteAdmin()`（`supabase.rpc("get_product_requests_for_site_admin")`）に置き換える。戻り値は `unknown` として受け、型ガードで検証し、形の合わない行があればエラーにする（黙って落とすと届いたリクエストが見えなくなるため）。
+   - `/admin/shop` は `useCurrentTeam` への依存を外し、所属チームの確定を待たずに取得する。各リクエストにチーム名を表示する。承認・却下ボタンは画面自体のガード（`useSiteAdmin`、ADR-0070）で足りるため、追加の表示条件は付けない。
+   - 型 `ProductRequest` を関数の戻り値に合わせる（`team_name` / `requester_name` を持ち、`users` の埋め込みは持たない）。
+   - `createProductRequest` は登録結果を使わないため、読み戻し（RETURNING の `.select()`）を外して `Promise<void>` を返す。
+5. **通知は作らない**。作成時・承認/却下時の通知の仕組みは元からなく、今回も追加しない。
+
+### 結果
+
+- **メリット**:
+  - 全チームのリクエストがサイト管理者に届き、サイト管理者の判定はチームへの所属に依存しない。
+  - チーム管理者・同じチームの他のメンバーには、他人のリクエストが見えなくなる。
+  - サイト管理者でも、リクエストの内容は書き換えられず、承認・却下（`status`）だけを変えられる。
+  - `users` / `teams` の RLS を広げずに、一覧に必要なチーム名・表示名だけをサイト管理者に渡せる。
+- **デメリット（既知の課題）**:
+  - INSERT で `status` / `created_at` を指定できる。INSERT ポリシーは本人名義と在籍チームだけを見るため、PostgREST を直接呼べば承認済みのリクエストや作成日時を偽ったリクエストを作れる（列単位の INSERT 権限やトリガでの固定はしていない）。
+  - `get_product_requests_for_site_admin()` の結果には PostgREST の件数上限（`max_rows`）がかかり、ページングがない。上限を超えると古いリクエストが一覧に出ない。
+  - 関数の返す列はテーブル・RLS とは別に定義しているため、`product_requests` に列を足しても一覧には自動で出ない（関数の置き換えが必要）。
+- **代替案**:
+  - **`users` / `teams` の SELECT ポリシーに `is_site_admin()` を足し、従来どおり埋め込みで取得する**。email / phone など一覧に不要な個人情報まで全チーム分サイト管理者に見えるため採らない。
+  - **一覧を service_role の API Route で返す**。サーバー側でサイト管理者の判定を別に書く必要があり、RLS・画面と同じ `is_site_admin()` の判定から外れる。関数なら同じ判定を DB の中で使える。
+  - **チーム管理者にも閲覧を残す**。ユーザーの仕様（チーム管理者は関与も閲覧もしない）と合わない。
+
+### 関連
+
+- ADR-0070（全チーム横断のサイト管理者 `platform_admins`・`is_site_admin()` の新設）
+- ADR-0052（`product_requests.product_url` の https 制限）
+- ADR-0069（`team_members.is_admin` をチーム管理者と位置づけ）

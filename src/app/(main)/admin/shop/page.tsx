@@ -12,7 +12,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
-import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import {
   getAllShopProducts,
@@ -30,7 +29,7 @@ import {
   deleteProductImage,
 } from "@/lib/supabase/queries/shop";
 import {
-  getProductRequests,
+  getProductRequestsForSiteAdmin,
   updateProductRequestStatus,
 } from "@/lib/supabase/queries/product-requests";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -81,9 +80,8 @@ const PRODUCT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export default function AdminShopPage() {
   const router = useRouter();
-  // currentTeam は商品リクエスト（チーム単位）の取得にだけ使う。商品管理の可否はチームに依存しない
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
-  // 商品管理はサイト管理者（platform_admins）のみ。チーム管理者（team_members.is_admin）ではない
+  // 商品管理・商品リクエストの対応はサイト管理者（platform_admins）のみ。
+  // チーム管理者（team_members.is_admin）ではなく、所属チームにも依存しない
   const { isSiteAdmin, isLoading: siteAdminLoading } = useSiteAdmin();
 
   const [tab, setTab] = useState<Tab>("products");
@@ -92,7 +90,7 @@ export default function AdminShopPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 商品リクエスト（チーム単位）
+  // 商品リクエスト（全チーム分）
   const [requests, setRequests] = useState<ProductRequest[]>([]);
   // リクエスト一覧の取得失敗（商品・カテゴリタブを巻き込まないよう、リクエストタブ内だけに表示）
   const [requestsLoadError, setRequestsLoadError] = useState<string | null>(null);
@@ -140,12 +138,10 @@ export default function AdminShopPage() {
     // リクエスト一覧の取得は失敗しても reject しない（product_requests 未作成の環境などで
     // 商品・カテゴリの管理まで使えなくならないよう、エラーはリクエストタブ内に閉じ込める）
     const requestsPromise: Promise<{ data: ProductRequest[]; error: string | null }> =
-      currentTeam
-        ? getProductRequests(currentTeam.id).then(
-            (data) => ({ data, error: null }),
-            (err: unknown) => ({ data: [], error: getErrorMessage(err) })
-          )
-        : Promise.resolve({ data: [], error: null });
+      getProductRequestsForSiteAdmin().then(
+        (data) => ({ data, error: null }),
+        (err: unknown) => ({ data: [], error: getErrorMessage(err) })
+      );
     try {
       const [prods, cats, reqResult] = await Promise.all([
         getAllShopProducts(),
@@ -161,7 +157,7 @@ export default function AdminShopPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentTeam]);
+  }, []);
 
   const handleUpdateRequestStatus = async (
     requestId: string,
@@ -187,11 +183,8 @@ export default function AdminShopPage() {
       router.replace("/shop");
       return;
     }
-    // 商品リクエストがチーム単位のため、所属チームの確定を待ってから取得する
-    // （サイト管理者かどうかの判定には使わない。所属なしでも isLoading は false になる）
-    if (teamLoading) return;
     fetchData();
-  }, [siteAdminLoading, isSiteAdmin, teamLoading, fetchData, router]);
+  }, [siteAdminLoading, isSiteAdmin, fetchData, router]);
 
   const resetProductForm = () => {
     setProductName("");
@@ -390,7 +383,7 @@ export default function AdminShopPage() {
   const pendingRequestCount = requests.filter((r) => r.status === "pending").length;
 
   // 非サイト管理者はリダイレクトされるまで何も表示しない（fetchData も呼ばれないため isLoading は true のまま）
-  if (siteAdminLoading || !isSiteAdmin || teamLoading || isLoading) {
+  if (siteAdminLoading || !isSiteAdmin || isLoading) {
     return <Loading text="商品管理を読み込み中..." />;
   }
 
@@ -753,7 +746,7 @@ export default function AdminShopPage() {
           <>
             {/* 商品リクエスト一覧（承認後の商品登録は商品タブから手動で行う） */}
             <p className="text-xs text-gray-500">
-              メンバーからの商品追加リクエストです。承認した商品は「商品」タブから登録してください。
+              全チームのメンバーからの商品追加リクエストです。承認した商品は「商品」タブから登録してください。
             </p>
             {requestActionError && (
               <p role="alert" className="text-sm text-red-600">
@@ -784,9 +777,10 @@ export default function AdminShopPage() {
                           <p className="break-words text-sm font-medium text-gray-900">
                             {request.product_name}
                           </p>
-                          <p className="text-xs text-gray-500">
-                            {request.users?.display_name ?? "不明"} · {formatRequestedAt(request.created_at)}
+                          <p className="break-words text-xs text-gray-500">
+                            {request.team_name ?? "チーム不明"} · {request.requester_name ?? "不明"}
                           </p>
+                          <p className="text-xs text-gray-500">{formatRequestedAt(request.created_at)}</p>
                         </div>
                         <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>
                       </div>
