@@ -14,6 +14,8 @@ export interface PlayerCardMeasurementItem {
   /** 一覧の key（身体測定は height_cm / weight_kg、体力測定は FITNESS_FIELDS の key） */
   key: string;
   label: string;
+  /** カードの幅が狭いときに使う短い名前（体力測定は FITNESS_FIELDS の shortLabel） */
+  shortLabel: string;
   unit: string;
   /** 最新の「値がある記録」の値。値のある記録がなければ null */
   value: number | null;
@@ -61,6 +63,7 @@ export function buildPlayerCardMeasurements(
     {
       key: "height_cm",
       label: "身長",
+      shortLabel: "身長",
       unit: "cm",
       value: height,
       valueText: height == null ? "-" : String(height),
@@ -68,6 +71,7 @@ export function buildPlayerCardMeasurements(
     {
       key: "weight_kg",
       label: "体重",
+      shortLabel: "体重",
       unit: "kg",
       value: weight,
       valueText: weight == null ? "-" : String(weight),
@@ -79,6 +83,7 @@ export function buildPlayerCardMeasurements(
     items.push({
       key: field.key,
       label: field.label,
+      shortLabel: field.shortLabel,
       unit: field.unit,
       value,
       valueText: value == null ? "-" : formatFitnessValue(field, value),

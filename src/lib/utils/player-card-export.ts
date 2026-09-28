@@ -5,8 +5,24 @@
  * 端末内で作った PNG ファイルを OS の共有シート（LINE を選べる）に渡す。
  */
 
-/** 画像化の解像度（CSS px に対する倍率） */
-const CARD_EXPORT_PIXEL_RATIO = 2;
+/** 画像化の出力幅の目標（px）。カードの表示幅が小さい画面でも、この幅以上の画像にする */
+const CARD_EXPORT_MIN_OUTPUT_WIDTH = 768;
+/** 画像化の倍率の下限（従来の固定値。表示幅が 384px 以上なら出力幅は 768px 以上になる） */
+const CARD_EXPORT_MIN_PIXEL_RATIO = 2;
+/** 画像化の倍率の上限（巨大な canvas・iOS の canvas の面積上限を避ける） */
+const CARD_EXPORT_MAX_PIXEL_RATIO = 6;
+
+/**
+ * 画像化の倍率を表示幅から決める。出力幅が CARD_EXPORT_MIN_OUTPUT_WIDTH 以上になる倍率
+ * （下限 2、上限 6）。カードの幅は 184px 以上のため、上限にかかることはない（768 / 184 ≒ 4.2）。
+ */
+export function computeCardExportPixelRatio(displayWidth: number): number {
+  if (!Number.isFinite(displayWidth) || displayWidth <= 0) return CARD_EXPORT_MIN_PIXEL_RATIO;
+  // html-to-image は小数点以下を切り捨てた幅で canvas を作ることがあるため、切り捨てた幅で割り、
+  // 小数第2位で切り上げて出力幅が目標を下回らないようにする
+  const ratio = Math.ceil((CARD_EXPORT_MIN_OUTPUT_WIDTH / Math.max(1, Math.floor(displayWidth))) * 100) / 100;
+  return Math.min(CARD_EXPORT_MAX_PIXEL_RATIO, Math.max(CARD_EXPORT_MIN_PIXEL_RATIO, ratio));
+}
 
 /** ファイル名に使えない文字（Windows / macOS / iOS 共通で避ける文字と制御文字） */
 const INVALID_FILE_NAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
@@ -47,6 +63,7 @@ async function waitForImages(element: HTMLElement): Promise<void> {
  *   1 回目の結果は捨てて 2 回目の結果を使う
  * - アプリのフォントはシステムフォントのみのため、Web フォントの埋め込みは行わない（skipFonts）
  * - 要素の外側のマージンは画像に含めない（style.margin を 0 にする）
+ * - 倍率は表示幅から決め、画面の高さに合わせてカードを小さく表示していても出力幅は 768px 以上にする
  */
 export async function renderCardToPngBlob(element: HTMLElement): Promise<Blob> {
   await waitForImages(element);
@@ -56,7 +73,7 @@ export async function renderCardToPngBlob(element: HTMLElement): Promise<Blob> {
 
   const { toBlob } = await import("html-to-image");
   const options = {
-    pixelRatio: CARD_EXPORT_PIXEL_RATIO,
+    pixelRatio: computeCardExportPixelRatio(element.getBoundingClientRect().width),
     skipFonts: true,
     cacheBust: false,
     // 複製したカードに外側のマージンが写ると、画像の中で位置がずれて切れるため打ち消す

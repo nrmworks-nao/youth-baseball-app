@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -344,6 +344,10 @@ youth-baseball-app/
       （players UPDATE ポリシー: 管理者・監督・コーチ・副会長、または紐づく保護者）
 
 カードの表示
+  → 幅: min(100%, 384px, max(184px, (--card-max-h − 写真以外の高さ 167px) / 1.5 + 22px))
+      --card-max-h はページが指定（lg 未満: 100dvh − ヘッダー 108 − 下部タブ 65 − 見出し 49 − 余白 24、
+      lg 以上: 100dvh − 見出し 49 − 余白 24。dvh 非対応なら @supports で 100vh 版のまま）。
+      写真以外の高さは名前・測定結果を固定行数にして一定にしている。幅は Tailwind の任意値クラスで指定
   → fetchImageAsDataUrl: card_image_url → 署名URL → fetch（15 秒で打ち切り）→ data URL
   → <TradingPlayerCard>（素の <img src=data URL>。next/image の最適化は通さない）
   → 測定結果: getPlayerMeasurements / getPlayerFitnessRecords
@@ -352,7 +356,7 @@ youth-baseball-app/
 ダウンロード / LINE共有（その子の保護者・管理者のみボタンを表示）
   → renderCardToPngBlob（src/lib/utils/player-card-export.ts）
     → <img> の decode 完了と document.fonts.ready を待つ
-    → html-to-image の toBlob（pixelRatio 2、skipFonts、style.margin = 0）
+    → html-to-image の toBlob（pixelRatio は表示幅から計算して出力幅 768px 以上〔下限 2・上限 6〕、skipFonts、style.margin = 0）
       ※ data URL の画像は再取得されないため、署名URLの期限切れ・クロスオリジンの影響を受けない
       ※ Safari の初回の取りこぼし対策で 1 回目の結果は捨てて 2 回目を使う
   → ダウンロード: <a download="{選手名}_選手カード.png">

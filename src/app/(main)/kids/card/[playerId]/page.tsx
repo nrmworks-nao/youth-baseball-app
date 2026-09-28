@@ -34,6 +34,21 @@ import type { Player, PlayerBadge, PlayerFitnessRecord, PlayerMeasurement } from
 /** 完了メッセージ（トースト）を表示しておく時間（ミリ秒） */
 const TOAST_DURATION_MS = 3000;
 
+/**
+ * カードの高さの上限（CSS 変数 --card-max-h）。カード全体がスクロールなしで1画面に収まるようにする。
+ * - モバイル（lg 未満）: 画面の高さ − 固定ヘッダー 108px − 下部タブ 65px − このページの見出し 49px
+ *   − 上の余白 16px − 下のすき間 8px。ヘッダーは (main)/layout.tsx の TeamBrandingHeader
+ *   （バナー h-20 = 80px ＋ ユーザー名の行 28px。行がまだ出ていないときは 80px で、その分は余裕になる）、
+ *   下部タブは h-16 = 64px ＋ 上の枠線 1px
+ * - lg 以上: ヘッダー・下部タブはなく左のサイドバーのため、画面の高さ − 見出し 49px − 上の余白 16px − 下のすき間 8px
+ * 画面の高さは 100dvh（アドレスバーの表示・非表示に追従）。dvh に対応していないブラウザでは 100vh にする。
+ * カスタムプロパティは値を検証しないため、vh 版と dvh 版を並べると dvh 非対応でも dvh 版が勝ち、
+ * 使う側（幅の calc）で無効になってしまう。そのため dvh 版は @supports (height: 100dvh) の中だけで指定する。
+ * レイアウトのヘッダー・下部タブの高さを変えたら、ここも合わせること。
+ */
+const CARD_MAX_HEIGHT_CLASS =
+  "[--card-max-h:calc(100vh_-_246px)] supports-[height:100dvh]:[--card-max-h:calc(100dvh_-_246px)] lg:[--card-max-h:calc(100vh_-_73px)] lg:supports-[height:100dvh]:[--card-max-h:calc(100dvh_-_73px)]";
+
 /** 画像化・共有の処理中の種類 */
 type ExportAction = "download" | "share";
 
@@ -266,6 +281,7 @@ export default function PlayerCardPage() {
         {/* メインカード（縦長のトレーディングカード。この要素全体を画像化する） */}
         <TradingPlayerCard
           ref={cardRef}
+          className={CARD_MAX_HEIGHT_CLASS}
           name={player.name}
           number={player.number}
           position={player.position}
