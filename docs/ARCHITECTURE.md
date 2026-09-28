@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -14,6 +14,7 @@
 | 状態管理 | React State + TanStack Query | — | サーバー状態はSupabase直接 |
 | フォーム | React Hook Form + Zod | — | |
 | グラフ | Recharts | ^3.8.1 | レーダーチャート・棒グラフ等 |
+| DOM の画像化 | html-to-image | ^1.11.13 | マイ選手カードの PNG 化（F-KIDS-001、ADR-0074）。クライアントで動的 import |
 | 認証・DB | Supabase | @supabase/supabase-js ^2.100.1 | PostgreSQL + Auth + Storage |
 | LINE連携 | LINE LIFF SDK | @line/liff ^2.28.0 | ソーシャルログイン + Messaging API |
 | ホスティング | Vercel | — | GitHub Flowで自動デプロイ |
@@ -85,7 +86,7 @@ youth-baseball-app/
 │   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・場所名・集合場所名の地図リンク（map-name-link.tsx〔MapNameLink。ホーム「直近の予定」とカレンダーのリストで共用、第10弾・第11弾〕）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
 │   │       ├── charts/          # グラフコンポーネント
-│   │       ├── kids/            # キッズ機能（PlayerCard等）
+│   │       ├── kids/            # キッズ機能（PlayerCard.tsx〔図鑑のカード〕、trading-player-card.tsx〔マイ選手カードの縦長トレーディングカード、ADR-0074〕、card-rank-config.ts〔ランク別の見た目 RANK_CONFIG。両カードで共用〕等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
 │   │       ├── measurements/    # 身体測定・体力測定（F-STAT-001/002、ADR-0073）: 入力フォーム（measurement-form.tsx・fitness-record-form.tsx〔新規記録と修正で共用〕）、削除の確認（delete-record-dialog.tsx）、履歴の行（record-history-row.tsx〔修正できる人だけ押せる行〕）、体力測定の最新結果（fitness-latest-grid.tsx〔7種目・4列×2行〕）・推移グラフ（fitness-trend-charts.tsx）・履歴（fitness-history-table.tsx〔7列・表の中だけ横スクロール〕）
 │   │       ├── ranking/         # ランキングの選手ごとの成績の内訳カード（ranking-breakdown-card.tsx、F-RANK-001）
@@ -132,7 +133,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・グラフの点。純粋関数、ADR-0073〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・グラフの点。純粋関数、ADR-0073〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-crop.ts〔カード写真の中央 2:3 切り抜きと縮小サイズの計算 computeCardImageCrop〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -322,6 +323,39 @@ youth-baseball-app/
   ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
     game_scorebook_images.image_url 等）は public URL 形式の文字列を
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）
+```
+
+#### マイ選手カードの写真・画像化・共有（F-KIDS-001、ADR-0074）
+
+```
+カード写真の設定（その子の保護者・管理者のみボタンを表示）
+  → uploadPlayerCardImage(file, teamId, playerId)（src/lib/supabase/storage.ts）
+    → ACCEPTED_TYPES（JPEG / PNG / HEIC / HEIF）を確認
+    → <img> でデコード（HEIC/HEIF も含め必ず canvas を通す。デコード不可は日本語エラー）
+    → computeCardImageCrop: 中央を 2:3 で切り抜き、長辺 1200px まで縮小（拡大しない）
+    → canvas.toBlob("image/jpeg") → EXIF は残らない
+    → storage.from("avatars").upload("{teamId}/{playerId}-card.jpg", upsert)
+      （avatars の INSERT / UPDATE ポリシー: パス先頭の teamId に在籍中のメンバー）
+    → players.update({ card_image_url: public URL 形式 + ?t=キャッシュバスト })
+      （players UPDATE ポリシー: 管理者・監督・コーチ・副会長、または紐づく保護者）
+
+カードの表示
+  → fetchImageAsDataUrl: card_image_url → 署名URL → fetch（15 秒で打ち切り）→ data URL
+  → <TradingPlayerCard>（素の <img src=data URL>。next/image の最適化は通さない）
+  → 測定結果: getPlayerMeasurements / getPlayerFitnessRecords
+    → buildPlayerCardMeasurements（項目ごとに最新の値がある記録。値がなければ「-」）
+
+ダウンロード / LINE共有（その子の保護者・管理者のみボタンを表示）
+  → renderCardToPngBlob（src/lib/utils/player-card-export.ts）
+    → <img> の decode 完了と document.fonts.ready を待つ
+    → html-to-image の toBlob（pixelRatio 2、skipFonts、style.margin = 0）
+      ※ data URL の画像は再取得されないため、署名URLの期限切れ・クロスオリジンの影響を受けない
+      ※ Safari の初回の取りこぼし対策で 1 回目の結果は捨てて 2 回目を使う
+  → ダウンロード: <a download="{選手名}_選手カード.png">
+  → 共有: navigator.canShare({ files }) なら navigator.share({ files })（AbortError はキャンセル扱い）
+      NotAllowedError（タップの有効時間切れ）は作った画像を保持して再タップで共有、
+      再タップでも開けなければダウンロード
+    非対応ならダウンロードして「画像を保存しました。LINE で送ってください」
 ```
 
 #### 連絡投稿の作成・編集・削除と画像添付（F-COM-001）
@@ -791,7 +825,7 @@ DB 側の表記ゆれ解消:
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
 | `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config/team_color〔チームカラー、6桁HEX〕カラム追加） | Phase 1 |
 | `team_members` | チームメンバー（permission_group + is_admin〔チーム管理者の実効フラグ。トリガで `is_active AND (役員 OR is_admin_manual)` に自動計算、`20260928000001`〕 + is_admin_manual〔チーム管理者の個別付与フラグ〕 + left_at〔退団日時〕 + previous_left_at〔再参加で解除する前の退団日時。承認待ちの行で NULL 以外なら再参加の申請、`20260926000001`〕）。UNIQUE(team_id, user_id)。状態と遷移は 3.2 の「`team_members` の状態と遷移」 | Phase 1 |
-| `players` | 選手情報 | Phase 1 |
+| `players` | 選手情報。`card_photo_url` はアイコン画像（丸い顔写真）、`card_image_url` はマイ選手カード専用の縦長（2:3）写真（`20260928000007`、ADR-0074）。どちらも `avatars` の public URL 形式の文字列を保存し、表示時に署名URLへ解決する | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール。`end_at` は NULL = 終了時間「未定」（終日・練習なしは `start_at` と同じ 00:00 JST）。`location_map_url` / `meeting_place_map_url`（任意の地図リンク。text・NULL 可。CHECK `events_location_map_url_format` / `events_meeting_place_map_url_format`: 2000文字以下・空白/制御文字なし・https の Google マップのホスト〔maps.app.goo.gl / goo.gl/maps / (www.)google.com/maps / (www.)google.co.jp/maps / maps.google.com / maps.google.co.jp〕。アプリ側は正規化後のパスでさらに厳しく判定する。`20260928000005`、ADR-0072）。`rsvp_deadline` は廃止（未使用。列は残し、既存の値は NULL。アプリは読み書きしない） | Phase 2 |
 | `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止。`status` の「参加」は現行の書き込み値 `present` と旧データの `attend` / `attending` が混在するため、読み取り側の判定は `src/lib/utils/attendance-status.ts` の `isAttendingStatus` / `ATTENDING_DB_STATUSES` に集約する（ADR-0049） | Phase 2 |
@@ -930,6 +964,7 @@ DB 側の表記ゆれ解消:
 | `20260928000004_product_requests_site_admin.sql` | 商品リクエストの宛先をサイト管理者に変更（ADR-0071）。`product_requests` の SELECT / UPDATE / ALL のポリシーを名前に依存せず全削除し、SELECT（`product_requests_select_own_or_site_admin`: `requested_by = auth.uid() OR is_site_admin()`）と UPDATE（`product_requests_update_site_admin`: USING / WITH CHECK とも `is_site_admin()`）を再作成（INSERT は変更なし。DELETE ポリシーがあれば削除せず NOTICE）。anon / authenticated からテーブル単位の UPDATE を REVOKE し、authenticated に `UPDATE (status)` だけを GRANT。DB 関数 `public.get_product_requests_for_site_admin()`（SECURITY DEFINER・STABLE・`SET search_path = pg_catalog, public`。`teams` / `users` を LEFT JOIN して `team_name` / `requester_name` を返す。サイト管理者以外は 42501。EXECUTE は authenticated のみで PUBLIC・anon・service_role から剥がす）を追加。冪等。`20260928000003` の後に適用。本番はユーザーの確認後に Claude が `apply_migration` で適用済み |
 | `20260928000005_events_map_urls_and_deadline.sql` | 予定の地図リンクと出欠締切の廃止（ADR-0072）。`events` に `location_map_url` / `meeting_place_map_url`（TEXT、NULL 可）を追加し、CHECK 制約 `events_location_map_url_format` / `events_meeting_place_map_url_format`（2000文字以下・空白/制御文字なし・https の Google マップのホストに限る正規表現〔`~*`〕。ホストの直後は `/` `?` `#` か末尾）を張る。`rsvp_deadline` の既存の値を NULL にし、COMMENT で廃止と明記（列は残す。旧アプリとの切り替えの間の保存が失敗しないよう `IS NULL` の CHECK は入れない）。`end_at` は DB の変更不要で COMMENT（NULL = 未定）だけ追加。RLS の変更なし。冪等。本番はユーザーの確認後に Claude が `apply_migration` で適用済み（maps.google.co.jp を追加した後）。アプリの push 後に `rsvp_deadline` を NULL にする UPDATE を再実行する予定 |
 | `20260928000006_player_measurements_update_delete_policies.sql` | 身体測定・体力測定の書き込みポリシーの作り直し（ADR-0073、案B）。`player_measurements` / `player_fitness_records` の INSERT / UPDATE / DELETE / ALL のポリシーを `pg_policies` から名前に依存せず全削除し、INSERT / UPDATE / DELETE の6本を再作成（SELECT は変更なし）。6本すべてに、選手の所属チームと記録の `team_id` の一致（`EXISTS (SELECT 1 FROM players p WHERE p.id = <表>.player_id AND p.team_id = <表>.team_id)`）と実行者の在籍（`is_active = true`）を必須にし、UPDATE は USING と WITH CHECK の両方にかける。身体測定は director / coach / `is_admin` または保護者の自分の子（`user_children` と `team_members` を JOIN）、体力測定は director / coach / `is_admin` だけ。以前は DELETE のポリシーがなく、UPDATE に WITH CHECK がなかった（退団者の書き込み・保護者の `team_id` 付け替え・監督・コーチの `player_id` 書き換えが可能だった）。冪等。本番はユーザーの確認後に Claude が `apply_migration` で適用済み（2026-09-29） |
+| `20260928000007_players_card_image_url.sql` | マイ選手カード専用の写真（ADR-0074）。`players.card_image_url`（TEXT、NULL 可）を追加し COMMENT を付ける。`card_photo_url`（アイコン画像）は変更なし。RLS の変更なし（書き込みは既存の `players` UPDATE ポリシーと `avatars` の INSERT / UPDATE ポリシーで許可される。本番の `pg_policies` で確認済み）。冪等（`ADD COLUMN IF NOT EXISTS`）。本番適用済み（2026-09-29） |
 
 ---
 
@@ -940,7 +975,7 @@ DB 側の表記ゆれ解消:
 | `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝がサイト管理者（`is_site_admin()`）に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加、`20260928000003` で `shop/` 枝を在籍中の is_admin からサイト管理者に変更）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
 | `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（`posts` の `posts_insert` と同一集合。`20260912000003` 適用後は**在籍中のチームメンバー全員**）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
 | `event-attachments` | public（`20260910000001` で作成） | イベントの添付画像（`{teamId}/{eventId}/{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。INSERT は在籍中かつイベント編集権限のあるロール（`20260912000003` 適用後は parent 以外の全ロール + is_admin）、DELETE は owner または在籍中のイベント編集権限のあるロール。`teamId` は第1セグメントで text 比較。アップロード前に `stripExif` で EXIF/GPS を除去する（HEIC / HEIF は変換できず EXIF が残る）。2026-09-28 第8弾で作成時からも添付できるようになった（練習なしを除く全種別）。public のため URL を知っていればチーム外からも閲覧できる点は既知の課題（別作業、ADR-0072） |
-| `avatars` | private | 選手顔写真（`avatars/{teamId}/{playerId}.{ext}`） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
+| `avatars` | private | 選手顔写真（アイコン画像 `avatars/{teamId}/{playerId}.{ext}`、マイ選手カード専用の写真 `avatars/{teamId}/{playerId}-card.jpg`〔常に JPEG に描き直して保存、ADR-0074〕） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
 | `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは在籍中の director / coach / is_admin（`20260901000002` で is_admin を追加し、UI の `canManageScorebook` と一致させた）。削除は owner または director / coach / is_admin。アップロードは private バケット行きだが、画面側で HEIC を含む形式チェックと `stripExif` を実施 |
 
@@ -1003,12 +1038,13 @@ DB 側の表記ゆれ解消:
 - `user_children` の続柄変更・解除も同じ service_role API 群（`/api/teams/players/guardians` の PATCH/DELETE）経由に統一。PATCH は既存行の update のみで新規作成しない設計にすることで、続柄変更が紐づけ（＝子供データへのアクセス権）を意図せず復活させる経路を排除した（ADR-0033）。退団済み選手の紐づけも PATCH/DELETE の対象とし、メンバー管理画面（`src/components/features/members/guardian-links.tsx`）で可視化・手動失効できるようにした（退団・退会時の自動失効は未実装の残課題）
 - `players.is_active = false` は「退団済み」と「承認制チームの承認待ちで新規作成された選手」の二義を持つ（`players` に `team_members.left_at` 相当の列がないため）。紐づけUI側で承認待ちメンバー（`team_members.is_active = false AND left_at IS NULL`）に紐づく選手を pending として区別し、紐づけの追加・変更・解除を不可にすることで、承認待ちの紐づけ誤解除による承認API（`user_children` 起点で選手を有効化）の孤児データ化を防止した（ADR-0034）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
+- マイ選手カード（F-KIDS-001）の写真は同じ `avatars` バケットの `{teamId}/{playerId}-card.jpg` に、canvas で描き直した JPEG（EXIF なし）として保存する。カード画像（PNG）のダウンロード・共有は端末内で作り、Web Share API のファイル共有で OS の共有シートに渡す（LIFF の shareTargetPicker や公開 URL の共有は使わない）。操作できるのはその子の保護者と管理者（`is_admin` / 副会長）だけ（ADR-0074）
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
 - 連絡投稿の添付画像（`post-images`）は public バケットのままのため、URL を知る第三者は閲覧できる（private 化は残課題）。子供が写り込む可能性を踏まえ、アップロード前に `stripExif` で EXIF/GPS を除去し、書き込みは在籍中かつ投稿権限のあるロールに限定して「投稿機能を持たないロールが公開URL領域に任意ファイルを設置する」経路を塞いでいる（`20260831000002`、ADR-0035）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
 - 選手の退団は `players.is_active = false` のソフト削除（物理削除すると `ON DELETE CASCADE` で成績・出欠・測定データが消えるため、ADR-0030）
 - 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（**匿名化は未実装の残課題**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま残るため、匿名化バッチまたは運用手順の整備が別途必要、ADR-0030）
-- メンバー申請の拒否（`/api/teams/members/reject`）で選手を物理削除する場合は、その申請で新規作成された選手に限定し、`player_has_records()`（成績・出欠等の記録の有無をFKから動的判定）で1件でも記録があれば温存する（記録付き選手を退団扱いにせず誤って消してしまうことを防ぐ、ADR-0032）。既存選手・他の保護者に紐づく選手も温存対象で、顔写真（`avatars`）は選手を物理削除した場合のみ削除する
+- メンバー申請の拒否（`/api/teams/members/reject`）で選手を物理削除する場合は、その申請で新規作成された選手に限定し、`player_has_records()`（成績・出欠等の記録の有無をFKから動的判定）で1件でも記録があれば温存する（記録付き選手を退団扱いにせず誤って消してしまうことを防ぐ、ADR-0032）。既存選手・他の保護者に紐づく選手も温存対象で、顔写真（`avatars` のアイコン画像 `{playerId}.{jpg,png}` とマイ選手カードの写真 `{playerId}-card.jpg`）は選手を物理削除した場合のみ削除する
 - `team_members.left_at`（退団日時）により「承認待ち」と「退団済み」を区別する。区別がないと退団済みメンバーが承認待ち一覧に混入し、拒否操作が退団児童の成績データを誤って物理削除しかねない（ADR-0032）
 - 退団済みメンバーの再参加（`/api/teams/join` → `rejoin_team_member`）では、以前のロール・チーム管理者の権限（個別付与 `is_admin_manual` を含む。`20260928000002`）・役職由来の情報を引き継がず保護者（`parent`）に戻す。以前の監督・チーム管理者が招待リンクから戻っただけで承認なしに元の権限を取り戻さないため（ADR-0067）
 - 再参加の申請の拒否は行を物理削除せず退団済みに戻し、`user_children` の整理はその申請で作られた紐づけ（`created_at` が申請日時以降）に限定する。退団前からの紐づけは再参加後も残るため、再参加が承認されると以前紐づけていた選手の情報を再び閲覧できる（退団・退会時の紐づけの自動失効は残課題、ADR-0030 / ADR-0067）

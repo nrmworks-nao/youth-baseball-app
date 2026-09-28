@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-29 第2弾（マイ選手カードを縦長写真のトレーディングカード型に）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 REQUEST_CHANGES〔Critical: 広い画面で画像化するとカードが右にずれて切れる。Warning: 完了メッセージが下部タブに重なる／ダウンロード・共有のボタンが閲覧者全員に出ている。Suggestion: 写真の取得のタイムアウト／`<a download>` が効かない環境の案内〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `20260928000007_players_card_image_url.sql` は 2026-09-29 に本番適用済み。**依存追加**: `html-to-image@^1.11.13`。ADR-0074。
+
+### Added
+
+- **マイ選手カード専用の写真**（F-KIDS-001）: `players.card_image_url`（TEXT、NULL 可、`supabase/migrations/20260928000007_players_card_image_url.sql`）と `Player` 型の `card_image_url`。保存は `uploadPlayerCardImage`（`src/lib/supabase/storage.ts`）で、`avatars/{teamId}/{playerId}-card.jpg` に upsert し、public URL 形式 + `?t=` を `card_image_url` に保存する
+  - 選んだ画像は HEIC/HEIF も含め必ず canvas で描き直す（中央を 2:3 で切り抜き、長辺 1200px まで縮小・拡大はしない、JPEG）。EXIF は残らない。デコードできない画像は「この画像は読み込めませんでした。JPEG または PNG の画像を選んでください」
+  - アイコン画像（`card_photo_url`）とその画面（メンバー一覧・ランキング・成長ダッシュボード・マイページ）は変更なし
+- **カード画像のダウンロード・LINE共有**（要件定義書 F-KIDS-001。以前はボタンの処理が空だった）: カード全体（写真と測定結果を含む）を `html-to-image` で PNG にする（`src/lib/utils/player-card-export.ts`）
+  - ダウンロードは「{選手名}_選手カード.png」
+  - LINE共有は Web Share API のファイル共有で OS の共有シートを開く。非対応の環境ではダウンロードに切り替え、「画像を保存しました。LINE で送ってください」と案内する。共有シートを閉じた場合（AbortError）はエラーにしない。タップの有効時間切れ（NotAllowedError）のときは「もう一度『LINEで共有』を押してください」と案内し、次のタップですぐ共有する
+  - 子供の写真を公開 URL にしないため、LIFF の shareTargetPicker や URL の共有は使わない
+- 新しいファイル: `src/components/features/kids/trading-player-card.tsx`（縦長のカード）、`src/components/features/kids/card-rank-config.ts`（`RANK_CONFIG` を `PlayerCard.tsx` から切り出し）、`src/lib/utils/card-image-crop.ts`、`src/lib/utils/player-card-measurements.ts`、`src/lib/utils/player-card-export.ts`
+
+### Changed
+
+- **マイ選手カード**（`src/app/(main)/kids/card/[playerId]/page.tsx`）を縦長のトレーディングカード型にした。上部に 2:3 の写真（未設定なら背番号のプレースホルダー）、その下に名前・背番号・ポジション・学年・ランク、バッジ（名前付きで3個まで、残りは「+N」）、測定結果。ランク別の枠色・背景・光沢は従来の `RANK_CONFIG` を引き継ぐ。320px 幅でもはみ出さない
+- **測定結果をカード内に表示**: 身長・体重と体力測定7種目（`FITNESS_FIELDS` の定義順）を3列の表で。各項目は最新の「値がある記録」の値（値がなければ「-」）。差分は出さない
+- 画面から丸いアイコン画像（`PlayerPhotoUpload`）を外し、「カード写真を設定／変更」ボタンにした（表示条件は従来の編集権限と同じ: その子の保護者、`is_admin`、副会長）
+- **ダウンロード・「LINEで共有」のボタンは、その子の保護者と管理者（`is_admin` / 副会長）だけに表示する**（以前は閲覧者全員に出ていた。子供の写真を端末の外へ出す操作のため。オーナー判断）
+- 図鑑（`kids/members`）の `PlayerCard` は、`RANK_CONFIG` の読み込み先が変わっただけで見た目は変更なし
+
+### Security
+
+- **メンバー申請の拒否で選手を物理削除するとき、カード写真も削除する**（`src/app/api/teams/members/reject/route.ts`）。以前はアイコン画像（`{playerId}.jpg` / `.png`）だけを削除していた
+
+### 判断した点
+
+- **写真の切り抜き位置は中央固定**（切り抜き画面は出さない）。HEIC はクロッパーで表示できないため。ボタンの下に「写真の中央を縦長（2:3）に切り抜いて使います」と表示する
+- **写真は署名URLから取得して data URL にしてから表示する**（15 秒で打ち切り、取得できなければ背番号を出して「カード写真を読み込めませんでした」と案内）。`html-to-image` は data URL の画像を取り直さないため、画像化で写真が欠けない。画像化の前に `<img>` の decode 完了を待ち、Safari の初回の取りこぼし対策として1回目の結果は捨てる
+- **カード要素に外側のマージンを持たせない**（中央寄せはラッパー）。`toBlob` にも `style: { margin: "0" }` を渡す（レビュー #1 の Critical）
+- アップロード失敗時、画像の形式・変換の問題は `CardImageError` の日本語メッセージをそのまま出し、Storage / DB のエラーは「カード写真のアップロードに失敗しました」にする
+- 完了メッセージは shop・bugs 画面と同じ位置（`bottom-20 lg:bottom-6`）。ボタンの下に「保存されない場合は、LINE などのアプリ内ではなく Safari や Chrome でこのページを開いてお試しください」を常時表示する（画面のカードは画像ではないため「長押しで保存」の案内にはしない）
+- 身体測定を閲覧できない人がカードを開くと、身長・体重は「-」になる（RLS のとおり。RLS は変更しない）
+
 ## [Unreleased] - 2026-09-29（身体測定・体力測定の修正・削除、体力測定の7種目表示）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔W1: 編集フォームへのスクロールで、フォームの上端がモバイルの固定ヘッダーの下に隠れる〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `20260928000006_player_measurements_update_delete_policies.sql`（案B）は、ユーザーの確認後に Claude が `apply_migration` で本番に適用済み（両テーブルとも INSERT / UPDATE / DELETE が1本ずつ、6本すべてに在籍条件と `players.team_id` の一致、UPDATE は USING と WITH CHECK の両方、SELECT は変更なしを `pg_policies` で確認）。ADR-0073。

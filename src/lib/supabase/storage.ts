@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
+import { computeCardImageCrop } from "@/lib/utils/card-image-crop";
 
 /** 選手顔写真の保存先バケット（private、パス先頭セグメントは teamId） */
 const AVATARS_BUCKET = "avatars";
@@ -228,6 +229,175 @@ export async function uploadPlayerPhoto(
   if (updateError) throw updateError;
 
   return urlWithCacheBust;
+}
+
+/** カード写真の JPEG の品質 */
+const CARD_IMAGE_JPEG_QUALITY = 0.85;
+
+/**
+ * カード写真の処理で、利用者にそのまま見せてよい日本語メッセージを持つエラー。
+ * Storage / DB のエラー（英語の技術的なメッセージ）と区別するために使う。
+ */
+export class CardImageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CardImageError";
+  }
+}
+
+/**
+ * 画像ファイルをブラウザでデコードする（HEIC/HEIF も含めて試す）。
+ * デコードできない（Safari 以外の HEIC など）ときは日本語のエラーを投げる。
+ */
+function decodeImageFile(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(
+        new CardImageError(
+          "この画像は読み込めませんでした。JPEG または PNG の画像を選んでください"
+        )
+      );
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * カード写真用に、中央を 2:3（縦長）で切り抜き、長辺 CARD_IMAGE_MAX_LONG_SIDE px までに縮小した JPEG を作る。
+ * 形式を問わず必ず canvas で描き直すため、EXIF（位置情報など）は書き出した画像に残らない。
+ * 向き（EXIF Orientation）はブラウザがデコード時に反映した状態で描かれる。
+ */
+async function createCardImageJpeg(file: File): Promise<Blob> {
+  const img = await decodeImageFile(file);
+  if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    throw new CardImageError("画像のサイズを読み取れませんでした");
+  }
+  const crop = computeCardImageCrop(img.naturalWidth, img.naturalHeight);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = crop.outWidth;
+  canvas.height = crop.outHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new CardImageError("画像の変換に失敗しました");
+  // PNG の透明部分が JPEG で黒くならないよう白で塗ってから描く
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, crop.outWidth, crop.outHeight);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    img,
+    crop.sx,
+    crop.sy,
+    crop.sWidth,
+    crop.sHeight,
+    0,
+    0,
+    crop.outWidth,
+    crop.outHeight
+  );
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new CardImageError("画像の変換に失敗しました"));
+      },
+      "image/jpeg",
+      CARD_IMAGE_JPEG_QUALITY
+    );
+  });
+}
+
+/**
+ * マイ選手カード専用の写真（縦長 2:3）をアップロードし、players.card_image_url を更新する。
+ * アイコン画像（card_photo_url）とは別のファイル・別の列に保存する。
+ * 戻り値は保存した URL（public URL 形式 + ?t= キャッシュバスト）。
+ */
+export async function uploadPlayerCardImage(
+  file: File,
+  teamId: string,
+  playerId: string
+): Promise<string> {
+  if (!ACCEPTED_TYPES.includes(file.type)) {
+    throw new CardImageError("JPEG, PNG, HEIC形式の画像を選択してください");
+  }
+
+  // 形式を問わず JPEG に描き直すため、拡張子・Content-Type は常に jpg / image/jpeg
+  const jpeg = await createCardImageJpeg(file);
+  // RLS がパス先頭セグメントの teamId で判定するため {teamId}/{playerId}-card.jpg 形式
+  const path = `${teamId}/${playerId}-card.jpg`;
+
+  const { error } = await supabase.storage
+    .from(AVATARS_BUCKET)
+    .upload(path, jpeg, { upsert: true, contentType: "image/jpeg" });
+
+  if (error) throw error;
+
+  // card_photo_url と同じく、public URL 形式の文字列を「バケット+パスの識別子」として保存し、
+  // 表示側で署名URLへ解決する（avatars バケットは private）
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(AVATARS_BUCKET).getPublicUrl(path);
+
+  // 同じパスに上書きするため、キャッシュバスト用のタイムスタンプを付ける
+  const urlWithCacheBust = `${publicUrl}?t=${Date.now()}`;
+
+  const { error: updateError } = await supabase
+    .from("players")
+    .update({ card_image_url: urlWithCacheBust })
+    .eq("id", playerId);
+
+  if (updateError) throw updateError;
+
+  return urlWithCacheBust;
+}
+
+/** 画像の取得（fetchImageAsDataUrl）を打ち切るまでの時間（ミリ秒） */
+const IMAGE_FETCH_TIMEOUT_MS = 15_000;
+
+/** Blob を data URL にする */
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("画像の読み込みに失敗しました"));
+    };
+    reader.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * 保存済みの画像 URL（avatars 等は署名URLへ解決）から画像を取得し、data URL にして返す。
+ * カードの画像化（html-to-image）で写真が欠けないよう、表示の時点で画像をページ内に取り込むために使う
+ * （data URL は有効期限がなく、画像化のときにクロスオリジンの取得が起きない）。
+ * 取得できないときは null。IMAGE_FETCH_TIMEOUT_MS を過ぎても本文まで返ってこないときは中断して例外を投げる。
+ */
+export async function fetchImageAsDataUrl(
+  client: SupabaseClient,
+  url: string | null | undefined
+): Promise<string | null> {
+  const resolved = await resolveImageUrl(client, url);
+  if (!resolved) return null;
+  // 通信が返ってこないときに読み込み中のまま（ボタンが押せないまま）にならないよう打ち切る
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(resolved, { signal: controller.signal });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/")) return null;
+    return await blobToDataUrl(blob);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** 選手画像を一時的にアップロード（招待フロー用、playerId未確定時） */

@@ -331,8 +331,11 @@ export async function POST(req: Request) {
       }
       deletedPlayers += 1;
 
-      // 顔写真を削除する（残存しても致命的ではないため、失敗してもログのみで続行）
-      const photoPaths = AVATAR_EXTENSIONS.map((ext) => `${teamId}/${playerId}.${ext}`);
+      // 顔写真（アイコン）とマイ選手カードの写真を削除する（残存しても致命的ではないため、失敗してもログのみで続行）
+      const photoPaths = [
+        ...AVATAR_EXTENSIONS.map((ext) => `${teamId}/${playerId}.${ext}`),
+        `${teamId}/${playerId}-card.jpg`,
+      ];
       const { data: removedFiles, error: removePhotoError } = await supabaseAdmin.storage
         .from("avatars")
         .remove(photoPaths);

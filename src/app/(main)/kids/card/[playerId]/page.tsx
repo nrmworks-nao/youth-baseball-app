@@ -1,37 +1,83 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
-import { PlayerCard } from "@/components/features/kids/PlayerCard";
-import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
+import { TradingPlayerCard } from "@/components/features/kids/trading-player-card";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayerBadges } from "@/lib/supabase/queries/kids";
-import { getPlayer, getMyChildren } from "@/lib/supabase/queries/players";
-import { uploadPlayerPhoto } from "@/lib/supabase/storage";
-import type { Player, PlayerBadge } from "@/types";
+import {
+  getPlayer,
+  getMyChildren,
+  getPlayerMeasurements,
+  getPlayerFitnessRecords,
+} from "@/lib/supabase/queries/players";
+import {
+  ACCEPTED_TYPES,
+  CardImageError,
+  fetchImageAsDataUrl,
+  uploadPlayerCardImage,
+} from "@/lib/supabase/storage";
+import { buildPlayerCardMeasurements } from "@/lib/utils/player-card-measurements";
+import {
+  buildPlayerCardFileName,
+  downloadBlob,
+  renderCardToPngBlob,
+  shareCardImage,
+} from "@/lib/utils/player-card-export";
+import type { Player, PlayerBadge, PlayerFitnessRecord, PlayerMeasurement } from "@/types";
+
+/** 完了メッセージ（トースト）を表示しておく時間（ミリ秒） */
+const TOAST_DURATION_MS = 3000;
+
+/** 画像化・共有の処理中の種類 */
+type ExportAction = "download" | "share";
 
 export default function PlayerCardPage() {
   const params = useParams();
   const playerId = params.playerId as string;
   const [player, setPlayer] = useState<Player | null>(null);
   const [badges, setBadges] = useState<PlayerBadge[]>([]);
+  const [bodyRecords, setBodyRecords] = useState<PlayerMeasurement[]>([]);
+  const [fitnessRecords, setFitnessRecords] = useState<PlayerFitnessRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+
+  // カード写真（data URL）。画像化で写真が欠けないよう、署名URLの画像を取得してページ内に取り込む
+  const [photoState, setPhotoState] = useState<{ url: string; dataUrl: string | null } | null>(
+    null
+  );
+
+  // カード写真のアップロード
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  // 画像化・ダウンロード・共有
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState<ExportAction | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // 共有シートを開けなかった（タップの有効時間切れ）ときに作った画像。次のタップですぐ共有する
+  const [pendingShareBlob, setPendingShareBlob] = useState<Blob | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [playerData, badgesData] = await Promise.all([
+      const [playerData, badgesData, bodyData, fitnessData] = await Promise.all([
         getPlayer(playerId),
         getPlayerBadges(playerId),
+        getPlayerMeasurements(playerId),
+        getPlayerFitnessRecords(playerId),
       ]);
       setPlayer(playerData);
       setBadges(badgesData);
+      setBodyRecords(bodyData);
+      setFitnessRecords(fitnessData);
 
       // 編集権限チェック
       const { data: { user } } = await supabase.auth.getUser();
@@ -65,6 +111,128 @@ export default function PlayerCardPage() {
     loadData();
   }, [loadData]);
 
+  const cardImageUrl = player?.card_image_url ?? null;
+
+  // カード写真を署名URL経由で取得し data URL にする（url が変わったら取り直す）
+  useEffect(() => {
+    if (!cardImageUrl) return;
+    let cancelled = false;
+    fetchImageAsDataUrl(supabase, cardImageUrl)
+      .then((dataUrl) => {
+        if (!cancelled) setPhotoState({ url: cardImageUrl, dataUrl });
+      })
+      .catch(() => {
+        if (!cancelled) setPhotoState({ url: cardImageUrl, dataUrl: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cardImageUrl]);
+
+  // 表示中の url の取得結果だけを使う（写真の変更直後に古い写真を出さない）
+  const currentPhoto = cardImageUrl && photoState?.url === cardImageUrl ? photoState : null;
+  const photoSrc = currentPhoto?.dataUrl ?? null;
+  const photoLoading = cardImageUrl != null && currentPhoto == null;
+  // 写真は設定済みだが取得できなかった（カードには背番号のプレースホルダーが出る）
+  const photoError = currentPhoto != null && currentPhoto.dataUrl == null;
+
+  const measurements = useMemo(
+    () => buildPlayerCardMeasurements(bodyRecords, fitnessRecords),
+    [bodyRecords, fitnessRecords]
+  );
+
+  // カードの内容が変わったら、共有待ちの画像は古くなるので捨てる
+  useEffect(() => {
+    setPendingShareBlob(null);
+  }, [player, badges, measurements, photoSrc]);
+
+  // 完了メッセージは一定時間で消す
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = setTimeout(() => setToastMessage(null), TOAST_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
+
+  const handleCardImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 同じファイルを選び直せるよう先にリセット
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!file || !player) return;
+    setUploadError(null);
+
+    // カメラ起動のため accept="image/*" としており対応外の形式も選択され得る
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setUploadError("JPEG / PNG / HEIC形式の画像を選択してください");
+      return;
+    }
+
+    setIsUploading(true);
+    try {
+      const url = await uploadPlayerCardImage(file, player.team_id, player.id);
+      setPlayer((prev) => (prev ? { ...prev, card_image_url: url } : prev));
+    } catch (err) {
+      // 画像の形式・変換のエラーはその内容を、Storage / DB のエラーは一般的な文言を出す
+      setUploadError(
+        err instanceof CardImageError ? err.message : "カード写真のアップロードに失敗しました"
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  /** カード要素を PNG にする（写真の読み込み待ちの間は呼ばれない） */
+  const renderCard = async (): Promise<Blob> => {
+    if (!cardRef.current) throw new Error("カードが表示されていません");
+    return renderCardToPngBlob(cardRef.current);
+  };
+
+  const handleDownload = async () => {
+    if (!player || !canEdit) return;
+    setExporting("download");
+    setExportError(null);
+    try {
+      const blob = await renderCard();
+      downloadBlob(blob, buildPlayerCardFileName(player.name));
+      setToastMessage("カード画像を保存しました");
+    } catch {
+      setExportError("カード画像の作成に失敗しました。もう一度お試しください");
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleShare = async () => {
+    if (!player || !canEdit) return;
+    setExporting("share");
+    setExportError(null);
+    try {
+      const fileName = buildPlayerCardFileName(player.name);
+      const retrying = pendingShareBlob != null;
+      const blob = pendingShareBlob ?? (await renderCard());
+      const result = await shareCardImage(blob, fileName);
+      if (result === "needs-retap" && retrying) {
+        // 作った画像ですぐ共有しても開けない環境では、ダウンロードに切り替える
+        setPendingShareBlob(null);
+        downloadBlob(blob, fileName);
+        setToastMessage("画像を保存しました。LINE で送ってください");
+        return;
+      }
+      if (result === "needs-retap") {
+        setPendingShareBlob(blob);
+        setToastMessage("画像の準備ができました。もう一度「LINEで共有」を押してください");
+        return;
+      }
+      setPendingShareBlob(null);
+      if (result === "downloaded") {
+        setToastMessage("画像を保存しました。LINE で送ってください");
+      }
+    } catch {
+      setExportError("カード画像の共有に失敗しました。「ダウンロード」から保存してください");
+    } finally {
+      setExporting(null);
+    }
+  };
+
   if (loading) return <Loading />;
   if (error) return <ErrorDisplay message={error} onRetry={loadData} />;
   if (!player) return <EmptyState title="選手が見つかりません" />;
@@ -77,28 +245,61 @@ export default function PlayerCardPage() {
       </div>
 
       <div className="space-y-4 p-4">
-        {/* メインカード */}
-        <PlayerCard
+        {/* メインカード（縦長のトレーディングカード。この要素全体を画像化する） */}
+        <TradingPlayerCard
+          ref={cardRef}
           name={player.name}
           number={player.number}
           position={player.position}
           grade={player.grade}
-          photoUrl={player.card_photo_url}
           cardRank={player.card_rank ?? "bronze"}
+          photoSrc={photoSrc}
+          photoLoading={photoLoading}
           badges={badges}
+          measurements={measurements}
         />
 
-        {/* 写真変更 */}
+        {photoError && (
+          <p className="text-center text-xs text-amber-700" role="status">
+            カード写真を読み込めませんでした。ページを開き直してください
+          </p>
+        )}
+
+        {/* カード写真の変更 */}
         {canEdit && (
-          <div className="flex justify-center">
-            <PlayerPhotoUpload
-              player={player}
-              size="xl"
-              onUpload={async (file) => {
-                await uploadPlayerPhoto(file, player.team_id, player.id);
-                loadData();
-              }}
+          <div className="flex flex-col items-center gap-1">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleCardImageChange}
             />
+            <Button
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+            >
+              {isUploading ? (
+                <>
+                  <span
+                    className="h-4 w-4 animate-spin rounded-full border-2 border-gray-400 border-t-transparent"
+                    aria-hidden="true"
+                  />
+                  アップロード中...
+                </>
+              ) : (
+                `カード写真を${player.card_image_url ? "変更" : "設定"}`
+              )}
+            </Button>
+            <p className="text-center text-[11px] text-gray-500">
+              写真の中央を縦長（2:3）に切り抜いて使います
+            </p>
+            {uploadError && (
+              <p className="text-center text-xs text-red-500" role="alert">
+                {uploadError}
+              </p>
+            )}
           </div>
         )}
 
@@ -141,21 +342,43 @@ export default function PlayerCardPage() {
           </div>
         )}
 
-        {/* アクションボタン */}
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => {/* TODO: カード画像ダウンロード */}}>
-            <svg className="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
-            </svg>
-            ダウンロード
-          </Button>
-          <Button variant="line" className="flex-1" onClick={() => {/* TODO: LINE共有 */}}>
-            <svg className="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186 9.566-5.314m-9.566 7.5 9.566 5.314m0 0a2.25 2.25 0 1 0 3.935 2.186 2.25 2.25 0 0 0-3.935-2.186Zm0-12.814a2.25 2.25 0 1 0 3.933-2.185 2.25 2.25 0 0 0-3.933 2.185Z" />
-            </svg>
-            LINEで共有
-          </Button>
-        </div>
+        {/* アクションボタン（子供の写真を端末の外へ出す操作のため、その子の保護者・管理者だけ） */}
+        {canEdit && (
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={handleDownload}
+                disabled={exporting !== null || photoLoading || isUploading}
+              >
+                <svg className="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                {exporting === "download" ? "作成中..." : "ダウンロード"}
+              </Button>
+              <Button
+                variant="line"
+                className="flex-1"
+                onClick={handleShare}
+                disabled={exporting !== null || photoLoading || isUploading}
+              >
+                <svg className="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186 9.566-5.314m-9.566 7.5 9.566 5.314m0 0a2.25 2.25 0 1 0 3.935 2.186 2.25 2.25 0 0 0-3.935-2.186Zm0-12.814a2.25 2.25 0 1 0 3.933-2.185 2.25 2.25 0 0 0-3.933 2.185Z" />
+                </svg>
+                {exporting === "share" ? "作成中..." : "LINEで共有"}
+              </Button>
+            </div>
+            <p className="text-center text-[11px] text-gray-500">
+              保存されない場合は、LINE などのアプリ内ではなく Safari や Chrome でこのページを開いてお試しください
+            </p>
+            {exportError && (
+              <p className="text-center text-xs text-red-500" role="alert">
+                {exportError}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* ランクアップ条件 */}
         <div className="rounded-xl border border-gray-200 bg-white p-4">
@@ -188,6 +411,16 @@ export default function PlayerCardPage() {
           </div>
         </div>
       </div>
+
+      {/* 完了メッセージ（トースト） */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-[70] w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-gray-900 px-4 py-2 text-center text-sm text-white shadow-lg lg:bottom-6"
+        >
+          {toastMessage}
+        </div>
+      )}
     </div>
   );
 }

@@ -168,7 +168,10 @@ export interface Player {
   dream?: string;
   // 選手カード
   card_rank: CardRank;
+  /** アイコン画像（丸い顔写真。メンバー一覧・ランキング等） */
   card_photo_url?: string;
+  /** マイ選手カード専用の縦長（2:3）写真（avatars バケットの {teamId}/{playerId}-card.jpg） */
+  card_image_url?: string | null;
   created_at: string;
 }
 
