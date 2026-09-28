@@ -73,7 +73,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // 作成者をサイト管理者(is_admin=true)としてメンバー追加
+    // 作成者をチーム管理者としてメンバー追加（is_admin=true は DB トリガで
+    // 役員以外なら is_admin_manual に読み替えられ、役員なら自動付与になる）
     const memberPayload = {
       team_id: team.id,
       user_id: userId,

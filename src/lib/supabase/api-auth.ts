@@ -45,7 +45,7 @@ export async function resolveRequester(
 }
 
 /**
- * リクエスタが対象チームの在籍 director またはサイト管理者であることを検証する
+ * リクエスタが対象チームの在籍 director またはチーム管理者（is_admin）であることを検証する
  *
  * 子供（選手）の個人情報を直接操作する API で使用する。
  * UI 側の usePermission.canManagePlayers（roles.ts の canManagePlayersRole）と
@@ -86,10 +86,10 @@ export async function requireTeamAdmin(
 }
 
 /**
- * リクエスタが対象チームの在籍 director / president / vice_president またはサイト管理者であることを検証する
+ * リクエスタが対象チームの在籍 director / president / vice_president またはチーム管理者（is_admin）であることを検証する
  *
  * メンバーの承認・拒否・退会を扱う API で使用する。仕様書の権限マトリクス
- * （メンバー招待・ロール変更 = サイト管理者 / 監督 / 会長 / 副会長）と、RLS の
+ * （メンバー招待・ロール変更 = チーム管理者 / 監督 / 会長 / 副会長）と、RLS の
  * team_members_update_admin_vp / team_members_delete_admin_vp（20260830000002 で
  * president を追加済み）に一致させる。条件は roles.ts の canManageMembersRole に
  * 集約し、usePermission.canManageMembersPage と単一ソース化する。

@@ -134,27 +134,40 @@ export async function updateMemberRole(
     })
     .eq("id", memberId)
     .select("id");
-  if (error) throw error;
+  if (error) {
+    // DB トリガが意図的に投げた業務エラー（P0001。例: チーム管理者が0人になる更新の拒否）は
+    // 画面にそのまま出せる日本語のため、Error にして catch 側の err.message で表示させる
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
+  }
   if (!data || data.length === 0) {
     throw new Error("更新できませんでした（権限がありません）");
   }
 }
 
 /**
- * メンバーのサイト管理者フラグ更新
+ * メンバーのチーム管理者（個別付与）フラグ更新
  *
+ * is_admin は DB トリガで自動計算されるため、個別付与フラグ is_admin_manual を更新する。
+ * 役員（director / president / vice_president）は自動付与のため、この操作では解除できない。
  * RLS 拒否時に更新0件のまま成功扱いにならないよう、更新行数を検証して fail-loud にする。
+ * チーム管理者が0人になる更新は DB トリガ（guard_last_admin_team_members）でも拒否される。
  */
-export async function updateMemberAdmin(
+export async function updateMemberAdminManual(
   memberId: string,
-  isAdmin: boolean
+  isAdminManual: boolean
 ): Promise<void> {
   const { data, error } = await supabase
     .from("team_members")
-    .update({ is_admin: isAdmin })
+    .update({ is_admin_manual: isAdminManual })
     .eq("id", memberId)
     .select("id");
-  if (error) throw error;
+  if (error) {
+    // DB トリガが意図的に投げた業務エラー（P0001。例: チーム管理者が0人になる更新の拒否）は
+    // 画面にそのまま出せる日本語のため、Error にして catch 側の err.message で表示させる
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
+  }
   if (!data || data.length === 0) {
     throw new Error("更新できませんでした（権限がありません）");
   }
@@ -166,10 +179,10 @@ export async function updateMemberAdmin(
  * is_active = false と同時に left_at を設定し、承認待ち（left_at IS NULL）と
  * 区別できるようにする。更新行数を検証し、0件（権限不足等）なら fail-loud にする。
  *
- * 対象がサイト管理者（is_admin = true）の場合、退会によりチームのサイト管理者が
+ * 対象がチーム管理者（is_admin = true）の場合、退会によりチームのチーム管理者が
  * 0人になるとアプリ内で復旧不能になる（is_admin の付与は既に非 is_admin の
  * 管理職からは行えない RLS 分割済みのため）。そのため退会処理の前に
- * 現在有効なサイト管理者数を確認し、対象が最後の1人であれば拒否する。
+ * 現在有効なチーム管理者数を確認し、対象が最後の1人であれば拒否する。
  */
 export async function deactivateMember(
   teamId: string,
@@ -187,7 +200,7 @@ export async function deactivateMember(
     const adminCount = await countAdmins(teamId);
     if (adminCount <= 1) {
       throw new Error(
-        "サイト管理者は最低1名必要です。先に別のメンバーをサイト管理者に設定してください"
+        "チーム管理者は最低1名必要です。先に別のメンバーをチーム管理者に設定してください"
       );
     }
   }
@@ -198,13 +211,18 @@ export async function deactivateMember(
     .eq("id", memberId)
     .eq("team_id", teamId)
     .select("id");
-  if (error) throw error;
+  if (error) {
+    // DB トリガが意図的に投げた業務エラー（P0001。例: チーム管理者が0人になる更新の拒否）は
+    // 画面にそのまま出せる日本語のため、Error にして catch 側の err.message で表示させる
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
+  }
   if (!data || data.length === 0) {
     throw new Error("退会処理ができませんでした（権限がありません）");
   }
 }
 
-/** サイト管理者の数をカウント */
+/** 在籍中のチーム管理者の数をカウント */
 export async function countAdmins(teamId: string): Promise<number> {
   const { count, error } = await supabase
     .from("team_members")

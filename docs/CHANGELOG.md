@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第2弾（「サイト管理者」を「チーム管理者」にし、役員〔監督・会長・副会長〕には自動付与、役員以外は個別付与にする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: `is_admin` を「サイト管理者」と呼ぶコメントが `roles.ts`・`usePermission.ts` などに残っていた〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260928000001_team_admin_auto_grant.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕にはユーザーが適用済み。`supabase_migrations.schema_migrations` には記録なし）。
+
+### Added
+
+- **`team_members.is_admin_manual`（BOOLEAN NOT NULL DEFAULT false）**（`supabase/migrations/20260928000001_team_admin_auto_grant.sql`、ADR-0069）: チーム管理者の個別付与フラグ。役員以外に付与する場合に true
+- **DB 関数 `public.is_officer_role(text)`**（同マイグレーション）: 役員（`director` / `president` / `vice_president`）の判定。アプリの `OFFICER_ROLES` / `isOfficerRole`（`src/lib/utils/roles.ts`、新規追加）と条件を一致させる
+- **BEFORE INSERT / UPDATE トリガ `sync_is_admin_team_members`（関数 `team_members_sync_is_admin`）**（同マイグレーション、ADR-0069）: `is_admin` を常に `is_active AND (役員 OR is_admin_manual)` に正規化する。アプリから `is_admin` を直接更新しない
+  - 互換の読み替え: `is_admin = true` で INSERT された役員以外（`/api/teams/create` のチーム作成者）は `is_admin_manual = true` として扱う。UPDATE で `is_admin_manual` を触らずに `is_admin` だけを変えた場合は、その値を `is_admin_manual` に読み替える
+- **AFTER UPDATE トリガ `guard_last_admin_team_members`（関数 `team_members_guard_last_admin`、SECURITY DEFINER）**（同マイグレーション、ADR-0069）: 在籍中のチーム管理者が外れる UPDATE（役割変更・個別解除・退会）で、そのチームの在籍中のチーム管理者が0人になる場合に P0001「チーム管理者は最低1名必要です。先に別のメンバーをチーム管理者に設定してください」で拒否する。DELETE は対象外
+- 既存データの移行（同マイグレーション）: `is_admin = true` の役員以外は `is_admin_manual = true`、役員は `is_admin_manual = false`（自動付与で `is_admin = true`。移行前 false の役員もチーム管理者になる）、承認待ち・退団済みの行は `is_admin = false`（`is_admin_manual` は保持）
+- **`updateMemberAdminManual`**（`src/lib/supabase/queries/members.ts`）: `is_admin_manual` を更新する。更新行数を検証して fail-loud にする（`updateMemberAdmin` を置き換え）
+- 型 `TeamMember`（`src/types/index.ts`）に `is_admin_manual` を追加し、`is_admin` に「DB トリガで自動計算。直接更新しない」の説明を付けた
+
+### Changed
+
+- **画面上の名称「⚙サイト管理者」を「⚙チーム管理者」に統一した**（F-AUTH-006、ADR-0069）: メンバー管理（`src/app/(main)/settings/members/page.tsx`）・メンバー一覧（`src/app/(main)/members/page.tsx`）・スタッフ詳細（`src/app/(main)/members/staff/[memberId]/page.tsx`）のバッジ、マイページの所属チーム（`src/app/(main)/mypage/page.tsx`）、PC ヘッダーのユーザー表示（`src/app/(main)/layout.tsx`）、バッジ管理の説明（`src/app/(main)/settings/badges/page.tsx`）、承認・拒否時の案内（「監督またはチーム管理者に…」）、退会 API のエラー文言（`src/app/api/teams/leave/route.ts`。「チーム管理者が他にいないため退会できません。先に別のメンバーをチーム管理者に設定してください。」）。`is_admin` を指すコード中のコメントも「チーム管理者（is_admin）」にした（`roles.ts`・`usePermission.ts`・`api-auth.ts`・`bug-reports.ts`・`product-requests.ts` など）
+- **メンバー管理画面の管理者ボタン**（F-AUTH-006、`src/app/(main)/settings/members/page.tsx`）: 役員の行には「管理者（役員のため自動）」と表示し、解除操作を出さない。役員以外の行は「管理者設定 / 管理者解除」で `is_admin_manual` を切り替える（`handleToggleAdminManual`。解除時は従来どおり `countAdmins` で最後の1人かを事前に確認する）。ボタンはチーム管理者にだけ表示する（従来どおり）
+- **オンボーディングの役割選択の説明**（F-AUTH-002、`src/app/(auth)/onboarding/page.tsx`）: 「チーム作成者と役員（監督・会長・副会長）にはチーム管理者権限が自動で付与されます。役割はチーム内での立場を表します。」
+- 要件定義書の 2.1・2.2・F-AUTH-002・F-AUTH-006・F-AUTH-007・`team_members` の DB 設計の「サイト管理者」（`is_admin` の意味）を「チーム管理者」にし、役員への自動付与と個別付与を追記した
+
+### Fixed
+
+- **最後のチーム管理者を役割変更で外せた／DB が拒否しても画面に理由が出なかった**（F-AUTH-006、ADR-0069）: 役割変更には最後の1人の事前チェックがなかった。DB トリガ `guard_last_admin_team_members` で拒否するようにし、`updateMemberRole`・`updateMemberAdminManual`・`deactivateMember` は `error.code === "P0001"` のとき `new Error(error.message)` にして、画面の catch（`err instanceof Error ? err.message : …`）でトリガの文言を表示する（supabase-js は `throwOnError` なしだとエラーを `Error` のインスタンスではないオブジェクトで返すため、従来は「保存に失敗しました」などの固定文言になっていた。ADR-0056 と同じ方式）
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- ローカルの PostgreSQL 16 で、唯一のチーム管理者である監督をコーチに変える UPDATE が P0001 と上の文言で拒否されることを確認した
+- team_members のトリガで RAISE しているのは `guard_last_admin` だけのため、P0001 をそのまま表示しても DB 内部の英文は出ない
+- 本番の `team_members` の UPDATE ポリシーは `team_members_update_admin_vp`（WITH CHECK `is_admin = false`）と `team_members_update_site_admin` の2つで、リポジトリと一致（親が確認）
+
+### 既知の課題（本コミットのスコープ外、ADR-0069）
+
+- `guard_last_admin` は AFTER トリガで件数を数えるだけのため、2人のチーム管理者が同時に互いを外す（または同時に退会する）と、両方の UPDATE が通って0人になりうる（ロックは入れていない）
+- 役員を役員以外の役割に変えると、個別付与（`is_admin_manual`）がなければチーム管理者の自動付与が黙って外れる（確認や通知は出さない）
+- 個別付与を受けた人が役員になると `is_admin_manual = true` が残る。役員の間は解除操作が出ないため、後で役員以外に戻してもチーム管理者のままになる
+- ショップ商品の管理用 RLS（`shop_products` の UPDATE、`shop_product_links` の DELETE など）は「いずれかのチームで `is_admin`」を条件にしているため、自動付与により商品を編集できる人が全チームの役員に広がった
+- バグ報告（`src/app/(main)/bugs/page.tsx`）とショップ（`src/app/(main)/shop/page.tsx`）の画面文言の「サイト管理者」は据え置いた（将来新設する全チーム横断のサイト管理者を指す可能性があるため。現在の判定はどちらも `team_members.is_admin`）
+- 要件定義書 5.1（セキュリティ要件）と CLAUDE.md の会計データの項の「サイト管理者」は変更していない（セキュリティ要件の記述のため）
+
+---
+
 ## [Unreleased] - 2026-09-28（メンバー管理のメンバー一覧を表示名順に表示する）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。DB 変更なし（マイグレーションなし。RLS も変更なし）。

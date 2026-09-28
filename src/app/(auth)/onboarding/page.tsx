@@ -223,7 +223,7 @@ export default function OnboardingPage() {
             />
 
             <p className="text-xs text-gray-500">
-              チーム作成者にはサイト管理者権限が自動で付与されます。役割はチーム内での立場を表します。
+              チーム作成者と役員（監督・会長・副会長）にはチーム管理者権限が自動で付与されます。役割はチーム内での立場を表します。
             </p>
 
             <div className="flex gap-3">

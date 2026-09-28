@@ -37,7 +37,7 @@ export async function createProductRequest(data: {
 }
 
 /**
- * 商品追加リクエストのステータスを変更する（サイト管理者のみ。RLS で制限）
+ * 商品追加リクエストのステータスを変更する（チーム管理者（is_admin）のみ。RLS で制限）
  *
  * 未対応（pending）の行だけを対象にし、RLS で 0 行更新（権限なし・対応済み）の場合はエラーにする。
  */

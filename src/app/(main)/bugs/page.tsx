@@ -204,7 +204,7 @@ export default function BugsPage() {
           )}
         </section>
 
-        {/* サイト管理者向け: チーム全体の報告一覧 */}
+        {/* チーム管理者（is_admin）向け: チーム全体の報告一覧 */}
         {isAdmin && (
           <section>
             <h3 className="mb-2 text-sm font-semibold text-gray-700">

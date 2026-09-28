@@ -14,14 +14,14 @@ export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "pre
 
 /**
  * 権限チェック用フック
- * permission_group で役割判定、is_admin でサイト管理者判定を行う
+ * permission_group で役割判定、is_admin でチーム管理者判定を行う
  */
 export function usePermission(
   currentPermission: PermissionGroup | null,
   isAdminFlag: boolean = false
 ) {
   // 指定された権限グループのいずれかに該当するかチェック
-  // サイト管理者(is_admin)は全権限を持つ
+  // チーム管理者（is_admin）は全権限を持つ
   const hasPermission = useCallback(
     (allowedGroups: PermissionGroup[]): boolean => {
       if (!currentPermission) return false;
@@ -31,7 +31,7 @@ export function usePermission(
     [currentPermission, isAdminFlag]
   );
 
-  // サイト管理者かどうか
+  // チーム管理者（is_admin）かどうか
   const isAdmin = useCallback((): boolean => {
     return isAdminFlag;
   }, [isAdminFlag]);
@@ -41,7 +41,7 @@ export function usePermission(
     return canManageMembersRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
 
-  // イベント作成・編集・削除権限: 一般保護者（parent）以外の全ロール + サイト管理者
+  // イベント作成・編集・削除権限: 一般保護者（parent）以外の全ロール + チーム管理者（is_admin）
   // （RLS の events_insert / update / delete・event_attachments・event-attachments バケット
   //   （20260912000003）と一致させる）
   const canCreateEvents = useCallback((): boolean => {

@@ -2238,3 +2238,58 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0031（`team_members` の同チーム閲覧 RLS。メンバー一覧の取得）
+
+---
+
+## ADR-0069: `team_members.is_admin` を「チーム管理者」と位置づけ、役員（監督・会長・副会長）には DB トリガで自動付与し、役員以外は個別付与フラグ `is_admin_manual` で付与する。最後のチーム管理者を外す更新は DB トリガで拒否し、その文言を画面に出す
+
+- **ステータス**: Accepted
+- **日付**: 2026-09-28
+
+### コンテキスト
+
+- `team_members.is_admin` は画面上「⚙サイト管理者」と表示していたが、実際の権限の範囲はチーム単位（そのチームの全機能にアクセスできる管理者フラグ）だった。全チームを横断する「サイト管理者」は別に新設する予定があり、名称が衝突する。
+- 役員（監督・会長・副会長）はチーム運営の責任者だが、`is_admin` はチーム作成者にしか自動で付かず、役員になった人に毎回手作業で付与する必要があった。
+- 既存の RLS・API・UI はすべて `is_admin` を参照しているため、判定の条件を変えずに付与の仕組みだけを変えたい。
+- 最後の1人の `is_admin` を外す操作は、クライアントの事前チェック（`countAdmins`）と退会 API の事前チェックでしか防いでおらず、役割変更（役員を役員以外にする）には事前チェックがなかった。
+
+### 決定
+
+1. **名称を「チーム管理者」に統一する**。画面の表示（メンバー管理・メンバー一覧・スタッフ詳細のバッジ「⚙チーム管理者」、マイページ、PC ヘッダーの「・チーム管理者」、バッジ管理、退会 API のエラー文言、承認・拒否時の案内、オンボーディングの説明文）と、`is_admin` を指すコード中のコメントを「チーム管理者（is_admin）」にする。バグ報告・ショップの画面文言の「サイト管理者」は、将来新設する全チーム横断のサイト管理者を指す可能性があるため据え置く。
+2. **役員は自動付与、役員以外は個別付与にする**（`supabase/migrations/20260928000001_team_admin_auto_grant.sql`）。
+   - 個別付与フラグ `team_members.is_admin_manual`（BOOLEAN NOT NULL DEFAULT false）を追加する。
+   - 役員の判定は DB 関数 `public.is_officer_role(text)`（`director` / `president` / `vice_president`）と、アプリの `OFFICER_ROLES` / `isOfficerRole`（`src/lib/utils/roles.ts`）で一致させる。
+   - メンバー管理画面では、役員の行に「管理者（役員のため自動）」と表示して解除操作を出さない。役員以外の行は「管理者設定 / 管理者解除」で `is_admin_manual` を切り替える（`updateMemberAdminManual`。チーム管理者だけが操作できる）。
+3. **`is_admin` は実効フラグとして残し、BEFORE INSERT / UPDATE トリガ `sync_is_admin_team_members`（関数 `team_members_sync_is_admin`）で `is_admin = is_active AND (役員 OR is_admin_manual)` に常に正規化する**。アプリから `is_admin` を直接更新しない。
+   - 既存の RLS・API・UI は `is_admin` を参照したままでよく、ポリシーの改修は不要。
+   - `is_active` を条件に含めるのは、`20260403000001` 由来のポリシーの多くが実行者の在籍条件を持たないため。承認待ちの役員申請者や退団者に `is_admin` が立つと、それらのポリシー経由でチーム設定等を操作できてしまう。
+   - 互換の読み替え: `is_admin = true` で INSERT された役員以外（`/api/teams/create` のチーム作成者）は `is_admin_manual = true` として扱う。UPDATE で `is_admin_manual` を触らずに `is_admin` だけ変えた場合は、その値を `is_admin_manual` に読み替える。これにより作成者が役員以外の役割を選んでもチーム管理者0人のチームは作られない。
+   - 権限昇格の防止: 非 is_admin の管理職用ポリシー（`team_members_update_admin_vp`）は WITH CHECK で対象行の `is_admin = false` を要求する。`is_admin_manual` を true にするとトリガで `is_admin` が true に再計算されるため拒否され、個別付与は従来どおりチーム管理者（`team_members_update_site_admin`）だけが行える。
+   - 既存データの移行: `is_admin = true` の役員以外は `is_admin_manual = true`、役員は `is_admin_manual = false`（自動付与で `is_admin = true`。移行前 false の役員も管理者になる）、承認待ち・退団済みの行は `is_admin = false`（`is_admin_manual` は保持）。
+4. **在籍中のチーム管理者が0人になる UPDATE は AFTER UPDATE トリガ `guard_last_admin_team_members`（関数 `team_members_guard_last_admin`、SECURITY DEFINER）で拒否する**。役割変更・個別解除・退会のどの経路でも効く。エラーは `ERRCODE = 'P0001'`、文言は「チーム管理者は最低1名必要です。先に別のメンバーをチーム管理者に設定してください」。DELETE は対象外（クライアントからの DELETE は service_role API に限定済みで、チーム削除・ユーザー削除の CASCADE を妨げないため）。
+   - 件数を実行者の RLS に左右されずに数えるため SECURITY DEFINER にする（自分を退会させた直後は実行者から自チームの行が見えなくなる）。
+5. **P0001 の文言を画面に出す**。supabase-js は `throwOnError` なしだとエラーを `Error` のインスタンスではないオブジェクトで返すため、画面の `err instanceof Error ? err.message : …` では固定文言になっていた。`updateMemberRole`・`updateMemberAdminManual`・`deactivateMember`（`src/lib/supabase/queries/members.ts`）は、`error.code === "P0001"` のときだけ `new Error(error.message)` にする（ADR-0056 と同じ方式）。個別解除・退会は従来どおり `countAdmins` の事前チェックで先に分かりやすく通知し、DB トリガは最後の防御にする。
+
+### 結果
+
+- **メリット**:
+  - 役員に就けば自動でチーム管理者になり、役員以外にも個別に付与できる。
+  - `is_admin` の意味（在籍中のチーム管理者）が DB で常に保たれ、既存の RLS・API・UI を変えずに済む。
+  - チーム管理者0人の状態を、役割変更を含むすべての UPDATE 経路で DB が防ぐ。拒否の理由が画面に出る。
+- **デメリット（既知の課題）**:
+  - `guard_last_admin` は AFTER トリガで件数を数えるだけのため、2人のチーム管理者が同時に互いを外す（または同時に退会する）と、両方の UPDATE が相手の更新前の状態を見て通り、0人になりうる（行ロック・アドバイザリロックは入れていない）。
+  - 役員を役員以外の役割に変えると、`is_admin_manual` が false ならチーム管理者の自動付与が黙って外れる（画面で確認や通知は出さない）。
+  - 個別付与を受けた人が役員になると `is_admin_manual = true` が残る。役員の間は画面に解除操作が出ないため、後で役員以外に戻してもチーム管理者のままになる。
+  - ショップ商品の管理用 RLS（`shop_products` の UPDATE〔`20260502000004`〕、`shop_product_links` の DELETE〔`20260403000002`〕など）は、チームを問わず「いずれかのチームで `is_admin`」を条件にしているため、自動付与により商品を編集できる人が全チームの役員に広がった。全チーム横断のサイト管理者の新設で見直す。
+  - バグ報告・ショップの画面文言は「サイト管理者」のまま（判定は `team_members.is_admin`）。
+- **代替案**:
+  - **`is_admin` 列をやめ、RLS・API・UI の判定をすべて「役員 OR 個別付与」に書き換える**。ポリシーと画面の改修範囲が大きく、書き換え漏れがそのまま権限の不整合になる。
+  - **アプリ側（メンバー管理画面・API）で役割変更のたびに `is_admin` を更新する**。書き込み経路ごとに実装が必要で、直接 UPDATE やマイグレーションで不整合が生じうる。
+  - **最後のチーム管理者の保護をアプリの事前チェックだけで行う**。役割変更の経路が漏れており、クライアントを経由しない更新も防げない。
+
+### 関連
+
+- ADR-0056（業務エラーを P0001 と日本語メッセージで返して画面に表示する方式）
+- ADR-0031（`team_members` の同チーム閲覧 RLS と `countAdmins`）
+- ADR-0032（`team_members.left_at` と承認待ち・退団済みの区別）
+- ADR-0067（退団済みメンバーの再参加）

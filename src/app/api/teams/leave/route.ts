@@ -15,7 +15,7 @@ import {
  * 一致しない場合は拒否する。
  *
  * - team_members の is_active を false に変更
- * - サイト管理者が最後の1人の場合は退会不可
+ * - チーム管理者が最後の1人の場合は退会不可
  */
 export async function POST(req: Request) {
   try {
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
       return jsonError("メンバー情報が見つかりません", 404);
     }
 
-    // サイト管理者の場合、他に管理者がいるかチェック
+    // チーム管理者の場合、他に管理者がいるかチェック
     if (member.is_admin) {
       const { count, error: countError } = await supabaseAdmin
         .from("team_members")
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
 
       if ((count ?? 0) <= 1) {
         return jsonError(
-          "サイト管理者が他にいないため退会できません。先に別のメンバーをサイト管理者に指定してください。",
+          "チーム管理者が他にいないため退会できません。先に別のメンバーをチーム管理者に設定してください。",
           400
         );
       }

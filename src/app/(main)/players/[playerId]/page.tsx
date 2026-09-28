@@ -107,7 +107,7 @@ export default function PlayerDashboardPage() {
       setPlayer(playerData);
       setParents(parentData);
 
-      // 編集権限チェック: サイト管理者/vice_president or 自分の子供
+      // 編集権限チェック: チーム管理者/vice_president or 自分の子供
       const { data: myMember } = await supabase
         .from("team_members")
         .select("permission_group, is_admin")

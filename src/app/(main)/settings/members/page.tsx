@@ -22,7 +22,7 @@ import {
   getTeamMembers,
   updateMemberRole,
   updateUserDisplayName,
-  updateMemberAdmin,
+  updateMemberAdminManual,
   deactivateMember,
   countAdmins,
   getMemberChildren,
@@ -40,6 +40,7 @@ import {
 import {
   canManagePlayersRole,
   getRoleLabel,
+  isOfficerRole,
   ROLE_OPTIONS,
 } from "@/lib/utils/roles";
 import {
@@ -329,7 +330,7 @@ export default function MembersPage() {
       );
       if (playersActivationFailed) {
         showMessage(
-          "承認しましたが、選手の有効化に失敗しました。監督またはサイト管理者に選手一覧の確認を依頼してください。",
+          "承認しましたが、選手の有効化に失敗しました。監督またはチーム管理者に選手一覧の確認を依頼してください。",
           "error",
           { persistent: true }
         );
@@ -356,12 +357,12 @@ export default function MembersPage() {
         await rejectMember(currentTeamId, memberId);
       if (cleanupFailed) {
         showMessage(
-          "申請は取り消しましたが、保護者と選手の紐づけの整理に失敗しました。監督またはサイト管理者に確認を依頼してください。",
+          "申請は取り消しましたが、保護者と選手の紐づけの整理に失敗しました。監督またはチーム管理者に確認を依頼してください。",
           "error"
         );
       } else if (failedPlayers > 0) {
         showMessage(
-          `拒否しましたが、選手 ${failedPlayers} 名のデータ削除に失敗しました。監督またはサイト管理者に選手一覧の確認を依頼してください。`,
+          `拒否しましたが、選手 ${failedPlayers} 名のデータ削除に失敗しました。監督またはチーム管理者に選手一覧の確認を依頼してください。`,
           "error"
         );
       } else {
@@ -377,7 +378,7 @@ export default function MembersPage() {
         }
         if (orphanedPlayers > 0) {
           lines.push(
-            `保護者のいない選手が ${orphanedPlayers} 名います。監督またはサイト管理者に選手一覧の確認を依頼してください。`
+            `保護者のいない選手が ${orphanedPlayers} 名います。監督またはチーム管理者に選手一覧の確認を依頼してください。`
           );
         }
         showMessage(
@@ -407,22 +408,23 @@ export default function MembersPage() {
     }
   };
 
-  const handleToggleAdmin = async (member: TeamMember) => {
+  const handleToggleAdminManual = async (member: TeamMember) => {
     if (!currentTeamId) return;
-    const newAdminState = !member.is_admin;
+    // 役員は自動付与のため個別に解除できない（ボタンも出さない）
+    if (isOfficerRole(member.permission_group)) return;
+    const next = !member.is_admin_manual;
 
     try {
-      // サイト管理者を解除する場合、最後の1人かチェック
-      // （countAdmins の失敗も catch で通知する。try の外に置くと未処理 rejection になり無音になる）
-      if (!newAdminState) {
+      // 解除する場合、最後の1人かチェック（DB トリガでも拒否されるが、事前に分かりやすく通知する）
+      if (!next) {
         const adminCount = await countAdmins(currentTeamId);
         if (adminCount <= 1) {
-          showMessage("サイト管理者は最低1名必要です", "error");
+          showMessage("チーム管理者は最低1名必要です", "error");
           return;
         }
       }
-      await updateMemberAdmin(member.id, newAdminState);
-      showMessage(newAdminState ? "サイト管理者に設定しました" : "サイト管理者を解除しました");
+      await updateMemberAdminManual(member.id, next);
+      showMessage(next ? "チーム管理者に設定しました" : "チーム管理者を解除しました");
       reloadAll();
     } catch (err) {
       showMessage(err instanceof Error ? err.message : "更新に失敗しました", "error");
@@ -792,7 +794,7 @@ export default function MembersPage() {
                         </Badge>
                         {member.is_admin && (
                           <Badge variant="secondary">
-                            ⚙サイト管理者
+                            ⚙チーム管理者
                           </Badge>
                         )}
                       </div>
@@ -802,16 +804,21 @@ export default function MembersPage() {
                         </p>
                       )}
                       <div className="flex gap-1 flex-wrap">
-                        {currentIsAdmin && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="min-h-[44px] sm:min-h-0"
-                            onClick={() => handleToggleAdmin(member)}
-                          >
-                            {member.is_admin ? "管理者解除" : "管理者設定"}
-                          </Button>
-                        )}
+                        {currentIsAdmin &&
+                          (isOfficerRole(member.permission_group) ? (
+                            <span className="inline-flex items-center min-h-[44px] sm:min-h-0 px-2 text-xs text-gray-500">
+                              管理者（役員のため自動）
+                            </span>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-[44px] sm:min-h-0"
+                              onClick={() => handleToggleAdminManual(member)}
+                            >
+                              {member.is_admin_manual ? "管理者解除" : "管理者設定"}
+                            </Button>
+                          ))}
                         <Button
                           ref={setEditTriggerRef(`member-${member.id}`)}
                           size="sm"
@@ -864,7 +871,7 @@ export default function MembersPage() {
           </CardContent>
         </Card>
 
-        {/* 選手一覧（director / サイト管理者のみ） */}
+        {/* 選手一覧（director / チーム管理者のみ） */}
         {canManagePlayers() && currentTeamId && (
           <Card>
             <CardHeader>

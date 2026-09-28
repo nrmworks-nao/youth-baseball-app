@@ -133,7 +133,7 @@ const SIDEBAR_ITEMS: {
   icon: LucideIcon;
   iconColor: string;
   bgColor: string;
-  /** 表示に必要な権限グループ（サイト管理者は常に表示。未指定 = 全員表示） */
+  /** 表示に必要な権限グループ（チーム管理者は常に表示。未指定 = 全員表示） */
   requiredPermissions?: PermissionGroup[];
   /** 権限グループの一覧で表せない表示条件（メニューと同じ usePermission の関数で判定する） */
   visible?: (permission: PermissionChecker) => boolean;
@@ -207,7 +207,7 @@ function useCurrentUserDisplay(currentMembership: { permission_group: string; is
   const isAdmin = currentMembership?.is_admin ?? false;
 
   const userLabel = displayName
-    ? `${displayName}（${roleLabel}${isAdmin ? "・サイト管理者" : ""}）`
+    ? `${displayName}（${roleLabel}${isAdmin ? "・チーム管理者" : ""}）`
     : "";
 
   return userLabel;

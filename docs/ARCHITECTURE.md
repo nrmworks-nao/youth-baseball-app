@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-26 第6弾（3.2 に「`team_members` の状態と遷移」を追加し、招待リンクからの参加のフローに退団済みの人の再参加、メンバーの承認・拒否のフローに再参加の申請の拒否と紐づけの整理範囲を追記。4 の `team_members` に `previous_left_at`、5 に `20260926000001_team_members_rejoin.sql`、7.4 に再参加時の権限のリセットと紐づけの扱いを追記。ADR-0067）。前回更新 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
+> 最終更新: 2026-09-28 第2弾（3.2 の「メンバーの承認・拒否・退会」をチーム管理者の自動付与・個別付与〔`updateMemberAdminManual`〕と DB トリガによる最後のチーム管理者の保護に更新し、「`team_members` の状態と遷移」に `is_admin` の自動計算トリガ・最後のチーム管理者の保護トリガを追記。4 の `team_members` に `is_admin_manual`、5 に `20260928000001_team_admin_auto_grant.sql`、7.2 に `is_admin` を直接更新しないことを追記。ADR-0069）。前回更新 2026-09-26 第6弾（3.2 に「`team_members` の状態と遷移」を追加し、招待リンクからの参加のフローに退団済みの人の再参加、メンバーの承認・拒否のフローに再参加の申請の拒否と紐づけの整理範囲を追記。4 の `team_members` に `previous_left_at`、5 に `20260926000001_team_members_rejoin.sql`、7.4 に再参加時の権限のリセットと紐づけの扱いを追記。ADR-0067）。前回更新 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
 
 ---
 
@@ -428,13 +428,21 @@ director / is_admin のみ表示: usePermission.canManagePlayers）
   Authorization: Bearer {Supabase JWT} で認証
   → resolveRequester で本人を解決し、body の userId は本人と不一致なら拒否
     （旧実装は body の userId を無認証で信用しており、任意の他人を退会させられた）
-  → 最後のサイト管理者は退会不可。team_members.is_active = false + left_at を設定
+  → 最後のチーム管理者は退会不可（API の事前チェック。DB トリガ guard_last_admin_team_members でも拒否）。
+    team_members.is_active = false + left_at を設定
 
-ロール変更・サイト管理者フラグ変更（updateMemberRole / updateMemberAdmin）
+ロール変更・チーム管理者の個別付与の変更（updateMemberRole / updateMemberAdminManual、ADR-0069）
+  → 役員（director / president / vice_president）はチーム管理者に自動付与。画面は
+    「管理者（役員のため自動）」と表示し解除操作を出さない（isOfficerRole〔roles.ts〕）
+  → 役員以外は「管理者設定 / 管理者解除」で is_admin_manual を切り替える（is_admin は直接更新しない）
   → RLS（team_members_update_site_admin / update_admin_vp）に一致しない更新は
     0行のまま成功扱いにせず、更新行数を検証して fail-loud にする
   → 管理職（非 is_admin）は is_admin = true の行を変更できず、自分や他人を
-    サイト管理者に昇格させられない（RLS の WITH CHECK で is_admin = false を強制）
+    チーム管理者に昇格させられない（RLS の WITH CHECK で is_admin = false を強制。
+    is_admin_manual = true にするとトリガで is_admin が true に再計算されるため拒否される）
+  → チーム管理者が0人になる UPDATE は DB トリガが P0001 で拒否し、
+    updateMemberRole / updateMemberAdminManual / deactivateMember は P0001 を
+    new Error(error.message) にして文言を画面に出す（個別解除・退会は countAdmins で事前にも確認）
 ```
 
 #### `team_members` の状態と遷移（ADR-0032 / ADR-0067）
@@ -460,6 +468,16 @@ left_at 正規化トリガ（team_members_normalize_left_at、BEFORE UPDATE）
   → 非在籍どうし かつ current_user = 'service_role': 指定値のまま（未来時刻は now() に丸める）
   → 非在籍どうし（authenticated 等）: 退団済みの left_at は NULL に戻せない、
     承認待ちの行に left_at は付けない（偽装防止。ADR-0032）
+
+is_admin の自動計算トリガ（sync_is_admin_team_members、BEFORE INSERT / UPDATE、ADR-0069）
+  → is_admin = is_active AND (is_officer_role(permission_group) OR is_admin_manual)
+    （承認待ち・退団済みの行は常に false。承認・再入団で再計算される）
+  → 互換: is_admin = true で INSERT された役員以外（チーム作成者）は is_admin_manual = true、
+    is_admin_manual を触らずに is_admin だけを UPDATE した場合は is_admin_manual に読み替える
+
+最後のチーム管理者の保護トリガ（guard_last_admin_team_members、AFTER UPDATE、SECURITY DEFINER、ADR-0069）
+  → 在籍中のチーム管理者が外れる UPDATE（役割変更・個別解除・退会）で、そのチームの
+    在籍中のチーム管理者が0人になる場合は P0001 で拒否（DELETE は対象外）
 ```
 
 #### CRON ジョブ
@@ -768,7 +786,7 @@ DB 側の表記ゆれ解消:
 |-----------|------|----------------------|
 | `users` | ユーザー基本情報（Supabase Auth連携） | Phase 1 |
 | `teams` | チーム情報（public_page_enabled/show_player_names/show_player_stats/ranking_config/team_color〔チームカラー、6桁HEX〕カラム追加） | Phase 1 |
-| `team_members` | チームメンバー（permission_group + is_admin + left_at〔退団日時〕 + previous_left_at〔再参加で解除する前の退団日時。承認待ちの行で NULL 以外なら再参加の申請、`20260926000001`〕）。UNIQUE(team_id, user_id)。状態と遷移は 3.2 の「`team_members` の状態と遷移」 | Phase 1 |
+| `team_members` | チームメンバー（permission_group + is_admin〔チーム管理者の実効フラグ。トリガで `is_active AND (役員 OR is_admin_manual)` に自動計算、`20260928000001`〕 + is_admin_manual〔チーム管理者の個別付与フラグ〕 + left_at〔退団日時〕 + previous_left_at〔再参加で解除する前の退団日時。承認待ちの行で NULL 以外なら再参加の申請、`20260926000001`〕）。UNIQUE(team_id, user_id)。状態と遷移は 3.2 の「`team_members` の状態と遷移」 | Phase 1 |
 | `players` | 選手情報 | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール | Phase 2 |
@@ -901,6 +919,7 @@ DB 側の表記ゆれ解消:
 | `20260923000006_accounting_manager_roles.sql` | 会計5テーブルの管理用ポリシー14本（`fee_settings_insert` / `fee_settings_update` / `invoices_select_admin_treasurer` / `invoices_insert` / `invoices_update` / `invoice_items_select_admin_treasurer` / `invoice_items_insert` / `invoice_items_delete` / `payments_select_admin_treasurer` / `payments_insert` / `payments_update` / `ledger_entries_select_admin_treasurer` / `ledger_entries_insert` / `ledger_entries_update`）を作り直し、条件を「在籍中（`team_members.is_active = true`）かつ `permission_group IN ('director', 'president', 'vice_president', 'treasurer') OR is_admin = true`（`team_id` 一致）」・`TO authenticated` に統一（ADR-0057）。`fee_settings` / `ledger_entries` の5本は在籍条件と `TO authenticated` が新たに付いた（変更前は `roles = {public}`）。UPDATE の4本は WITH CHECK なしのまま。ポリシー名は変えない（過去の冪等ファイル〔`20260330100001` など〕が同名で DROP / CREATE しており、改名すると再実行時に旧条件のポリシーが並存するため）。`fee_settings_select_team`（`20260923000007` で在籍条件を追加）と保護者本人向けの `*_select_own` 3本は対象外、DELETE ポリシーは新設しない。画面側の `ACCOUNTING_MANAGER_GROUPS`（`src/lib/utils/roles.ts`）と一致させる。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、apply_migration で `20260923000005` の後に適用。適用前に退団済みの director / president / vice_president / treasurer / is_admin が 0 人であることを確認。適用後に `pg_policies` で対象14本と対象外4本を確認し、実在の会長・副会長での操作成功とコーチの拒否を確認した〔確認後に強制ロールバック〕）** |
 | `20260923000007_fee_settings_select_active_member.sql` | `fee_settings_select_team`（会費設定のチーム全員向け SELECT）を作り直し、`FOR SELECT TO authenticated`・`team_id IN (SELECT team_members.team_id FROM team_members WHERE team_members.user_id = auth.uid() AND team_members.is_active = true)` にした（変更前は在籍条件なし・`roles = {public}`）。ロール条件は付けない。`fee_settings` 自身の `is_active` 列（会費設定の有効・無効）と取り違えないよう、サブクエリの列を `team_members.` で修飾。会費設定を読むのは請求作成・会費設定の画面（会計の5ロール向け）だけのため、変化は退団済み・承認待ちのメンバーが閲覧できなくなることだけ（ADR-0058）。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、apply_migration で `20260923000006` の後に適用。`pg_policies` で `fee_settings` のポリシーが3本のみであること、在籍中の保護者に見えて anon に見えないことを確認〔確認後に取り消し〕）** |
 | `20260926000001_team_members_rejoin.sql` | 退団済みメンバーの再参加（ADR-0067）。`team_members.previous_left_at`（TIMESTAMPTZ）を追加。`left_at` 正規化トリガ関数 `team_members_normalize_left_at` を置き換え、`current_user = 'service_role'` に限り非在籍の行どうしの遷移で `left_at` を明示的に解除・設定できる枝を追加（`authenticated` には従来の制約）。DB 関数 `public.rejoin_team_member(p_team_id uuid, p_user_id uuid, p_is_active boolean) RETURNS SETOF team_members`（SECURITY INVOKER、実行は service_role のみ）を追加: 退団済みの行だけを条件付き UPDATE で再参加用にリセット（`permission_group = parent`・`is_admin = false`・`display_title` / `experience` / `motivation` を NULL・`joined_at` / `created_at` を `now()`・`previous_left_at` に旧 `left_at`）。冪等。`20260830000002` の後、push の前に本番適用する |
+| `20260928000001_team_admin_auto_grant.sql` | チーム管理者の自動付与と個別付与（ADR-0069）。`team_members.is_admin_manual`（BOOLEAN NOT NULL DEFAULT false）を追加。DB 関数 `public.is_officer_role(text)`（director / president / vice_president）を追加。BEFORE INSERT / UPDATE トリガ `sync_is_admin_team_members`（`is_admin = is_active AND (役員 OR is_admin_manual)` に正規化。`is_admin` を直接書いた INSERT / UPDATE は `is_admin_manual` に読み替える互換あり）と、AFTER UPDATE トリガ `guard_last_admin_team_members`（SECURITY DEFINER。在籍中のチーム管理者が0人になる UPDATE を P0001 で拒否）を追加。既存データを移行（役員以外の `is_admin = true` は `is_admin_manual = true`）。冪等。`20260830000002` の後に適用。本番はユーザーが適用済み（`schema_migrations` には記録なし） |
 
 ---
 
@@ -946,6 +965,7 @@ DB 側の表記ゆれ解消:
 - ユーザーが入力した外部 URL（`product_requests.product_url`）は DB の CHECK（`LIKE 'https://%'`）と UI の `isHttpsUrl`（`src/lib/utils/url.ts`。小文字の `https://` 接頭辞 + `new URL` 検証）を同じ基準にし、表示時も https のみ `<a>` 化する（ADR-0052）
 - RLS で拒否された DELETE / UPDATE はエラーにならず 0 行で終わる。行を delete してから insert し直す置き換え処理（請求明細）は、削除件数を既存件数と突き合わせ、一致しなければ insert せずに例外にする（検証しないと insert だけが成功して行が重複する。ADR-0054）。請求明細では、この検証を DB 関数 `update_invoice_with_items` の中で行う（`GET DIAGNOSTICS … ROW_COUNT`。ADR-0056）
 - 複数のテーブルをまとめて書き換える処理で途中失敗を許さない場合は、PL/pgSQL の DB 関数（RPC）にまとめて1トランザクションにする。関数は `SECURITY INVOKER`（呼び出したユーザーの RLS をそのまま適用し、関数内で権限を判定し直さない）と `SET search_path = pg_catalog, public` を基本とし、EXECUTE は必要なロール（`authenticated`）だけに付けて PUBLIC と anon から剥がす。関数が意図的に投げる業務エラーは `ERRCODE = 'P0001'` と画面にそのまま出せる日本語の MESSAGE にし、アプリ側は `code === "P0001"` のときだけ `new Error(error.message)` にして `getErrorMessage` で表示する。それ以外のエラーは `handleSupabaseError` のコード分類で汎用メッセージにし、DB 内部のメッセージを画面に出さない（`update_invoice_with_items`。ADR-0056）
+- `team_members.is_admin`（チーム管理者）は DB トリガ `sync_is_admin_team_members` が `is_active AND (役員 OR is_admin_manual)` に自動計算する実効フラグで、アプリから直接更新しない。役員以外への付与・解除は `is_admin_manual` を更新する。在籍中のチーム管理者が0人になる UPDATE は `guard_last_admin_team_members` が拒否する（ADR-0069）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理

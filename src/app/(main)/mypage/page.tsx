@@ -1153,7 +1153,7 @@ export default function MyPage() {
                       </p>
                       <p className="text-xs text-gray-500">
                         {getRoleLabel(t.permission_group)}
-                        {t.is_admin && " ⚙サイト管理者"}
+                        {t.is_admin && " ⚙チーム管理者"}
                       </p>
                     </div>
                   </div>

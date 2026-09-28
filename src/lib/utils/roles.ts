@@ -23,7 +23,7 @@ export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => 
 /**
  * 選手（子供）の登録・編集・退団権限
  *
- * 子供の個人情報を直接操作するため、監督(director)とサイト管理者に限定する。
+ * 子供の個人情報を直接操作するため、監督(director)とチーム管理者（is_admin）に限定する。
  * usePermission.canManagePlayers / API の /api/teams/players の認可条件 /
  * RLS の director 枝と条件を一致させること。
  */
@@ -49,7 +49,7 @@ export const canManageMembersRole = (
 /**
  * 会計管理（会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳の記録）の権限を持つロール。
  * 仕様書 2.2 の「会費設定・請求の作成・編集・キャンセル」「入金記録・消込」「収支台帳の閲覧」と同じ集合。
- * サイト管理者（is_admin）は usePermission.hasPermission 側で常に許可される。
+ * チーム管理者（is_admin）は usePermission.hasPermission 側で常に許可される。
  * usePermission.canManageFees / canRecordPayments / canViewLedger の判定と、
  * PC サイドバー（src/app/(main)/layout.tsx）の「会計」の表示に使う。
  * RLS（20260923000006_accounting_manager_roles.sql の fee_settings / invoices / invoice_items /
@@ -78,7 +78,7 @@ export const canPostRole = (
 /**
  * 投稿（連絡）の編集・削除権限
  *
- * 投稿者本人、または管理者（director / サイト管理者）。
+ * 投稿者本人、または管理者（director / チーム管理者（is_admin））。
  * 投稿一覧・詳細・編集ページの表示/ガード判定と、
  * RLS の posts_update / posts_delete と条件を一致させること。
  */
@@ -89,3 +89,12 @@ export const canManagePostRole = (
   isAdmin: boolean
 ): boolean =>
   !!userId && (authorId === userId || isAdmin || permissionGroup === "director");
+
+/**
+ * 役員（チーム管理者が自動付与される役割）。
+ * DB の public.is_officer_role()（20260928000001）と条件を一致させること。
+ */
+export const OFFICER_ROLES = ["director", "president", "vice_president"] as const;
+
+export const isOfficerRole = (permissionGroup: string | null): boolean =>
+  !!permissionGroup && (OFFICER_ROLES as readonly string[]).includes(permissionGroup);

@@ -81,7 +81,10 @@ export interface TeamMember {
   team_id: string;
   user_id: string;
   permission_group: PermissionGroup;
+  /** チーム管理者の実効フラグ（DB トリガで自動計算: 在籍中 かつ (役員 or is_admin_manual)）。直接更新しない */
   is_admin: boolean;
+  /** チーム管理者の個別付与フラグ（役員以外に付与する場合に true） */
+  is_admin_manual: boolean;
   is_active: boolean;
   /** 退団日時。承認待ち（未承認の申請）は null、退会処理を経ると設定される */
   left_at?: string | null;

@@ -35,7 +35,7 @@ export async function createBugReport(data: {
 }
 
 /**
- * バグ報告を「修正済み」にする（サイト管理者のみ。RLS で制限）
+ * バグ報告を「修正済み」にする（チーム管理者（is_admin）のみ。RLS で制限）
  *
  * RLS で 0 行更新（権限なし・既に修正済み）の場合はエラーにする。
  */

@@ -139,7 +139,7 @@ export default function StaffDetailPage() {
             </Badge>
             {member.is_admin && (
               <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
-                ⚙サイト管理者
+                ⚙チーム管理者
               </span>
             )}
           </div>

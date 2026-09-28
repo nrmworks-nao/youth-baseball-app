@@ -150,7 +150,7 @@ export default function BadgeManagementPage() {
       {/* ヘッダー */}
       <div className="border-b border-gray-200 bg-white px-4 py-3">
         <h2 className="text-base font-bold text-gray-900">バッジ管理</h2>
-        <p className="text-xs text-gray-500">サイト管理者のみアクセス可能</p>
+        <p className="text-xs text-gray-500">チーム管理者のみアクセス可能</p>
       </div>
 
       <div className="space-y-4 p-4">
