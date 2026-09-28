@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第9弾（連絡一覧の並び順の既定値を「新着順」にする）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。ユーザーの指示によりレビューは行っていない。DB 変更なし。
+
+### Changed
+
+- **連絡一覧（「連絡」タブ）の並び順の既定値を「重要度順」から「新着順」に変更した**（`src/app/(main)/posts/page.tsx` の `sortMode` の初期値）。画面上の切り替え（重要度順 / 新着順）はそのまま。「未読のみ / すべて」の既定値（すべて）は変更なし。ピン留めした連絡を先頭に置く動作はどちらの並び順でも従来どおり
+- 並び順は画面の state のみで保持しており（URL パラメータ・localStorage 等には保存しない）、連絡タブを開くたびに既定値（新着順）に戻る
+- ホームの「最新の連絡」など、ほかの画面の並び順は変更していない
+
+---
+
 ## [Unreleased] - 2026-09-28 第8弾（予定: 場所・集合場所の地図リンク、終了時間「未定」、作成時からの画像添付、出欠締切の廃止、ホームのアイコン色と種別バッジの統一）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔W1: 地図リンクのパスに `..` を含むものが検証を通る〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし（F-CAL-001〜004 の変更。要件定義書の F-CAL-001〜004 と DB 設計の `events` を更新）。**DB 変更あり**（`supabase/migrations/20260928000005_events_map_urls_and_deadline.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕には、maps.google.co.jp を許可ホストに追加したあと、ユーザーの確認後に Claude が `apply_migration` で適用済み）。ADR-0072。

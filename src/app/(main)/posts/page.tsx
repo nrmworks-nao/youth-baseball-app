@@ -78,7 +78,7 @@ export default function PostsPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<"priority" | "date">("priority");
+  const [sortMode, setSortMode] = useState<"priority" | "date">("date");
   const [filterMode, setFilterMode] = useState<"all" | "unread">("all");
   const [displayCount, setDisplayCount] = useState(5);
   // 「…」メニューを開いている投稿ID / 削除確認中の投稿ID
