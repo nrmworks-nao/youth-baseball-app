@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-28 第3弾（退団済みメンバーの再参加で、チーム管理者の個別付与を引き継がない）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: 再参加前のスナップショットの型が `src/types/index.ts` と `route.ts` の交差型の2か所に分かれていた〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260928000002_rejoin_reset_admin_manual.sql`。本番〔`zmzllmpqurgzrqcqybqs`〕には push の前に apply_migration で適用済み）。第2弾（チーム管理者の自動付与と個別付与）の後に適用する。
+
+### Changed
+
+- **DB 関数 `public.rejoin_team_member` を置き換え、再参加時に `is_admin_manual = false` にする**（F-AUTH-003 / F-AUTH-004、`supabase/migrations/20260928000002_rejoin_reset_admin_manual.sql`、ADR-0067 の 2026-09-28 の注記）: SET に `is_admin_manual = false` を追加した。それ以外（`permission_group = 'parent'`・`is_admin = false`・役職由来の情報を NULL・`joined_at` / `created_at` を DB の `now()` など）と、実行権限（`service_role` のみ）は `20260926000001` と同じ。冪等（CREATE OR REPLACE と REVOKE / GRANT の再掲）
+- **再参加の途中失敗時の巻き戻しで、チーム管理者の個別付与を元の値に戻す**（`src/app/api/teams/join/route.ts`）: `restoreRetiredMembership` は `is_admin` を書かず、再参加前に取得した `is_admin_manual` を明示的に書き戻す。`is_admin` を直接書くと DB トリガ（`sync_is_admin_team_members`）の互換の読み替えで `is_admin_manual` が上書きされるため。再参加前の取得（select）から `is_admin` を外し、`is_admin_manual` を加えた
+- 型 `TeamMemberRejoinSnapshot`（`src/types/index.ts`）: `is_admin` を外して `is_admin_manual` を追加し、説明を実態に合わせた
+
+### Fixed
+
+- **以前チーム管理者の個別付与を受けていた人が、退団後に招待リンクから再参加するとチーム管理者に戻っていた**（F-AUTH-004、ADR-0067 の 2026-09-28 の注記。ユーザー決定: 以前の管理者権限は引き継がない）: `20260928000001` は退団済みの行の `is_admin_manual` を保持する方針で、`rejoin_team_member` の `is_admin = false` は、退団済みの行が既に `is_admin = false` のためトリガの読み替えが働かず、`is_admin_manual = true` が残っていた。承認不要のチームでは再参加した時点で、承認制のチームでは承認された時点でチーム管理者になっていた。再参加の経路では `20260928000001` の「再入団時に復帰」を採らず、新規参加と同じ状態（保護者・チーム管理者なし）から始める。必要なら現在のチーム管理者が「管理者設定」で付け直す
+
+### 検証
+
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint` は成功（エラー・警告 0 件）
+- ローカルの PostgreSQL 16 に `20260926000001` → `20260928000001` → `20260928000002` を適用し、service_role で確認した
+  - 適用前: 個別付与ありの退団者が再参加すると `is_admin = true` / `is_admin_manual = true`（承認不要）、承認後に `is_admin = true`（承認制）になることを再現
+  - 適用後: 再参加で `is_admin = false` / `is_admin_manual = false`（承認不要・承認制とも。承認後も false）。巻き戻しで `is_admin_manual = true`・退団済み・元の役割に戻る。再参加後に `is_admin_manual = true` にすると `is_admin = true` になる（個別付与はできる）
+  - 再適用が成功すること（冪等）と、関数の実行権限が `service_role`（と所有者）だけであることを確認
+- 退団済みの行の `is_admin_manual` を false にする既存データの UPDATE は入れていない（退団済みの行は `is_admin` が常に false で、在籍に戻るアプリ上の経路は `rejoin_team_member` だけのため。本番の退団済みメンバーは0件）
+
+---
+
 ## [Unreleased] - 2026-09-28 第2弾（「サイト管理者」を「チーム管理者」にし、役員〔監督・会長・副会長〕には自動付与、役員以外は個別付与にする）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning 1件: `is_admin` を「サイト管理者」と呼ぶコメントが `roles.ts`・`usePermission.ts` などに残っていた〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。機能IDの追加なし。**DB 変更あり**（`supabase/migrations/20260928000001_team_admin_auto_grant.sql` をリポジトリに追加。本番〔`zmzllmpqurgzrqcqybqs`〕にはユーザーが適用済み。`supabase_migrations.schema_migrations` には記録なし）。

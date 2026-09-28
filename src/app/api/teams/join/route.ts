@@ -41,7 +41,10 @@ async function restoreRetiredMembership(
       // 承認待ちの行でのみ意味を持つ値（再参加の申請の目印）のため、退団済みに戻すときは消す
       previous_left_at: null,
       permission_group: snapshot.permission_group,
-      is_admin: snapshot.is_admin,
+      // is_admin は DB トリガ（sync_is_admin_team_members）が自動計算するため書かない。
+      // is_admin を直接書くとトリガの互換の読み替えで is_admin_manual が上書きされるため、
+      // 再参加（rejoin_team_member）でリセットした個別付与フラグを明示的に書き戻す
+      is_admin_manual: snapshot.is_admin_manual,
       display_title: snapshot.display_title,
       experience: snapshot.experience,
       motivation: snapshot.motivation,
@@ -245,7 +248,7 @@ export async function POST(req: Request) {
     const { data: existingMemberships, error: membershipsError } = await supabaseAdmin
       .from("team_members")
       .select(
-        "id, team_id, is_active, left_at, permission_group, is_admin, display_title, experience, motivation, joined_at, created_at"
+        "id, team_id, is_active, left_at, permission_group, is_admin_manual, display_title, experience, motivation, joined_at, created_at"
       )
       .eq("user_id", userId);
 

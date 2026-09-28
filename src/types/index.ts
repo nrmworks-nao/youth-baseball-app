@@ -98,7 +98,8 @@ export interface TeamMember {
 /**
  * チーム参加 API（/api/teams/join）が参照する本人の team_members 行。
  * 退団済みの行を再参加で再利用し、途中で失敗したときに元の状態へ戻すため、
- * 再参加で書き換える列（ロール・管理者権限・役職由来の情報・日時）を含める
+ * 再参加で書き換える列（ロール・チーム管理者の個別付与・役職由来の情報・日時）を含める。
+ * is_admin は DB トリガが自動計算するため含めず、巻き戻しでは is_admin_manual を書き戻す
  */
 export interface TeamMemberRejoinSnapshot {
   id: string;
@@ -106,7 +107,8 @@ export interface TeamMemberRejoinSnapshot {
   is_active: boolean;
   left_at: string | null;
   permission_group: PermissionGroup;
-  is_admin: boolean;
+  /** チーム管理者の個別付与フラグ（再参加でリセットされるため、巻き戻し用に保持する） */
+  is_admin_manual: boolean;
   display_title: string | null;
   experience: string | null;
   motivation: string | null;

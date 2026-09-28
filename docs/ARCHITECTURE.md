@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-28 第2弾（3.2 の「メンバーの承認・拒否・退会」をチーム管理者の自動付与・個別付与〔`updateMemberAdminManual`〕と DB トリガによる最後のチーム管理者の保護に更新し、「`team_members` の状態と遷移」に `is_admin` の自動計算トリガ・最後のチーム管理者の保護トリガを追記。4 の `team_members` に `is_admin_manual`、5 に `20260928000001_team_admin_auto_grant.sql`、7.2 に `is_admin` を直接更新しないことを追記。ADR-0069）。前回更新 2026-09-26 第6弾（3.2 に「`team_members` の状態と遷移」を追加し、招待リンクからの参加のフローに退団済みの人の再参加、メンバーの承認・拒否のフローに再参加の申請の拒否と紐づけの整理範囲を追記。4 の `team_members` に `previous_left_at`、5 に `20260926000001_team_members_rejoin.sql`、7.4 に再参加時の権限のリセットと紐づけの扱いを追記。ADR-0067）。前回更新 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
+> 最終更新: 2026-09-28 第2弾・第3弾（第2弾: 3.2 の「メンバーの承認・拒否・退会」をチーム管理者の自動付与・個別付与〔`updateMemberAdminManual`〕と DB トリガによる最後のチーム管理者の保護に更新し、「`team_members` の状態と遷移」に `is_admin` の自動計算トリガ・最後のチーム管理者の保護トリガを追記。4 の `team_members` に `is_admin_manual`、5 に `20260928000001_team_admin_auto_grant.sql`、7.2 に `is_admin` を直接更新しないことを追記。ADR-0069。第3弾: 3.1 の招待リンクからの参加のフローと 7.4 に、再参加で `is_admin_manual` を引き継がないことと巻き戻しでの書き戻しを追記。5 に `20260928000002_rejoin_reset_admin_manual.sql`。ADR-0067 の注記）。前回更新 2026-09-26 第6弾（3.2 に「`team_members` の状態と遷移」を追加し、招待リンクからの参加のフローに退団済みの人の再参加、メンバーの承認・拒否のフローに再参加の申請の拒否と紐づけの整理範囲を追記。4 の `team_members` に `previous_left_at`、5 に `20260926000001_team_members_rejoin.sql`、7.4 に再参加時の権限のリセットと紐づけの扱いを追記。ADR-0067）。前回更新 2026-09-26 第5弾（3.1 の認証フローに「ログイン後の所属による振り分けと承認待ち画面」を追加し、LINE LIFF 認証の redirectTo を3通り〔/home・/pending・/onboarding〕に更新、招待リンクのフローの承認待ち表示とログイン後の行き先を更新。ディレクトリ構成に `(auth)/pending/`・`components/features/auth/`・`lib/supabase/login-destination.ts`・`utils/invite-membership.ts` を追記。9 章の `(auth)` に `/pending` を追記。ADR-0066。DB 変更なし）。前回更新 2026-09-26 第3弾（3.1 の LINE LIFF 認証と招待リンクのフローに、ログイン後の戻り先の引き継ぎ〔Cookie `login_return_path`、`src/lib/utils/login-return-path.ts`〕と遷移先の決定〔`resolveLoginDestination`、`src/lib/utils/safe-redirect.ts`〕を追記。ディレクトリ構成の `utils/` に2ファイルを追記。ADR-0065。DB 変更なし）。前回更新 2026-09-26 第2弾（3.1 の認証フローに「招待リンクからの参加・ログイン」を追加。所属状況による振り分け〔在籍メンバーは `/home`、承認待ちは承認待ち画面〕と、参加完了後の案内。DB 変更なし）。
 
 ---
 
@@ -230,9 +230,11 @@ youth-baseball-app/
       → POST /api/teams/join（service_role。本人の team_members 全行を在籍状態を問わず取得）
         → 招待先チームに在籍中 / 別チームに在籍中 / 招待先チームに申請中（承認待ち）: 409
         → 招待先チームの退団済みの行あり: rpc("rejoin_team_member")で行を再利用（ADR-0067）
-          （permission_group = parent・is_admin = false・役職由来の情報を NULL、
+          （permission_group = parent・is_admin = false・is_admin_manual = false〔チーム管理者の
+            個別付与も引き継がない。20260928000002〕・役職由来の情報を NULL、
             joined_at / created_at = DB の now()、previous_left_at = 旧 left_at、left_at = NULL。
-            0行 → 409。以降の選手登録で失敗したら再参加前の値に書き戻す）
+            0行 → 409。以降の選手登録で失敗したら再参加前の値に書き戻す。
+            is_admin は書かず is_admin_manual を明示的に書き戻す〔is_admin はトリガが計算する〕）
         → それ以外: INSERT（23505 → 409。以降の選手登録で失敗したら行を削除）
         → 選手登録・user_children の upsert。playerIds はこの申請で紐づけた選手だけ
         → 承認不要: 参加完了画面（次回からのログイン方法の案内）→「ホームへ進む」で /home
@@ -920,6 +922,7 @@ DB 側の表記ゆれ解消:
 | `20260923000007_fee_settings_select_active_member.sql` | `fee_settings_select_team`（会費設定のチーム全員向け SELECT）を作り直し、`FOR SELECT TO authenticated`・`team_id IN (SELECT team_members.team_id FROM team_members WHERE team_members.user_id = auth.uid() AND team_members.is_active = true)` にした（変更前は在籍条件なし・`roles = {public}`）。ロール条件は付けない。`fee_settings` 自身の `is_active` 列（会費設定の有効・無効）と取り違えないよう、サブクエリの列を `team_members.` で修飾。会費設定を読むのは請求作成・会費設定の画面（会計の5ロール向け）だけのため、変化は退団済み・承認待ちのメンバーが閲覧できなくなることだけ（ADR-0058）。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、apply_migration で `20260923000006` の後に適用。`pg_policies` で `fee_settings` のポリシーが3本のみであること、在籍中の保護者に見えて anon に見えないことを確認〔確認後に取り消し〕）** |
 | `20260926000001_team_members_rejoin.sql` | 退団済みメンバーの再参加（ADR-0067）。`team_members.previous_left_at`（TIMESTAMPTZ）を追加。`left_at` 正規化トリガ関数 `team_members_normalize_left_at` を置き換え、`current_user = 'service_role'` に限り非在籍の行どうしの遷移で `left_at` を明示的に解除・設定できる枝を追加（`authenticated` には従来の制約）。DB 関数 `public.rejoin_team_member(p_team_id uuid, p_user_id uuid, p_is_active boolean) RETURNS SETOF team_members`（SECURITY INVOKER、実行は service_role のみ）を追加: 退団済みの行だけを条件付き UPDATE で再参加用にリセット（`permission_group = parent`・`is_admin = false`・`display_title` / `experience` / `motivation` を NULL・`joined_at` / `created_at` を `now()`・`previous_left_at` に旧 `left_at`）。冪等。`20260830000002` の後、push の前に本番適用する |
 | `20260928000001_team_admin_auto_grant.sql` | チーム管理者の自動付与と個別付与（ADR-0069）。`team_members.is_admin_manual`（BOOLEAN NOT NULL DEFAULT false）を追加。DB 関数 `public.is_officer_role(text)`（director / president / vice_president）を追加。BEFORE INSERT / UPDATE トリガ `sync_is_admin_team_members`（`is_admin = is_active AND (役員 OR is_admin_manual)` に正規化。`is_admin` を直接書いた INSERT / UPDATE は `is_admin_manual` に読み替える互換あり）と、AFTER UPDATE トリガ `guard_last_admin_team_members`（SECURITY DEFINER。在籍中のチーム管理者が0人になる UPDATE を P0001 で拒否）を追加。既存データを移行（役員以外の `is_admin = true` は `is_admin_manual = true`）。冪等。`20260830000002` の後に適用。本番はユーザーが適用済み（`schema_migrations` には記録なし） |
+| `20260928000002_rejoin_reset_admin_manual.sql` | 再参加でチーム管理者の個別付与を引き継がない（ADR-0067 の 2026-09-28 の注記）。`rejoin_team_member` を置き換え、SET に `is_admin_manual = false` を追加（それ以外と実行権限は `20260926000001` と同じ）。冪等。`20260926000001`・`20260928000001` の後に適用 |
 
 ---
 
@@ -997,7 +1000,7 @@ DB 側の表記ゆれ解消:
 - 退団時のデータ保持ポリシー: 成績データは匿名化して保持、個人情報は削除（**匿名化は未実装の残課題**。氏名・生年月日・写真・保護者紐づけは `is_active = false` のまま残るため、匿名化バッチまたは運用手順の整備が別途必要、ADR-0030）
 - メンバー申請の拒否（`/api/teams/members/reject`）で選手を物理削除する場合は、その申請で新規作成された選手に限定し、`player_has_records()`（成績・出欠等の記録の有無をFKから動的判定）で1件でも記録があれば温存する（記録付き選手を退団扱いにせず誤って消してしまうことを防ぐ、ADR-0032）。既存選手・他の保護者に紐づく選手も温存対象で、顔写真（`avatars`）は選手を物理削除した場合のみ削除する
 - `team_members.left_at`（退団日時）により「承認待ち」と「退団済み」を区別する。区別がないと退団済みメンバーが承認待ち一覧に混入し、拒否操作が退団児童の成績データを誤って物理削除しかねない（ADR-0032）
-- 退団済みメンバーの再参加（`/api/teams/join` → `rejoin_team_member`）では、以前のロール・サイト管理者権限・役職由来の情報を引き継がず保護者（`parent`）に戻す。以前の監督・サイト管理者が招待リンクから戻っただけで承認なしに元の権限を取り戻さないため（ADR-0067）
+- 退団済みメンバーの再参加（`/api/teams/join` → `rejoin_team_member`）では、以前のロール・チーム管理者の権限（個別付与 `is_admin_manual` を含む。`20260928000002`）・役職由来の情報を引き継がず保護者（`parent`）に戻す。以前の監督・チーム管理者が招待リンクから戻っただけで承認なしに元の権限を取り戻さないため（ADR-0067）
 - 再参加の申請の拒否は行を物理削除せず退団済みに戻し、`user_children` の整理はその申請で作られた紐づけ（`created_at` が申請日時以降）に限定する。退団前からの紐づけは再参加後も残るため、再参加が承認されると以前紐づけていた選手の情報を再び閲覧できる（退団・退会時の紐づけの自動失効は残課題、ADR-0030 / ADR-0067）
 - チーム退会 API（`/api/teams/leave`）は Authorization ヘッダから解決した本人のみを対象にする（旧実装は body の `userId` を無認証で信用しており、任意の他人を退会させるなりすましが可能だった）
 

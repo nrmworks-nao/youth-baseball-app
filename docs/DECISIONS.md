@@ -2196,6 +2196,14 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 - ADR-0066（承認待ち画面 `/pending`。承認待ちとして再参加した人のログイン後の行き先）
 - ADR-0030（退団・退会時の `user_children` の自動失効は残課題）
 
+> **2026-09-28 の注記（チーム管理者の個別付与は再参加で引き継がない）**: 決定2 の「以前の在籍時の権限をリセットする」を、ADR-0069 で追加した `team_members.is_admin_manual`（チーム管理者の個別付与フラグ）にも適用した（ユーザー決定: 以前の管理者権限は引き継がない。`supabase/migrations/20260928000002_rejoin_reset_admin_manual.sql`）。
+>
+> - **問題**: `20260928000001` は退団済みの行の `is_admin_manual` を保持し「再入団時に復帰」する方針で、`is_admin` は BEFORE トリガ `sync_is_admin_team_members` が `is_active AND (役員 OR is_admin_manual)` に自動計算する。`rejoin_team_member` は `is_admin = false` を書いていたが、退団済みの行は既に `is_admin = false` のため、トリガの互換の読み替え（`is_admin_manual` を触らずに `is_admin` が変わった場合だけ `is_admin_manual` に反映）が働かず、`is_admin_manual = true` が残った。その結果、以前個別付与を受けていた人は、承認不要のチームでは再参加した時点で、承認制のチームでは承認された時点で、チーム管理者に戻っていた（ローカル PG16 で再現）。
+> - **決定**: 再参加の経路では `20260928000001` の「`is_admin_manual` は保持し、再入団時に復帰」を採らない。`rejoin_team_member` を CREATE OR REPLACE し、SET に `is_admin_manual = false` を追加した（それ以外は `20260926000001` と同じ。`is_admin = false` も残し、最終値はトリガが再計算する）。再参加は招待リンクからの本人の操作であり、現在のチーム管理者の判断を経ずに管理者権限（メンバー管理・チーム設定・会計など）が戻ると権限昇格になるため。ロール（`parent` に戻す）と同じく新規参加と同じ状態から始め、必要なら現在のチーム管理者がメンバー管理画面の「管理者設定」で付け直す。
+> - **決定5（途中失敗時の巻き戻し）の変更**: `/api/teams/join` の `restoreRetiredMembership` は `is_admin` を書かず、再参加前に取得した `is_admin_manual` を明示的に書き戻す。`is_admin` を直接書くとトリガの互換の読み替えで `is_admin_manual` が上書きされるため。`TeamMemberRejoinSnapshot`（`src/types/index.ts`）は `is_admin` を外して `is_admin_manual` を持つ。
+> - **既存データ**: 退団済みの行の `is_admin_manual` を false にする UPDATE は入れていない。退団済みの行は `is_active = false` のため `is_admin` は常に false で、アプリ上で在籍に戻る経路は `rejoin_team_member` だけであり、同関数が `is_admin_manual` を false にするため。クライアントの直接 UPDATE で退団済みの行を在籍に戻せるのは `team_members_update_site_admin` を持つチーム管理者だけで、その人は個別付与自体を行えるため権限昇格にはならない（`team_members_update_admin_vp` の枝は WITH CHECK の `is_admin = false` により、トリガで `is_admin` が true に再計算される更新を拒否する）。本番の退団済みメンバーは0件（2026-09-28 確認）。
+> - **代替案**: 再参加でも個別付与を復帰させる（`20260928000001` の当初の方針）。退団前にチーム管理者だった人が、招待リンクから戻るだけで承認なしに管理者権限を取り戻すため採らなかった。
+
 ---
 
 ## ADR-0068: メンバー管理の「メンバー一覧」は読みの列を追加せず表示名だけで並べ、並べ替えは画面側で行う。ローマ字の名前はかな・漢字の後、先頭の記号は無視する
