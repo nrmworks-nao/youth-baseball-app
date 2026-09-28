@@ -20,6 +20,7 @@ import {
   FITNESS_FIELDS,
   getFitnessField,
   isFitnessFieldKey,
+  isValidFitnessValue,
   type FitnessFieldKey,
 } from "@/lib/utils/fitness-fields";
 import type { Player, PlayerFitnessRecord } from "@/types";
@@ -158,9 +159,9 @@ function BulkEntryContent() {
       const raw = values[player.id]?.trim();
       if (!raw) continue; // 空欄はスキップ（未測定扱い）
       const value = Number(raw);
-      if (!Number.isFinite(value) || value <= 0) {
+      if (!isValidFitnessValue(fieldDef, value)) {
         setSaveError(
-          `${player.name} の記録値が不正です（0より大きい数値を入力してください）`
+          `${player.name} の記録値が不正です（0より大きい${fieldDef.integer ? "整数" : "数値"}を入力してください）`
         );
         return;
       }
@@ -311,7 +312,7 @@ function BulkEntryContent() {
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
-                          inputMode="decimal"
+                          inputMode={fieldDef.integer ? "numeric" : "decimal"}
                           step={fieldDef.step}
                           min={0}
                           placeholder={fieldDef.example}

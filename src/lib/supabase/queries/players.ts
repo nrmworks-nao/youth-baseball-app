@@ -5,10 +5,16 @@ import type {
   PlayerGameStats,
   PlayerMeasurement,
   PlayerFitnessRecord,
+  FitnessRecordValues,
   ParentPlayerRelation,
   RankingFitnessRecord,
   RankingGameStats,
 } from "@/types";
+import {
+  FITNESS_DUPLICATE_DATE_MESSAGE,
+  RECORD_NOT_CHANGED_MESSAGE,
+  hasErrorCode,
+} from "@/lib/utils/measurement-errors";
 
 /** アクティブな選手一覧取得 */
 export async function getPlayers(teamId: string) {
@@ -67,6 +73,20 @@ export async function getPlayer(playerId: string) {
   return data as Player;
 }
 
+/**
+ * 選手の所属チーム ID を取得する（見えない選手・存在しない選手は null）。
+ * 測定画面で「現在のチームの選手か」を確かめ、他チームの選手に記録ボタンを出さないために使う。
+ */
+export async function getPlayerTeamId(playerId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("players")
+    .select("team_id")
+    .eq("id", playerId)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.team_id ?? null;
+}
+
 /** 選手の全試合成績取得 */
 export async function getPlayerAllStats(playerId: string) {
   const { data, error } = await supabase
@@ -86,7 +106,10 @@ export async function getPlayerMeasurements(playerId: string) {
     .from("player_measurements")
     .select("*")
     .eq("player_id", playerId)
-    .order("measured_at", { ascending: true });
+    // 同じ測定日の行の順番も決まるよう、登録日時 → id の順に並べる（compareRecordsChronologically と同じ）
+    .order("measured_at", { ascending: true })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
   if (error) throw error;
   return data as PlayerMeasurement[];
 }
@@ -110,13 +133,45 @@ export async function createPlayerMeasurement(data: {
   return measurement as PlayerMeasurement;
 }
 
+/** 身体測定の修正（空にした項目は null を渡す） */
+export async function updatePlayerMeasurement(
+  id: string,
+  data: {
+    measured_at: string;
+    height_cm: number | null;
+    weight_kg: number | null;
+  }
+) {
+  const { data: rows, error } = await supabase
+    .from("player_measurements")
+    .update(data)
+    .eq("id", id)
+    .select();
+  if (error) throw error;
+  if (!rows || rows.length === 0) throw new Error(RECORD_NOT_CHANGED_MESSAGE);
+  return rows[0] as PlayerMeasurement;
+}
+
+/** 身体測定の削除 */
+export async function deletePlayerMeasurement(id: string) {
+  const { data: rows, error } = await supabase
+    .from("player_measurements")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (!rows || rows.length === 0) throw new Error(RECORD_NOT_CHANGED_MESSAGE);
+}
+
 /** 体力測定一覧取得 */
 export async function getPlayerFitnessRecords(playerId: string) {
   const { data, error } = await supabase
     .from("player_fitness_records")
     .select("*")
     .eq("player_id", playerId)
-    .order("measured_at", { ascending: true });
+    .order("measured_at", { ascending: true })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
   if (error) throw error;
   return data as PlayerFitnessRecord[];
 }
@@ -141,8 +196,43 @@ export async function createPlayerFitnessRecord(data: {
     .insert(data)
     .select()
     .single();
-  if (error) throw error;
+  if (error) {
+    if (hasErrorCode(error, "23505")) throw new Error(FITNESS_DUPLICATE_DATE_MESSAGE);
+    throw error;
+  }
   return record as PlayerFitnessRecord;
+}
+
+/**
+ * 体力測定の修正（空にした項目は null を渡す）。
+ * 同じ選手・同じ測定日の記録が既にあると一意制約違反（23505）になる。
+ */
+export async function updatePlayerFitnessRecord(
+  id: string,
+  data: FitnessRecordValues & { measured_at: string }
+) {
+  const { data: rows, error } = await supabase
+    .from("player_fitness_records")
+    .update(data)
+    .eq("id", id)
+    .select();
+  if (error) {
+    if (hasErrorCode(error, "23505")) throw new Error(FITNESS_DUPLICATE_DATE_MESSAGE);
+    throw error;
+  }
+  if (!rows || rows.length === 0) throw new Error(RECORD_NOT_CHANGED_MESSAGE);
+  return rows[0] as PlayerFitnessRecord;
+}
+
+/** 体力測定の削除 */
+export async function deletePlayerFitnessRecord(id: string) {
+  const { data: rows, error } = await supabase
+    .from("player_fitness_records")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (!rows || rows.length === 0) throw new Error(RECORD_NOT_CHANGED_MESSAGE);
 }
 
 /** 指定日のチーム体力測定記録を取得（一括入力のプリフィル用） */

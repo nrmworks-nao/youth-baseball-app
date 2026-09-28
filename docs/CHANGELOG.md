@@ -6,6 +6,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-09-29（身体測定・体力測定の修正・削除、体力測定の7種目表示）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔W1: 編集フォームへのスクロールで、フォームの上端がモバイルの固定ヘッダーの下に隠れる〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `20260928000006_player_measurements_update_delete_policies.sql`（案B）は、ユーザーの確認後に Claude が `apply_migration` で本番に適用済み（両テーブルとも INSERT / UPDATE / DELETE が1本ずつ、6本すべてに在籍条件と `players.team_id` の一致、UPDATE は USING と WITH CHECK の両方、SELECT は変更なしを `pg_policies` で確認）。ADR-0073。
+
+### ユーザーの回答
+
+- RLS は案B（強化案）を採用する。身体測定・体力測定の INSERT / UPDATE / DELETE の6ポリシーすべてに、実行者が在籍中であることと、選手の所属チーム（`players.team_id`）と記録の `team_id` の一致を足す
+- 保護者は、自分の子の身体測定を記録・修正・削除できる（現行どおり）。要件定義書 2.2 の権限マトリクスを実装に合わせる
+- 体力測定の記録・修正・削除と「+ 記録」ボタンは、監督・コーチ・チーム管理者だけ（保護者は不可のまま）
+- シャトルランは「回」の整数にそろえる（本番に小数の値の記録は0件）
+- 差分の色は、下がったら赤（琥珀色ではない）
+- 今月のふりかえりの古い値は、今回は対応しない
+
+### Security
+
+- **身体測定・体力測定の書き込みポリシーの抜け穴を塞いだ**（`supabase/migrations/20260928000006_player_measurements_update_delete_policies.sql`）。既存の条件では、(1) 退団済み・承認待ちのメンバーも書き込める、(2) 保護者が自分の子の身体測定の `team_id` を他チームへ付け替えられる、(3) 監督・コーチが `team_id` を自チームのまま `player_id` を他チームの選手に書き換えられる、の3つがあった（ローカルで再現）
+  - 両テーブルの INSERT / UPDATE / DELETE / ALL のポリシーを `pg_policies` から名前に頼らず削除し、6本を作り直した（SELECT は変更なし）。冪等
+  - 6本すべてに `EXISTS (SELECT 1 FROM players p WHERE p.id = <表>.player_id AND p.team_id = <表>.team_id)` と、実行者の `is_active = true` を必須にした。UPDATE は USING と WITH CHECK の両方
+  - 身体測定の保護者の条件は、`user_children` と `team_members` を JOIN して、紐づけのチーム = 記録の `team_id`、かつそのチームに在籍中であることを確かめる
+  - 以前は DELETE のポリシーがなく、誰も削除できなかった
+
+### Added
+
+- **測定結果の修正・削除**（身体測定・体力測定の両方。`src/app/(main)/players/[playerId]/measurements/page.tsx`・`fitness/page.tsx`）: 測定履歴の行をタップすると、入力済みの編集フォーム（新規記録と同じ項目。測定日を含む）が開き、保存と削除ができる。削除は確認ダイアログを出す
+  - 修正・削除できるのは、記録できる人と同じ範囲。身体測定は監督・コーチ・チーム管理者、または現在のチームで紐づいた自分の子の保護者。体力測定は監督・コーチ・チーム管理者だけで、「+ 記録」ボタンもこの範囲にだけ出す。どちらも、この選手が現在のチームの選手であること（`getPlayerTeamId`）を条件にする
+  - 権限のない人の行には、ボタン・cursor・ホバーの色を付けず、タップしてもフォームを開かない
+- 新しいコンポーネント（`src/components/features/measurements/`）: `measurement-form.tsx`・`fitness-record-form.tsx`（新規記録と修正で共用）、`delete-record-dialog.tsx`、`record-history-row.tsx`（押せる行と押せない行の出し分け。押せる行は日付のセルをボタンにしてキーボードでも開ける）、`fitness-latest-grid.tsx`、`fitness-trend-charts.tsx`、`fitness-history-table.tsx`
+- 新しいユーティリティ: `src/lib/utils/fitness-records.ts`（並び順・日付の表示・最新の値と差分・グラフの点。純粋関数）、`src/lib/utils/measurement-errors.ts`（画面にそのまま出すエラーメッセージ2つ）、`src/lib/utils/measurement-input.ts`（入力欄の文字列を数値にする。空欄は null）
+- クエリ関数（`src/lib/supabase/queries/players.ts`）: `updatePlayerMeasurement` / `deletePlayerMeasurement` / `updatePlayerFitnessRecord` / `deletePlayerFitnessRecord` / `getPlayerTeamId`。型 `FitnessRecordValues`（`src/types/index.ts`）
+
+### Changed
+
+- **体力測定の最新結果**: 7種目すべてを `FITNESS_FIELDS` の定義順に、横4列×2行のコンパクトなカードで表示する（1枚に種目名・値・単位・差分）。値は各種目で最新の「値がある記録」の値で、値のある記録がない種目は「-」。差分は、日付順でひとつ前の、同じ種目の値がある記録との実際の増減を符号付きで出す（「-0.50秒」「+4.0m」「±0回」）。良くなったら緑、下がったら赤、変化なしは灰色。比べる記録がなければ差分は出さない。以前は最後の行とその前の行を比べ、最新の行に値のない種目のカードが出ず、50m走だけ符号を反転していた
+- **体力測定のグラフ**: 50m走・遠投の2種目から7種目に（値が1件もない種目は出さない）。色・Y 軸ラベルは `FITNESS_FIELDS` の定義を使い、横軸は日まで表示する（「2026/4/15」）
+- **体力測定の履歴**: 4列から7列に（列見出しは短い名前と単位）。はみ出す分は表の中だけ横スクロールにし、日付の列は左に固定する。日付は日まで表示する
+- **`FITNESS_FIELDS`**（`src/lib/utils/fitness-fields.ts`）に `shortLabel`・`decimals`・`integer`・`betterDirection`（50m走だけ `lower`）・`chartColor`・`yAxisLabel` と、入力値の判定 `isValidFitnessValue` を追加した
+- **シャトルラン**は「回」の整数（step 1、表示も整数）。個人画面は step 0.01 だった。一括入力画面と一括入力 API（`src/app/api/players/fitness/bulk/route.ts`）も、整数の種目は整数だけを受け付ける（入力欄のキーボードも数字用）
+- 身体測定・体力測定の取得の並びを、測定日 → 登録日時 → `id` に固定した（同じ測定日の行の順番が決まらなかった）
+- 身体測定の最新結果（身長・体重）の差分表示とグラフは変更なし
+
+### 判断した点
+
+- **並び順**: 測定日 → `created_at` → `id` の昇順。体力測定は `(player_id, measured_at)` の一意制約で同じ日付はないが、身体測定は同じ日付があり得るため、後から入力した記録を新しい方とする
+- **丸め**: 差分の桁は、種目の `decimals` と2つの値の小数部の桁数の大きい方（最大2桁）。浮動小数点の誤差（25.3 − 21.1 = 4.199…）を消し、定義より細かい値（150.5cm など）の情報も落とさない
+- **±0**: 丸めた差が 0 なら「±0」で灰色（-0 も 0 にそろえる）。50m走は「±0.00秒」
+- **体力測定の個人画面を共通の `FITNESS_FIELDS` に切り替えた**（自前の4種目版を削除）。一括入力画面は `label` / `unit` / `step` / `example`、記録一覧（`kids/fitness`）は `key` / `label` / `unit` を使っており、表示は変わらない（ランキングは `FITNESS_FIELDS` を使っていない）
+- **上体起こしも整数**にした（DB が INTEGER のため、小数を入れると DB エラーになっていた）
+- **身体測定の履歴の日付を日まで表示**した（同じ月に2回測ったとき、どの行を修正するか区別できないため。指示外の変更）
+- **修正フォームを開いたら `window.scrollTo({ top: 0 })` でページの一番上へ戻す**（W1 の修正）。フォームは常に内容の先頭にあるため、モバイルの固定ヘッダーの高さ（約108px）に関係なく見出しと測定日の欄が見える。`scroll-mt-*` はヘッダーの高さに合わせた数値になり、ヘッダーが変わると再び隠れるため採らなかった
+- **保存・削除と、そのあとの再読み込みを分けた**（レビューの Suggestion）。保存・削除が成功した時点でフォームを閉じ、再読み込みだけが失敗したときは「最新の記録を読み込めませんでした。ページを開き直してください。」を別に出す。以前の形では、保存できているのに「保存に失敗しました」と出て、身体測定の新規記録をもう一度押すと重複した
+- 修正・削除で RLS により対象外になった行は0行で終わるため、0行ならエラー（「記録が見つからないか、変更する権限がありません」）にする。体力測定の 23505 は「同じ日の記録があります」。それ以外の DB エラーの原文は画面に出さない
+
+### 検証
+
+- マイグレーション: ローカルの使い捨て PostgreSQL 16 で、本番と同じ前状態（`players_select_team_member`・`get_my_team_ids()` を含む）に2回適用して冪等を確認。監督・コーチ・チーム管理者・保護者・会長・承認待ちの保護者・退団した保護者・承認待ちのコーチ・退団したコーチ・他チームの監督・他チームの保護者の11人 × 16操作で、通常の記録・修正・削除（身体測定: 監督・コーチ・チーム管理者・自分の子の保護者、体力測定: 監督・コーチ・チーム管理者）が通り、3つの抜け穴と権限のない人がすべて拒否（42501）か0行になることを確認。service_role の UPSERT（一括入力 API 相当）は RLS を通らず成功し、SELECT は変わらないことも確認
+- 差分の計算関数: jiti で実物の関数を PostgREST と同じ形のデータで実行し、9件すべて成功（値が抜けている記録を飛ばす、50m走は減れば緑・増えれば赤、±0 は灰、比べる記録がなければ差分なし、同じ日付の並び順、小数の桁、グラフの点、整数の種目の判定）
+- 表示: `npm run build` の実物の CSS と、実物のコンポーネントを描画した再現ページ（`(main)` レイアウトと同じ枠組み）を headless Chrome で実測。320 / 375px で最新結果は4列×2行（1枚 69×62px / 82.8×62px、文字の切れなし）、ページ全体の横はみ出しなし、履歴の表だけが横スクロール（日付の列は固定）。押せる行は cursor: pointer・高さ 45px（全体指定の min-height 44px によるボタン）、押せない行は cursor: auto・29px
+- W1: 固定ヘッダー（108px）を入れた再現ページで、ページの一番下から修正フォームを開くと、修正前は見出しと測定日の欄がヘッダーの下に隠れ（上端 33px / 93px）、修正後は隠れない（210px / 270px）ことを 320 / 375px で確認
+- `npx tsc --noEmit`、変更したファイルへの `npx eslint`、`npm run build` は成功
+
+### 既知の課題
+
+- 今月のふりかえり（`monthly_reviews`。cron `src/app/api/cron/monthly-review/route.ts`）は生成時の値を保存するため、生成済みの月には修正・削除の前の値が残る。また、対象の月に限らず全期間の最新2件の測定を使っている（ユーザーの指示で今回は対応しない）
+- マイルストーン（`src/lib/supabase/milestones.ts` の `detectAllMilestones`）・バッジ（`src/lib/supabase/badges.ts` の `checkBadgeConditions`）の自動検出処理と、選手カードのステータス・カードランクの自動更新は、どこからも呼び出されていない（測定の修正・削除で古い自動生成データが残ることはない）
+- 再読み込みの失敗の表示は `role="status"` のため、スクリーンリーダーの読み上げの強さが保存の失敗（`role="alert"`）と違う（レビューの Info）
+- 保存中でも、ヘッダーの「閉じる」ボタンは押せる（レビューの Info）
+
+---
+
 ## [Unreleased] - 2026-09-28 第14弾（ホーム「直近の予定」・カレンダーのリストの余分な余白を修正）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。

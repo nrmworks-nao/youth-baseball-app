@@ -555,6 +555,17 @@ export interface PlayerFitnessRecord {
   updated_at: string;
 }
 
+// 体力測定の種目の値（修正時に送る値。空にした種目は null）
+export interface FitnessRecordValues {
+  sprint_50m: number | null;
+  throw_distance: number | null;
+  standing_jump: number | null;
+  sit_ups: number | null;
+  shuttle_run: number | null;
+  flexibility: number | null;
+  grip_strength: number | null;
+}
+
 // 打撃集計
 export interface BattingAggregation {
   player_id: string;

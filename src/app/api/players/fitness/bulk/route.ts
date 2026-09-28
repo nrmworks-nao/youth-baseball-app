@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { isFitnessFieldKey } from "@/lib/utils/fitness-fields";
+import {
+  getFitnessField,
+  isFitnessFieldKey,
+  isValidFitnessValue,
+} from "@/lib/utils/fitness-fields";
 
 /**
  * 体力測定の一括保存 API
@@ -70,18 +74,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 整数の種目（上体起こし・シャトルラン）は整数のみ受け付ける（FITNESS_FIELDS の integer）
+    const fieldDef = getFitnessField(field);
     const validEntries: BulkEntry[] = [];
     for (const entry of entries) {
       if (
         !entry.playerId ||
         !UUID_REGEX.test(entry.playerId) ||
         typeof entry.value !== "number" ||
-        !Number.isFinite(entry.value) ||
-        entry.value <= 0 ||
+        !isValidFitnessValue(fieldDef, entry.value) ||
         entry.value >= MAX_VALUE
       ) {
         return NextResponse.json(
-          { error: "記録値が不正です（0より大きい数値を入力してください）" },
+          {
+            error: `記録値が不正です（0より大きい${fieldDef.integer ? "整数" : "数値"}を入力してください）`,
+          },
           { status: 400 }
         );
       }
