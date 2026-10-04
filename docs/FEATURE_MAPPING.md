@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-09-29 第4弾（`main` 直接コミット。マイ選手カード〔F-KIDS-001〕をスマホの1画面にスクロールなしで収まる大きさに: 表示領域の高さから幅を逆算、バッジは写真の左下にアイコン、測定結果の表を詰め、画像化の倍率を表示幅から計算〔ADR-0074 に注記〕）。前回更新 2026-09-29 第3弾（`main` 直接コミット。マイ選手カード〔F-KIDS-001〕のカード写真で、アイコン画像と同じ切り抜き画面〔`ImageCropper`、2:3〕を使うようにした。中央の自動切り抜きを廃止〔ADR-0074 に注記〕）。前回更新 2026-09-29 第2弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 REQUEST_CHANGES、2回目 APPROVE〕。マイ選手カード〔F-KIDS-001〕を縦長写真のトレーディングカード型に: カード専用写真 `players.card_image_url`〔`20260928000007`〕、測定結果の表示、カード画像のダウンロード・LINE共有〔Web Share API〕を実装〔ADR-0074〕）。前回更新 2026-09-29（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 APPROVE_WITH_WARNINGS、2回目 APPROVE〕。身体測定・体力測定〔F-STAT-001 / 002〕: 測定結果の修正・削除、体力測定の最新結果〔7種目・4列×2行・前回との差分〕・グラフ・履歴の7種目表示、シャトルランを「回」の整数に。RLS の書き込み6ポリシーに在籍条件と選手の所属チームの一致を追加〔ADR-0073、`20260928000006`〕）。前回更新 2026-09-28 第8弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 APPROVE_WITH_WARNINGS、2回目 APPROVE〕。予定〔F-CAL-001〜004〕: 場所・集合場所の地図リンク〔`events.location_map_url` / `meeting_place_map_url`〕、終了時間「未定」〔`end_at = NULL`〕、作成時からの画像添付〔練習なしを除く全種別〕、出欠締切の廃止、ホームのアイコン色と種別バッジを `EVENT_TYPE_COLORS` に統一〔ADR-0072、`20260928000005`〕）
+> 最終更新: 2026-10-04（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 APPROVE_WITH_WARNINGS、2回目 APPROVE〕。選手の課題〔F-STAT-006〕を新規実装: 監督・コーチが選手ごとに課題を登録・コメント追加・クリア、監督・コーチとその選手の保護者が閲覧。`player_tasks` / `player_task_comments`〔`20261004000001`〕、ADR-0075）。前回更新 2026-09-29 第4弾（`main` 直接コミット。マイ選手カード〔F-KIDS-001〕をスマホの1画面にスクロールなしで収まる大きさに: 表示領域の高さから幅を逆算、バッジは写真の左下にアイコン、測定結果の表を詰め、画像化の倍率を表示幅から計算〔ADR-0074 に注記〕）。前回更新 2026-09-29 第3弾（`main` 直接コミット。マイ選手カード〔F-KIDS-001〕のカード写真で、アイコン画像と同じ切り抜き画面〔`ImageCropper`、2:3〕を使うようにした。中央の自動切り抜きを廃止〔ADR-0074 に注記〕）。前回更新 2026-09-29 第2弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 REQUEST_CHANGES、2回目 APPROVE〕。マイ選手カード〔F-KIDS-001〕を縦長写真のトレーディングカード型に: カード専用写真 `players.card_image_url`〔`20260928000007`〕、測定結果の表示、カード画像のダウンロード・LINE共有〔Web Share API〕を実装〔ADR-0074〕）。前回更新 2026-09-29（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 APPROVE_WITH_WARNINGS、2回目 APPROVE〕。身体測定・体力測定〔F-STAT-001 / 002〕: 測定結果の修正・削除、体力測定の最新結果〔7種目・4列×2行・前回との差分〕・グラフ・履歴の7種目表示、シャトルランを「回」の整数に。RLS の書き込み6ポリシーに在籍条件と選手の所属チームの一致を追加〔ADR-0073、`20260928000006`〕）。前回更新 2026-09-28 第8弾（`main` 直接コミット。reviewer による純粋 APPROVE〔反復2回: 1回目 APPROVE_WITH_WARNINGS、2回目 APPROVE〕。予定〔F-CAL-001〜004〕: 場所・集合場所の地図リンク〔`events.location_map_url` / `meeting_place_map_url`〕、終了時間「未定」〔`end_at = NULL`〕、作成時からの画像添付〔練習なしを除く全種別〕、出欠締切の廃止、ホームのアイコン色と種別バッジを `EVENT_TYPE_COLORS` に統一〔ADR-0072、`20260928000005`〕）
 > ⚠️ 2026-09-10〜2026-09-13 の変更（イベント添付画像・Web Push 通知・出欠の役割チェック〔スコアラー／救護係／投球数カウント〕・イベント作成と連絡投稿の権限拡大・大会名／試合別背番号・相手打席の記録・ポジション交換）は doc-updater を通していないため、本表・CHANGELOG に未反映の項目が残っている（マイグレーション一覧は `docs/ARCHITECTURE.md` 5章にバックフィル済み）
 > 仕様書バージョン: v3.0
 
@@ -26,7 +26,7 @@
 | カレンダー | 4 | 0 | 0 | 0 | 0 | 4 | 100% |
 | 連絡 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | スコアブック | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
-| 成績・成長 | 4 | 0 | 0 | 0 | 1 | 4 | 100% |
+| 成績・成長 | 5 | 0 | 0 | 0 | 1 | 5 | 100% |
 | ランキング | 2 | 0 | 0 | 0 | 0 | 2 | 100% |
 | キッズ機能 | 9 | 0 | 0 | 0 | 0 | 9 | 100% |
 | アルバム | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
@@ -34,7 +34,7 @@
 | チーム間連携 | 5 | 0 | 0 | 0 | 0 | 5 | 100% |
 | 通知 | 3 | 0 | 0 | 0 | 0 | 3 | 100% |
 | ショップ | 6 | 0 | 0 | 0 | 1 | 6 | 100% |
-| **合計** | **60** | **0** | **0** | **0** | **2** | **60** | **100%** |
+| **合計** | **61** | **0** | **0** | **0** | **2** | **61** | **100%** |
 
 ※ スコープ外（進捗率の母数から除外）:
 - **F-STAT-003（打撃成績）** — 中核要件「スコアブック解析データからのAI自動集計」が将来対応のため機能単位で除外。試合ごとの手動入力・集計は実装済み（`src/lib/utils/baseball.ts` に計算ロジックを共通化済み）
@@ -101,6 +101,7 @@
 | F-STAT-003 | 打撃成績 | ➖ スコープ外 | `src/app/(main)/players/[playerId]/page.tsx`、`src/app/(main)/games/[gameId]/stats/page.tsx`、`src/lib/utils/baseball.ts` | 試合ごとの手動入力・集計は実装済み（計算ロジックは `baseball.ts` に共通化済み）。中核要件「スコアブック解析データからのAI自動集計」は将来対応のため、機能単位で進捗率の母数から除外 |
 | F-STAT-004 | 守備・投手成績 | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/lib/utils/baseball.ts` | 守備率・防御率（7回制）・WHIP を共通関数（`aggregatePlayerStats` 等）で集計・表示 |
 | F-STAT-005 | 成長ダッシュボード | ✅ 実装済 | `src/app/(main)/players/[playerId]/page.tsx`、`src/components/features/PlayerPhotoUpload.tsx` | レーダーチャート・打撃/体力指標・閲覧権限制御対応。編集できる人には顔写真を `PlayerPhotoUpload` で表示し、写真のタップで全画面表示（元の写真を署名URLで表示、黒背景）。写真が未設定のときは操作できない。写真の変更は「写真を変更／写真を設定」ボタンからのみ（2026-09-26、ADR-0063） |
+| F-STAT-006 | 選手の課題 | ✅ 実装済 | `src/app/(main)/players/[playerId]/tasks/page.tsx`、`src/app/(main)/players/[playerId]/page.tsx`（「課題」ボタン・「取り組み中の課題」セクション）、`src/components/features/player-tasks/open-tasks-section.tsx`・`task-card.tsx`・`char-counter.tsx`、`src/lib/supabase/queries/player-tasks.ts`（`getPlayerTasks` / `getOpenPlayerTasks` / `createPlayerTask` / `clearPlayerTask` / `addPlayerTaskComment` / `getMyPlayerTaskAccess` / `PLAYER_TASK_MAX_LENGTH`）、`src/lib/utils/player-tasks.ts`、`src/lib/utils/roles.ts`（`canManagePlayerTasksRole`）、`src/hooks/usePermission.ts`（`canManagePlayerTasks`）、`supabase/migrations/20261004000001_player_tasks.sql` | 2026-10-04 新規。監督・コーチ（在籍中。`is_admin` だけでは不可）が選手ごとに課題を登録し、未クリアの課題にコメントを追加し、クリアにする（登録者本人でなくても可）。閲覧は監督・コーチと、その選手に `user_children` で紐づく在籍中の保護者だけで、それ以外には課題ボタン・セクションを出さない（課題画面は「権限がありません」）。成長ダッシュボードに件数バッジ付きの「課題」ボタンと「取り組み中の課題」（新しい順、本文2行、登録者・役割・登録日、コメント件数。タップで課題画面の該当カードへ）。課題画面は「取り組み中」「クリア済み」のタブ（件数表示）、`#task-<id>` で該当タブに切り替えてスクロール。課題・コメントとも「名前（役割）・日時」を表示し、取得できない人は「退会したメンバー」。本文は1〜1000文字（文字数カウンタ）。削除・編集・クリアの取り消しは不可。登録日時・クリア日時はトリガで DB の `now()` に固定。テーブル未作成などで取得に失敗しても、ダッシュボードは課題セクションだけのエラー表示に留める（ADR-0075） |
 
 ### 3.6 ランキング
 

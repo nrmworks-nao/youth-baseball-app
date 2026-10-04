@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-04（選手の課題）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning: `created_at` をクライアントが指定できる／スマホの固定ヘッダーにスクロール先のカード上端が隠れる。軽微: 不正なハッシュでページ全体がエラー／クリア失敗時に文字数の文言〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261004000001_player_tasks.sql`（**本番は push 前に適用すること**）。ADR-0075。
+
+### Added
+
+- **選手の課題**（F-STAT-006、`src/app/(main)/players/[playerId]/tasks/page.tsx`）: 監督・コーチが選手ごとに課題を登録し、途中経過のコメントを追加し、達成したらクリアにする。クリア済みの課題とコメントも閲覧できる
+  - 登録・コメント追加（未クリアの課題のみ）・クリア（登録者本人でなくても可）は在籍中の監督・コーチだけ。チーム管理者（`is_admin`）であることは条件にしない（`usePermission.canManagePlayerTasks`、`roles.ts` の `canManagePlayerTasksRole`）
+  - 閲覧は在籍中の監督・コーチと、その選手に `user_children` で紐づく在籍中の保護者だけ。それ以外の人には課題ボタン・セクションを出さず、課題画面を直接開くと「権限がありません」
+  - 「取り組み中」「クリア済み」のタブ（件数表示）。取り組み中は登録の新しい順、クリア済みはクリアの新しい順、コメントは古い順。課題・コメントとも「名前（役割）・日時（YYYY/M/D H:mm）」を表示し、クリア済みは「クリア: 名前（役割）・日時」とチェックアイコン付きの「クリア」バッジ。取得できない人は「退会したメンバー」、在籍中でない人は名前だけ
+  - 「+ 課題を登録」とコメント入力欄に「xxx / 1000」の文字数カウンタ。クリアは確認ダイアログ（「この課題をクリアにしますか？クリア後はコメントを追加できません。」）。成功したら一覧を読み込み直し、完了を3秒表示
+  - `#task-<id>` で開くと該当のタブに切り替えてカードまでスクロールする（スマホの固定ヘッダーの分は `scroll-mt-32` で空ける。不正なハッシュは無視）
+- **成長ダッシュボードの課題表示**（F-STAT-005 / 006、`src/app/(main)/players/[playerId]/page.tsx`、`src/components/features/player-tasks/open-tasks-section.tsx`）: 閲覧できる人にだけ、ヘッダーに「課題」ボタン（取り組み中の件数バッジ）と、プロフィールの直後に「取り組み中の課題」（新しい順、本文2行、登録者・役割・登録日、コメント件数。タップで課題画面の該当カードへ）を表示。0件なら「取り組み中の課題はありません」。取得中はスケルトン。取得に失敗してもダッシュボードの他の表示は壊れない
+- **DB**（`supabase/migrations/20261004000001_player_tasks.sql`）: `player_tasks`（本文1〜1000文字、`cleared_at` / `cleared_by` は両方 NULL か両方 NULL 以外）と `player_task_comments`。RLS は上の権限と同じ条件で、`player_tasks` の UPDATE はクリア専用、両テーブルとも DELETE（コメントは UPDATE も）のポリシーなし。トリガでクリア以外の列の変更・クリア済みの課題の更新を拒否し、`created_at`（両テーブル）と `cleared_at` を DB の `now()` に固定する。`created_by` / `cleared_by` は `users` への FK（ON DELETE 指定なし）。冪等
+- クエリ `src/lib/supabase/queries/player-tasks.ts`（`getPlayerTasks` / `getOpenPlayerTasks` / `createPlayerTask` / `clearPlayerTask` / `addPlayerTaskComment` / `getMyPlayerTaskAccess` / `toPlayerTaskErrorMessage`、`PLAYER_TASK_MAX_LENGTH`）、型 `PlayerTask` / `PlayerTaskComment`（`src/types/index.ts`）、日時の表示 `formatJstDateTimeCompact` / `formatJstDateCompact`（`src/lib/utils/datetime.ts`）
+
+### 確認
+
+- ローカルの PostgreSQL 16 でマイグレーションを2回続けて適用できること、権限の組み合わせ（監督・コーチ・その選手の保護者・他の選手の保護者・会長〔is_admin〕・会計・退団したコーチ／保護者・他チームのコーチ × 閲覧・登録・コメント・クリア・編集・削除）が表のとおりになること、クリア済みの課題へのコメント・再クリア・クリアの取り消し・本文の変更が拒否されること、`created_at` / `cleared_at` に過去の日時を指定しても現在時刻になることを確認
+- `npx tsc --noEmit`・`npm run lint`・`npm run build` が通ることを確認
+
 ## [Unreleased] - 2026-09-29 第4弾（マイ選手カードをスマホの1画面に収まる大きさに）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。DB 変更なし。ADR-0074 に注記。 レビュー: #1 APPROVE_WITH_WARNINGS（幅のインラインスタイル）→ #2 APPROVE（Blocker / Critical / Warning 0件）。

@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-10-04（選手の課題〔F-STAT-006〕。2 のディレクトリ構成に `players/[playerId]/tasks/`・`components/features/player-tasks/`・`queries/player-tasks.ts`・`utils/player-tasks.ts`、3.2 に「選手の課題の閲覧・登録・クリア」、4 に `player_tasks` / `player_task_comments`、5 に `20261004000001_player_tasks.sql`、7.2 に `is_admin` を含めない権限の例外、7.4 に課題の閲覧範囲を追記。ADR-0075）。前回更新 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -45,6 +45,7 @@ youth-baseball-app/
 │   │   │   │   ├── [gameId]/live/       # ライブスコアブック入力（F-SCR-004）
 │   │   │   │   └── [gameId]/scoresheet/ # スコアシート表示（F-SCR-004）
 │   │   │   ├── players/         # 選手成績・成長記録
+│   │   │   │   └── [playerId]/tasks/ # 選手の課題（取り組み中／クリア済み、登録・コメント・クリア。F-STAT-006、ADR-0075）
 │   │   │   ├── ranking/         # ランキング
 │   │   │   ├── kids/            # キッズ機能
 │   │   │   │   └── best-plays/  # ベストプレー集（自動ピックアップ + 手動追加、F-KIDS-009）
@@ -89,6 +90,7 @@ youth-baseball-app/
 │   │       ├── kids/            # キッズ機能（PlayerCard.tsx〔図鑑のカード〕、trading-player-card.tsx〔マイ選手カードの縦長トレーディングカード、ADR-0074〕、card-rank-config.ts〔ランク別の見た目 RANK_CONFIG。両カードで共用〕等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
 │   │       ├── measurements/    # 身体測定・体力測定（F-STAT-001/002、ADR-0073）: 入力フォーム（measurement-form.tsx・fitness-record-form.tsx〔新規記録と修正で共用〕）、削除の確認（delete-record-dialog.tsx）、履歴の行（record-history-row.tsx〔修正できる人だけ押せる行〕）、体力測定の最新結果（fitness-latest-grid.tsx〔7種目・4列×2行〕）・推移グラフ（fitness-trend-charts.tsx）・履歴（fitness-history-table.tsx〔7列・表の中だけ横スクロール〕）
+│   │       ├── player-tasks/    # 選手の課題（F-STAT-006、ADR-0075）: 成長ダッシュボードの「取り組み中の課題」（open-tasks-section.tsx）、課題画面のカード（task-card.tsx〔コメント入力・クリアボタン付き〕）、文字数カウンタ（char-counter.tsx）
 │   │       ├── ranking/         # ランキングの選手ごとの成績の内訳カード（ranking-breakdown-card.tsx、F-RANK-001）
 │   │       ├── PlayerAvatar.tsx
 │   │       └── PlayerPhotoUpload.tsx
@@ -118,6 +120,7 @@ youth-baseball-app/
 │   │   │       ├── kids.ts
 │   │   │       ├── members.ts
 │   │   │       ├── notifications.ts
+│   │   │       ├── player-tasks.ts # 選手の課題（getPlayerTasks / getOpenPlayerTasks / createPlayerTask / clearPlayerTask / addPlayerTaskComment / getMyPlayerTaskAccess、PLAYER_TASK_MAX_LENGTH）
 │   │   │       ├── players.ts
 │   │   │       ├── posts.ts
 │   │   │       ├── product-requests.ts
@@ -365,6 +368,30 @@ youth-baseball-app/
       再タップでも開けなければダウンロード
     非対応ならダウンロードして「画像を保存しました。LINE で送ってください」
 ```
+
+#### 選手の課題の閲覧・登録・クリア（F-STAT-006、ADR-0075）
+
+```
+成長ダッシュボード /players/[playerId]
+  → getPlayer → getMyPlayerTaskAccess(user, player, player.team_id)
+      （選手のチームでの在籍中の役割 + user_children の紐づけ。失敗したら課題の表示自体を出さない）
+  → 監督・コーチ（canManagePlayerTasks）またはその選手の保護者なら
+      getOpenPlayerTasks（未クリア・新しい順・コメント件数）
+      → ヘッダーの「課題」ボタン（件数バッジ）と「取り組み中の課題」セクション
+      （取得失敗はセクション内のエラー表示だけ。取得中はスケルトン）
+
+課題画面 /players/[playerId]/tasks
+  → 同じ判定。閲覧権限がなければ「権限がありません」
+  → getPlayerTasks（全課題 + 登録者・クリア者・コメント〔古い順〕）
+      役割ラベルは team_members（在籍中）を user_id で引き当て、getRoleLabel で表示
+  → 「取り組み中」「クリア済み」のタブ。#task-<id> なら該当タブに切り替えてスクロール
+  → 監督・コーチ: createPlayerTask / addPlayerTaskComment / clearPlayerTask（確認ダイアログ）
+      → 成功したら getPlayerTasks で読み込み直す
+```
+
+- 書き込みはすべてクライアントから RLS 越しに行う（API Route は使わない）。登録者・投稿者・クリア者はログイン中のユーザーで、RLS が `auth.uid()` と一致することを要求する
+- 日時（`created_at` / `cleared_at`）はトリガで DB の `now()` に上書きされるため、クライアントの時刻は表示に影響しない
+- クリアは `.is("cleared_at", null)` 付きの UPDATE で、0 行（別の人が先にクリアした等）ならエラーにする。クリア済みの課題へのコメントは RLS で 42501 になり、「すでにクリア済みか、追加する権限がありません」と表示する
 
 #### 連絡投稿の作成・編集・削除と画像添付（F-COM-001）
 
@@ -849,6 +876,8 @@ DB 側の表記ゆれ解消:
 | `player_game_stats` | 選手の試合成績 | Phase 3 |
 | `player_measurements` | 身体測定記録。RLS: SELECT は監督・コーチ・チーム管理者（チーム内）と保護者（自分の子）。INSERT / UPDATE / DELETE は、在籍中の director / coach / `is_admin`、または在籍中の保護者の自分の子（`user_children` と `team_members` を JOIN し、紐づけのチーム = 記録の `team_id`）で、かつ選手の所属チーム = 記録の `team_id`（`EXISTS … players`）。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073） | Phase 3 |
 | `player_fitness_records` | 体力測定記録（`(player_id, measured_at)` の一意制約あり。一括入力の UPSERT で使用）。種目ごとの列（`sprint_50m` / `throw_distance` / `standing_jump` / `sit_ups` / `shuttle_run` / `flexibility` / `grip_strength`）。RLS: SELECT はチームメンバー全員。INSERT / UPDATE / DELETE は在籍中の director / coach / `is_admin` だけ（保護者は不可）で、かつ選手の所属チーム = 記録の `team_id`。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073）。一括入力 API は service_role で RLS を通らず、API 側で同じ条件を確認する | Phase 3 |
+| `player_tasks` | 選手の課題（F-STAT-006）。本文1〜1000文字、`cleared_at` / `cleared_by` は両方 NULL か両方 NULL 以外。`created_by` / `cleared_by` は `users` への FK（ON DELETE 指定なし。アプリに `users` 行の削除経路がないため）。RLS: SELECT は在籍中の director / coach と、`user_children` でその選手に紐づく（紐づけのチーム = 課題の `team_id`）在籍中のメンバー。INSERT は本人を登録者とし在籍中の director / coach・同じチームの選手・未クリア。UPDATE はクリア専用（USING: 在籍中の director / coach かつ未クリア、WITH CHECK: `cleared_by = auth.uid()`）。DELETE なし。`is_admin` は条件にしない。トリガ `player_tasks_guard_update`（クリア以外の列の変更・クリア済みの更新を拒否し、`cleared_at` を `now()` に）と `player_tasks_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075） | 追加（2026-10-04） |
+| `player_task_comments` | 選手の課題へのコメント（F-STAT-006）。本文1〜1000文字。RLS: SELECT は親の課題が見える人（`player_tasks` の RLS に委ねる）。INSERT は本人を投稿者とし在籍中の director / coach・同じチームの未クリアの課題。UPDATE / DELETE なし。トリガ `player_task_comments_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075） | 追加（2026-10-04） |
 | `badge_definitions` | バッジ定義（プリセット + カスタム） | Phase 4 |
 | `player_badges` | 選手のバッジ獲得記録 | Phase 4 |
 | `player_milestones` | 成長マイルストーン | Phase 4 |
@@ -973,6 +1002,7 @@ DB 側の表記ゆれ解消:
 | `20260928000005_events_map_urls_and_deadline.sql` | 予定の地図リンクと出欠締切の廃止（ADR-0072）。`events` に `location_map_url` / `meeting_place_map_url`（TEXT、NULL 可）を追加し、CHECK 制約 `events_location_map_url_format` / `events_meeting_place_map_url_format`（2000文字以下・空白/制御文字なし・https の Google マップのホストに限る正規表現〔`~*`〕。ホストの直後は `/` `?` `#` か末尾）を張る。`rsvp_deadline` の既存の値を NULL にし、COMMENT で廃止と明記（列は残す。旧アプリとの切り替えの間の保存が失敗しないよう `IS NULL` の CHECK は入れない）。`end_at` は DB の変更不要で COMMENT（NULL = 未定）だけ追加。RLS の変更なし。冪等。本番はユーザーの確認後に Claude が `apply_migration` で適用済み（maps.google.co.jp を追加した後）。アプリの push 後に `rsvp_deadline` を NULL にする UPDATE を再実行する予定 |
 | `20260928000006_player_measurements_update_delete_policies.sql` | 身体測定・体力測定の書き込みポリシーの作り直し（ADR-0073、案B）。`player_measurements` / `player_fitness_records` の INSERT / UPDATE / DELETE / ALL のポリシーを `pg_policies` から名前に依存せず全削除し、INSERT / UPDATE / DELETE の6本を再作成（SELECT は変更なし）。6本すべてに、選手の所属チームと記録の `team_id` の一致（`EXISTS (SELECT 1 FROM players p WHERE p.id = <表>.player_id AND p.team_id = <表>.team_id)`）と実行者の在籍（`is_active = true`）を必須にし、UPDATE は USING と WITH CHECK の両方にかける。身体測定は director / coach / `is_admin` または保護者の自分の子（`user_children` と `team_members` を JOIN）、体力測定は director / coach / `is_admin` だけ。以前は DELETE のポリシーがなく、UPDATE に WITH CHECK がなかった（退団者の書き込み・保護者の `team_id` 付け替え・監督・コーチの `player_id` 書き換えが可能だった）。冪等。本番はユーザーの確認後に Claude が `apply_migration` で適用済み（2026-09-29） |
 | `20260928000007_players_card_image_url.sql` | マイ選手カード専用の写真（ADR-0074）。`players.card_image_url`（TEXT、NULL 可）を追加し COMMENT を付ける。`card_photo_url`（アイコン画像）は変更なし。RLS の変更なし（書き込みは既存の `players` UPDATE ポリシーと `avatars` の INSERT / UPDATE ポリシーで許可される。本番の `pg_policies` で確認済み）。冪等（`ADD COLUMN IF NOT EXISTS`）。本番適用済み（2026-09-29） |
+| `20261004000001_player_tasks.sql` | 選手の課題（F-STAT-006、ADR-0075）。`player_tasks` / `player_task_comments` を作成（`CREATE TABLE IF NOT EXISTS`）し、RLS（SELECT / INSERT、`player_tasks` のクリア専用 UPDATE。DELETE なし）と、トリガ（`player_tasks_guard_update`: クリア以外の変更・クリア済みの更新を拒否し `cleared_at` を `now()` に。`player_tasks_set_created_at`: 両テーブルの `created_at` を `now()` に）を設定する。冪等（ポリシー・トリガは DROP IF EXISTS → CREATE）。**本番は push 前に適用する**（未適用の環境では、成長ダッシュボードの「取り組み中の課題」が「課題を読み込めませんでした」、課題画面が「課題の取得に失敗しました」になる。ダッシュボードの他の表示は影響を受けない） |
 
 ---
 
@@ -1022,6 +1052,7 @@ DB 側の表記ゆれ解消:
 - `team_members.is_admin`（チーム管理者）は DB トリガ `sync_is_admin_team_members` が `is_active AND (役員 OR is_admin_manual)` に自動計算する実効フラグで、アプリから直接更新しない。役員以外への付与・解除は `is_admin_manual` を更新する。在籍中のチーム管理者が0人になる UPDATE は `guard_last_admin_team_members` が拒否する（ADR-0069）
 - サイト管理者（`platform_admins`、判定は `is_site_admin()`）はチームに属さない全チーム横断の権限で、チーム管理者（`team_members.is_admin`）とは別。全チーム共通のデータ（ショップの商品・カテゴリ・画像・購入リンクと `team-assets` の `shop/` パス）の書き込みはサイト管理者だけに許し、「いずれかのチームのチーム管理者」を条件にしない（チームの役員が全チーム共通のデータを書き換えられるのを防ぐ）。サイト管理者の登録は SQL Editor からのみ行い、アプリからは書き込めない（ADR-0070）
 - サイト管理者が全チーム分を一覧する必要があり、他チームの `users` / `teams` の列（表示名・チーム名）も要る場合は、`users` / `teams` の RLS をサイト管理者向けに広げない（email / phone などの個人情報まで全チーム分見えてしまうため）。SECURITY DEFINER の DB 関数で、関数内で `is_site_admin()` を判定し（サイト管理者以外は 42501）、一覧に必要な列だけを返す。EXECUTE は authenticated のみにする（`get_product_requests_for_site_admin()`。ADR-0071）
+- 例外: 選手の課題（`player_tasks` / `player_task_comments`）は `permission_group` だけで判定し、`is_admin` を条件にしない（`usePermission.canManagePlayerTasks` は `hasPermission` を使わず `roles.ts` の `canManagePlayerTasksRole` で director / coach だけを見る。RLS も is_admin の枝を持たない。ADR-0075）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
 
 ### 7.3 環境変数管理
@@ -1047,6 +1078,7 @@ DB 側の表記ゆれ解消:
 - `players.is_active = false` は「退団済み」と「承認制チームの承認待ちで新規作成された選手」の二義を持つ（`players` に `team_members.left_at` 相当の列がないため）。紐づけUI側で承認待ちメンバー（`team_members.is_active = false AND left_at IS NULL`）に紐づく選手を pending として区別し、紐づけの追加・変更・解除を不可にすることで、承認待ちの紐づけ誤解除による承認API（`user_children` 起点で選手を有効化）の孤児データ化を防止した（ADR-0034）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
 - マイ選手カード（F-KIDS-001）の写真は同じ `avatars` バケットの `{teamId}/{playerId}-card.jpg` に、canvas で描き直した JPEG（EXIF なし）として保存する。カード画像（PNG）のダウンロード・共有は端末内で作り、Web Share API のファイル共有で OS の共有シートに渡す（LIFF の shareTargetPicker や公開 URL の共有は使わない）。操作できるのはその子の保護者と管理者（`is_admin` / 副会長）だけ（ADR-0074）
+- 選手の課題（`player_tasks` / `player_task_comments`、F-STAT-006）は、在籍中の監督・コーチと、その選手に `user_children` で紐づく在籍中の保護者だけが閲覧できる（他の選手の保護者・会長・会計・チーム管理者だけの人は不可）。画面でも閲覧権限がない人には課題ボタン・セクションを出さない（ADR-0075）
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
 - 連絡投稿の添付画像（`post-images`）は public バケットのままのため、URL を知る第三者は閲覧できる（private 化は残課題）。子供が写り込む可能性を踏まえ、アップロード前に `stripExif` で EXIF/GPS を除去し、書き込みは在籍中かつ投稿権限のあるロールに限定して「投稿機能を持たないロールが公開URL領域に任意ファイルを設置する」経路を塞いでいる（`20260831000002`、ADR-0035）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
