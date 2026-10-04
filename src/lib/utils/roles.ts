@@ -100,11 +100,18 @@ export const isOfficerRole = (permissionGroup: string | null): boolean =>
   !!permissionGroup && (OFFICER_ROLES as readonly string[]).includes(permissionGroup);
 
 /**
- * 選手の課題（player_tasks）の登録・コメント追加・クリア権限
+ * 選手の課題（player_tasks）の登録・コメント追加・クリア権限（編集・削除は加えて登録者本人であること）
  *
- * 在籍中の監督(director)・コーチ(coach)のみ。チーム管理者（is_admin）だけでは不可のため isAdmin は見ない。
+ * 選手のチームに在籍中（permissionGroup が null でない）で、監督(director)・コーチ(coach)、
+ * またはサイト管理者（platform_admins。useSiteAdmin / DB の public.is_site_admin()）。
+ * チーム管理者（team_members.is_admin）だけでは不可のため isAdmin は見ない。
+ * サイト管理者でも、そのチームに在籍していなければ不可（permissionGroup が null）。
  * usePermission.canManagePlayerTasks / RLS の player_tasks_insert・player_tasks_update_clear・
- * player_task_comments_insert（20261004000001）と条件を一致させること。
+ * player_tasks_update_edit・player_tasks_delete・player_task_comments_insert（20261004000002）と条件を一致させること。
  */
-export const canManagePlayerTasksRole = (permissionGroup: string | null): boolean =>
-  permissionGroup === "director" || permissionGroup === "coach";
+export const canManagePlayerTasksRole = (
+  permissionGroup: string | null,
+  isSiteAdmin: boolean = false
+): boolean =>
+  permissionGroup !== null &&
+  (permissionGroup === "director" || permissionGroup === "coach" || isSiteAdmin);

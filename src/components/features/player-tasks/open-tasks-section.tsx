@@ -14,7 +14,7 @@ interface OpenTasksSectionProps {
   error: string | null;
 }
 
-/** 選手ダッシュボードの「取り組み中の課題」セクション（監督・コーチ・その選手の保護者のみに表示する） */
+/** 選手ダッシュボードの「取り組み中の課題」セクション（監督・コーチ・サイト管理者・その選手の保護者のみに表示する） */
 export function OpenTasksSection({ playerId, tasks, error }: OpenTasksSectionProps) {
   const tasksHref = `/players/${playerId}/tasks`;
 

@@ -16,11 +16,14 @@ export const INTER_TEAM_PERMISSION_GROUPS: PermissionGroup[] = ["director", "pre
 /**
  * 権限チェック用フック
  * permission_group で役割判定、is_admin でチーム管理者判定を行う
- * チーム内の権限判定専用。サイト管理者（全チーム横断。ショップ管理など）の判定は useSiteAdmin を使う
+ * チーム内の権限判定専用。サイト管理者（全チーム横断。ショップ管理など）の判定は useSiteAdmin を使う。
+ * サイト管理者にも与える権限（現状は canManagePlayerTasks のみ）は、useSiteAdmin の結果を
+ * isSiteAdminFlag に渡して判定する（チーム管理者の isAdminFlag とは別。混同しないこと）。
  */
 export function usePermission(
   currentPermission: PermissionGroup | null,
-  isAdminFlag: boolean = false
+  isAdminFlag: boolean = false,
+  isSiteAdminFlag: boolean = false
 ) {
   // 指定された権限グループのいずれかに該当するかチェック
   // チーム管理者（is_admin）は全権限を持つ
@@ -142,11 +145,11 @@ export function usePermission(
     return canManagePlayersRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
 
-  // 選手の課題の登録・コメント・クリア権限（監督・コーチのみ。is_admin だけでは不可）
-  // 条件は roles.ts に集約（RLS の 20261004000001 と一致させる）
+  // 選手の課題の登録・コメント・クリア権限（在籍中の監督・コーチ・サイト管理者。is_admin だけでは不可）
+  // 編集・削除は加えて登録者本人であること。条件は roles.ts に集約（RLS の 20261004000002 と一致させる）
   const canManagePlayerTasks = useCallback((): boolean => {
-    return canManagePlayerTasksRole(currentPermission);
-  }, [currentPermission]);
+    return canManagePlayerTasksRole(currentPermission, isSiteAdminFlag);
+  }, [currentPermission, isSiteAdminFlag]);
 
   // 権限レベルの取得（数値が小さいほど強い権限）
   const getPermissionLevel = useCallback((): number => {

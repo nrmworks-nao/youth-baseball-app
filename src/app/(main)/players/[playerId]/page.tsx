@@ -22,6 +22,7 @@ import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 import { OpenTasksSection } from "@/components/features/player-tasks/open-tasks-section";
 import { usePermission } from "@/hooks/usePermission";
+import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import {
   getMyPlayerTaskAccess,
   getOpenPlayerTasks,
@@ -65,13 +66,15 @@ export default function PlayerDashboardPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState<Partial<Player>>({});
   const [isSaving, setIsSaving] = useState(false);
-  // 選手の課題（監督・コーチ・この選手の保護者のみ。取得に失敗してもダッシュボードの他の表示は壊さない）
+  // 選手の課題（監督・コーチ・サイト管理者・この選手の保護者のみ。取得に失敗してもダッシュボードの他の表示は壊さない）
   const [taskAccess, setTaskAccess] = useState<PlayerTaskAccess | null>(null);
   const [openTasks, setOpenTasks] = useState<PlayerTask[] | null>(null);
   const [openTasksError, setOpenTasksError] = useState<string | null>(null);
+  const { isSiteAdmin } = useSiteAdmin();
   const { canManagePlayerTasks } = usePermission(
     taskAccess?.permissionGroup ?? null,
-    taskAccess?.isAdmin ?? false
+    taskAccess?.isAdmin ?? false,
+    isSiteAdmin
   );
   const canViewTasks =
     taskAccess !== null && (canManagePlayerTasks() || taskAccess.isGuardian);
@@ -514,7 +517,7 @@ export default function PlayerDashboardPage() {
           </Card>
         )}
 
-        {/* 取り組み中の課題（監督・コーチ・この選手の保護者のみ） */}
+        {/* 取り組み中の課題（監督・コーチ・サイト管理者・この選手の保護者のみ） */}
         {canViewTasks && (
           <OpenTasksSection
             playerId={playerId}

@@ -845,6 +845,8 @@ export interface PlayerTask {
   content: string;
   created_by: string;
   created_at: string;
+  /** 本文を最後に編集した日時（未編集は null）。クリアでは変わらない */
+  updated_at: string | null;
   cleared_by: string | null;
   cleared_at: string | null;
   /** 登録者（取得できない場合は null） */

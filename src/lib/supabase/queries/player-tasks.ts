@@ -10,9 +10,10 @@ import type {
 /**
  * 選手の課題（player_tasks / player_task_comments）のクエリ。
  *
- * 権限は RLS（20261004000001_player_tasks.sql）で制限される:
- * - 登録・コメント追加・クリア: 在籍中の監督・コーチのみ（is_admin だけでは不可）
- * - 閲覧: 在籍中の監督・コーチと、その選手に紐づく在籍中の保護者
+ * 権限は RLS（20261004000001_player_tasks.sql・20261004000002_player_tasks_edit_delete_admin.sql）で制限される:
+ * - 登録・コメント追加・クリア: 在籍中の監督・コーチ・サイト管理者（チーム管理者 is_admin だけでは不可）
+ * - 本文の編集（未クリアのみ）・削除（クリア済みも可）: 上の条件を満たす登録者本人のみ
+ * - 閲覧: 在籍中の監督・コーチ・サイト管理者と、その選手に紐づく在籍中の保護者
  */
 
 /** 課題・コメントの最大文字数（DB の CHECK 制約と同じ値。UI の入力上限とカウンタにも使う） */
@@ -44,7 +45,7 @@ function isPermissionGroup(value: unknown): value is PermissionGroup {
  */
 const USER_SUMMARY_COLUMNS = "id, display_name, avatar_url";
 const TASK_COLUMNS =
-  "id, team_id, player_id, content, created_by, created_at, cleared_by, cleared_at";
+  "id, team_id, player_id, content, created_by, created_at, updated_at, cleared_by, cleared_at";
 const TASK_USERS_SELECT =
   `creator:users!player_tasks_created_by_fkey(${USER_SUMMARY_COLUMNS}), ` +
   `clearer:users!player_tasks_cleared_by_fkey(${USER_SUMMARY_COLUMNS})`;
@@ -110,6 +111,7 @@ function toTask(row: TaskRow, roles: Map<string, PermissionGroup>): PlayerTask {
     content: row.content,
     created_by: row.created_by,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? null,
     cleared_by: row.cleared_by,
     cleared_at: row.cleared_at,
     creator: row.creator ?? null,
@@ -203,11 +205,25 @@ export async function createPlayerTask(input: {
   if (error) throw error;
 }
 
-/** 課題がすでにクリア済み・見えない・権限がないときのエラー */
+/** 0 行更新・0 行削除になった操作の種類 */
+export type PlayerTaskNotUpdatedAction = "clear" | "edit" | "delete";
+
+const NOT_UPDATED_MESSAGES: Record<PlayerTaskNotUpdatedAction, string> = {
+  clear: "課題をクリアにできませんでした",
+  edit: "課題を編集できませんでした",
+  delete: "課題を削除できませんでした",
+};
+
+/**
+ * 課題がすでにクリア済み・削除済み・見えない・権限がないため、更新・削除が 0 行になったときのエラー
+ */
 export class PlayerTaskNotUpdatedError extends Error {
-  constructor() {
-    super("課題をクリアにできませんでした");
+  readonly action: PlayerTaskNotUpdatedAction;
+
+  constructor(action: PlayerTaskNotUpdatedAction) {
+    super(NOT_UPDATED_MESSAGES[action]);
     this.name = "PlayerTaskNotUpdatedError";
+    this.action = action;
   }
 }
 
@@ -224,7 +240,36 @@ export async function clearPlayerTask(taskId: string): Promise<void> {
     .is("cleared_at", null)
     .select("id");
   if (error) throw error;
-  if (!data || data.length === 0) throw new PlayerTaskNotUpdatedError();
+  if (!data || data.length === 0) throw new PlayerTaskNotUpdatedError("clear");
+}
+
+/**
+ * 課題の本文を編集する（登録者本人・未クリアの課題のみ RLS とトリガで許可。updated_at は DB のトリガで now() になる）。
+ * クリア済み・削除済み・権限なしで 0 行更新になった場合は PlayerTaskNotUpdatedError を投げる。
+ */
+export async function updatePlayerTask(taskId: string, content: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("player_tasks")
+    .update({ content: content.trim() })
+    .eq("id", taskId)
+    .is("cleared_at", null)
+    .select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new PlayerTaskNotUpdatedError("edit");
+}
+
+/**
+ * 課題を削除する（登録者本人のみ RLS で許可。クリア済みも可。コメントは ON DELETE CASCADE で一緒に削除される）。
+ * 削除済み・権限なしで 0 行削除になった場合は PlayerTaskNotUpdatedError を投げる。
+ */
+export async function deletePlayerTask(taskId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("player_tasks")
+    .delete()
+    .eq("id", taskId)
+    .select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new PlayerTaskNotUpdatedError("delete");
 }
 
 /** 課題にコメントを追加する（投稿者はログイン中のユーザー。未クリアの課題のみ RLS で許可） */
@@ -292,28 +337,42 @@ export async function getMyPlayerTaskAccess(
 /** 課題の操作の失敗をユーザー向けのメッセージにする */
 export function toPlayerTaskErrorMessage(
   err: unknown,
-  action: "create" | "comment" | "clear"
+  action: "create" | "comment" | "clear" | "edit" | "delete"
 ): string {
   if (err instanceof PlayerTaskNotUpdatedError) {
+    if (err.action === "edit") {
+      return "この課題はクリア済みか削除されたため、編集できませんでした。画面を読み込み直してください。";
+    }
+    if (err.action === "delete") {
+      return "この課題はすでに削除されたか、削除する権限がありません。画面を読み込み直してください。";
+    }
     return "この課題はすでにクリア済みか、クリアにする権限がありません。画面を読み込み直してください。";
   }
-  // RLS 違反（権限なし・クリア済みの課題へのコメント）
+  // RLS 違反（権限なし・クリア済みの課題へのコメント）、トリガでの拒否（登録者本人以外による本文の編集）
   if (hasErrorCode(err, "42501")) {
     if (action === "comment") {
       return "コメントを追加できませんでした。この課題はすでにクリア済みか、追加する権限がありません。";
     }
+    if (action === "edit") {
+      return "この課題を編集する権限がありません。課題を編集できるのは登録した本人だけです。";
+    }
     return "この操作を行う権限がありません。";
   }
-  // CHECK 制約違反
+  // CHECK 制約違反・トリガでの拒否（check_violation）
   if (hasErrorCode(err, "23514")) {
-    // クリアでは入力がないため、文字数ではなく状態の変化（別の人が先にクリアした等）として案内する
+    // クリア・削除では入力がないため、文字数ではなく状態の変化（別の人が先にクリアした等）として案内する
     if (action === "clear") {
       return "この課題はクリアにできませんでした。画面を読み込み直してください。";
     }
-    // 登録・コメント: 空文字・文字数超過
+    if (action === "delete") {
+      return "この課題は削除できませんでした。画面を読み込み直してください。";
+    }
+    // 登録・コメント・編集: 空文字・文字数超過
     return `1〜${PLAYER_TASK_MAX_LENGTH}文字で入力してください。`;
   }
   if (action === "create") return "課題の登録に失敗しました。時間をおいて再度お試しください。";
   if (action === "comment") return "コメントの追加に失敗しました。時間をおいて再度お試しください。";
+  if (action === "edit") return "課題の編集に失敗しました。時間をおいて再度お試しください。";
+  if (action === "delete") return "課題の削除に失敗しました。時間をおいて再度お試しください。";
   return "クリアにできませんでした。時間をおいて再度お試しください。";
 }

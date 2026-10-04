@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import {
@@ -19,6 +19,7 @@ import {
 import { TaskCard } from "@/components/features/player-tasks/task-card";
 import { CharCounter } from "@/components/features/player-tasks/char-counter";
 import { usePermission } from "@/hooks/usePermission";
+import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayer } from "@/lib/supabase/queries/players";
 import {
@@ -26,9 +27,11 @@ import {
   addPlayerTaskComment,
   clearPlayerTask,
   createPlayerTask,
+  deletePlayerTask,
   getMyPlayerTaskAccess,
   getPlayerTasks,
   toPlayerTaskErrorMessage,
+  updatePlayerTask,
   type PlayerTaskAccess,
 } from "@/lib/supabase/queries/player-tasks";
 import type { Player, PlayerTask } from "@/types";
@@ -65,6 +68,8 @@ export default function PlayerTasksPage() {
   const playerId = params.playerId as string;
 
   const [player, setPlayer] = useState<Player | null>(null);
+  // ログイン中のユーザー（課題の登録者本人かどうかの判定に使う）
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [access, setAccess] = useState<PlayerTaskAccess | null>(null);
   const [tasks, setTasks] = useState<PlayerTask[] | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -81,17 +86,26 @@ export default function PlayerTasksPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
-  // コメント・クリア
+  // コメント・クリア・編集・削除
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<"comment" | "clear" | null>(null);
+  const [busyAction, setBusyAction] = useState<"comment" | "clear" | "edit" | "delete" | null>(
+    null
+  );
   const [clearTarget, setClearTarget] = useState<PlayerTask | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PlayerTask | null>(null);
+  // 本文を編集中の課題（同時に 1 件だけ）
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
+  // サイト管理者（platform_admins）も、選手のチームに在籍していれば監督・コーチと同じ権限を持つ
+  const { isSiteAdmin, isLoading: isSiteAdminLoading } = useSiteAdmin();
   const { canManagePlayerTasks } = usePermission(
     access?.permissionGroup ?? null,
-    access?.isAdmin ?? false
+    access?.isAdmin ?? false,
+    isSiteAdmin
   );
   const canManage = access !== null && canManagePlayerTasks();
   const canView = access !== null && (canManage || access.isGuardian);
@@ -111,6 +125,7 @@ export default function PlayerTasksPage() {
         const myAccess = await getMyPlayerTaskAccess(user.id, playerId, playerData.team_id);
         if (cancelled) return;
         setPlayer(playerData);
+        setCurrentUserId(user.id);
         setAccess(myAccess);
       } catch {
         if (!cancelled) setPageError("データの取得に失敗しました");
@@ -166,6 +181,12 @@ export default function PlayerTasksPage() {
     try {
       const data = await getPlayerTasks(playerId);
       setTasks(data);
+      // 編集中の課題が別の人の操作でクリア済み・削除済みになっていたら、編集フォームを閉じる
+      setEditingTaskId((current) => {
+        if (current === null) return current;
+        const editing = data.find((t) => t.id === current);
+        return editing && editing.cleared_at === null ? current : null;
+      });
       setReloadError(null);
     } catch {
       setReloadError("最新の課題を読み込めませんでした。ページを開き直してください。");
@@ -229,6 +250,69 @@ export default function PlayerTasksPage() {
     }
   };
 
+  const handleStartEdit = (task: PlayerTask) => {
+    if (busyTaskId || (editingTaskId !== null && editingTaskId !== task.id)) return;
+    setEditingTaskId(task.id);
+    setEditDraft(task.content);
+    setTaskError(task.id, null);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingTaskId(null);
+    setEditDraft("");
+  };
+
+  const handleSaveEdit = async (task: PlayerTask) => {
+    if (!canManage || busyTaskId || task.created_by !== currentUserId) return;
+    const content = editDraft.trim();
+    if (content.length === 0) {
+      setTaskError(task.id, "課題を入力してください");
+      return;
+    }
+    if (content.length > PLAYER_TASK_MAX_LENGTH) {
+      setTaskError(task.id, `課題は${PLAYER_TASK_MAX_LENGTH}文字以内で入力してください`);
+      return;
+    }
+    setBusyTaskId(task.id);
+    setBusyAction("edit");
+    setTaskError(task.id, null);
+    try {
+      await updatePlayerTask(task.id, content);
+      setEditingTaskId(null);
+      setEditDraft("");
+      setToast("課題を保存しました");
+      await refreshTasks();
+    } catch (err) {
+      setTaskError(task.id, toPlayerTaskErrorMessage(err, "edit"));
+    } finally {
+      setBusyTaskId(null);
+      setBusyAction(null);
+    }
+  };
+
+  const handleDelete = async (task: PlayerTask) => {
+    if (!canManage || busyTaskId || task.created_by !== currentUserId) return;
+    setBusyTaskId(task.id);
+    setBusyAction("delete");
+    setTaskError(task.id, null);
+    try {
+      await deletePlayerTask(task.id);
+      if (editingTaskId === task.id) handleCancelEdit();
+      setCommentDrafts((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
+      setToast("課題を削除しました");
+      await refreshTasks();
+    } catch (err) {
+      setTaskError(task.id, toPlayerTaskErrorMessage(err, "delete"));
+    } finally {
+      setBusyTaskId(null);
+      setBusyAction(null);
+    }
+  };
+
   const handleClear = async (task: PlayerTask) => {
     if (!canManage || busyTaskId) return;
     setBusyTaskId(task.id);
@@ -266,7 +350,10 @@ export default function PlayerTasksPage() {
   );
 
   if (pageError) return <ErrorDisplay message={pageError} />;
-  if (!isPageLoading && !canView) return <ErrorDisplay message="権限がありません" />;
+  // サイト管理者の判定が終わるまでは、権限なしと判断しない
+  if (!isPageLoading && !isSiteAdminLoading && !canView) {
+    return <ErrorDisplay message="権限がありません" />;
+  }
 
   const { open, cleared } = tasks ? splitTasks(tasks) : { open: [], cleared: [] };
   const visibleTasks = tab === "open" ? open : cleared;
@@ -369,7 +456,7 @@ export default function PlayerTasksPage() {
         </div>
 
         {/* 一覧 */}
-        {isPageLoading || tasks === null ? (
+        {isPageLoading || isSiteAdminLoading || tasks === null ? (
           <div className="space-y-3" aria-busy="true" aria-label="課題を読み込み中">
             {[0, 1, 2].map((i) => (
               <div key={i} className="h-28 animate-pulse rounded-xl bg-gray-100" />
@@ -386,6 +473,17 @@ export default function PlayerTasksPage() {
                 key={task.id}
                 task={task}
                 canManage={canManage}
+                isOwner={canManage && currentUserId !== null && task.created_by === currentUserId}
+                isEditing={editingTaskId === task.id}
+                isAnotherTaskEditing={editingTaskId !== null && editingTaskId !== task.id}
+                editDraft={editingTaskId === task.id ? editDraft : ""}
+                onEditDraftChange={setEditDraft}
+                onStartEdit={() => handleStartEdit(task)}
+                onCancelEdit={handleCancelEdit}
+                onEditSubmit={() => handleSaveEdit(task)}
+                isEditSubmitting={busyTaskId === task.id && busyAction === "edit"}
+                onRequestDelete={() => setDeleteTarget(task)}
+                isDeleting={busyTaskId === task.id && busyAction === "delete"}
                 commentDraft={commentDrafts[task.id] ?? ""}
                 onCommentDraftChange={(value) =>
                   setCommentDrafts((prev) => ({ ...prev, [task.id]: value }))
@@ -427,6 +525,36 @@ export default function PlayerTasksPage() {
               }}
             >
               クリアにする
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 削除の確認 */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>課題を削除する</AlertDialogTitle>
+            <AlertDialogDescription>
+              この課題を削除しますか？コメントも一緒に削除され、元に戻せません。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px]">キャンセル</AlertDialogCancel>
+            <AlertDialogAction
+              className={`${buttonVariants({ variant: "destructive" })} min-h-[44px]`}
+              onClick={() => {
+                const target = deleteTarget;
+                setDeleteTarget(null);
+                if (target) handleDelete(target);
+              }}
+            >
+              削除する
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
