@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-04 第2弾（選手の課題の編集・削除とサイト管理者の権限〔F-STAT-006〕、成長ダッシュボードの身体測定・体力測定カード〔F-STAT-005〕。2 のディレクトリ構成に `measurements/latest-body-measurement-card.tsx`・`latest-fitness-score-card.tsx`・`utils/fitness-score.ts`、3.2 の課題のフローに編集・削除とサイト管理者、「成長ダッシュボードの測定結果カード」、4 の `players` に `sex` と anon の列単位の権限、`player_tasks` に `updated_at` と編集・削除ポリシー・トリガ、5 に `20261004000002`・`20261004000003`、7.2・7.4 を更新。ADR-0076・ADR-0077）。前回更新 2026-10-04（選手の課題〔F-STAT-006〕。2 のディレクトリ構成に `players/[playerId]/tasks/`・`components/features/player-tasks/`・`queries/player-tasks.ts`・`utils/player-tasks.ts`、3.2 に「選手の課題の閲覧・登録・クリア」、4 に `player_tasks` / `player_task_comments`、5 に `20261004000001_player_tasks.sql`、7.2 に `is_admin` を含めない権限の例外、7.4 に課題の閲覧範囲を追記。ADR-0075）。前回更新 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-10-04 第4弾（実況中継の打順・カウント表示と暴投による進塁〔F-SCR-004 / F-SCR-005〕。2 のディレクトリ構成に `components/features/scorebook/wild-pitch-advance-form.tsx`・`scorebook/live-scoreboard.ts`、3.2 の「リアルタイムスコアブック入力」にカウントの保存と暴投進塁、「試合速報・結果共有」に列名の正規化、「ホーム（ダッシュボード）の試合セクション」にライブスコアボード、4 の `games` に `live_balls` / `live_strikes`、5 に `20261004000004_games_live_count.sql` を追記。ADR-0078）。前回更新 2026-10-04 第2弾（選手の課題の編集・削除とサイト管理者の権限〔F-STAT-006〕、成長ダッシュボードの身体測定・体力測定カード〔F-STAT-005〕。2 のディレクトリ構成に `measurements/latest-body-measurement-card.tsx`・`latest-fitness-score-card.tsx`・`utils/fitness-score.ts`、3.2 の課題のフローに編集・削除とサイト管理者、「成長ダッシュボードの測定結果カード」、4 の `players` に `sex` と anon の列単位の権限、`player_tasks` に `updated_at` と編集・削除ポリシー・トリガ、5 に `20261004000002`・`20261004000003`、7.2・7.4 を更新。ADR-0076・ADR-0077）。前回更新 2026-10-04（選手の課題〔F-STAT-006〕。2 のディレクトリ構成に `players/[playerId]/tasks/`・`components/features/player-tasks/`・`queries/player-tasks.ts`・`utils/player-tasks.ts`、3.2 に「選手の課題の閲覧・登録・クリア」、4 に `player_tasks` / `player_task_comments`、5 に `20261004000001_player_tasks.sql`、7.2 に `is_admin` を含めない権限の例外、7.4 に課題の閲覧範囲を追記。ADR-0075）。前回更新 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -83,7 +83,7 @@ youth-baseball-app/
 │   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
 │   │   │   ├── image-lightbox.tsx # 画像の拡大表示（ピンチ/ホイール/ダブルタップのズーム・パン対応、ADR-0042。表示中は背面スクロール停止・フォーカスをダイアログ内に保持。選手の顔写真の全画面表示でも使用、ADR-0063）
 │   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
-│   │   └── features/            # 機能別コンポーネント
+│   │   └── features/            # 機能別コンポーネント（scorebook/: BSO インジケータ・暴投進塁の入力フォーム wild-pitch-advance-form.tsx、home/: ライブスコアボード 等）
 │   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・場所名・集合場所名の地図リンク（map-name-link.tsx〔MapNameLink。ホーム「直近の予定」とカレンダーのリストで共用、第10弾・第11弾〕）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
 │   │       ├── charts/          # グラフコンポーネント
@@ -132,7 +132,8 @@ youth-baseball-app/
 │   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
 │   │   ├── constants/           # 定数（baseball.ts〔守備位置〕、game-labels.ts〔試合種別・勝敗の表示ラベル〕）
 │   │   ├── scorebook/           # スコアブックゲームエンジン（F-SCR-004）
-│   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数）
+│   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数。暴投進塁 recordWildPitchAdvances、カウント復元 restoreLiveCount を含む）
+│   │   │   ├── live-scoreboard.ts # ホームのライブスコアボードの表示内容（buildLiveScoreboard。打順・カウント・直近のプレー）
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
@@ -642,7 +643,8 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   │
   ├─ 自チームの攻撃
   │  → src/lib/scorebook/game-engine.ts（純粋関数・React非依存）
-  │    → createInitialState / recordPitch / recordAtBatResult / recordStolenBase
+  │    → createInitialState / recordPitch / recordAtBatResult / recordStolenBases
+  │    → recordWildPitchAdvances（暴投による進塁。走者1人1行・先の塁から順に、打席継続中）
   │    → recordSubstitution / advanceInning / undoLastPlay / isGameOver
   │  → src/lib/supabase/queries/scorebook-live.ts
   │    → savePlayByPlay:   game_play_by_play へプレー記録
@@ -654,9 +656,16 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
      → toInningScoreTable（累積スナップショットの差分。先攻・後攻に依存しない）
      → updateGame: games.inning_scores / score_team / score_opponent を都度保存
 
+カウントの保存（実況中継用、2026-10-04）:
+  投球・カウント修正・三振/四球の確認待ち・「カウントを戻す」 → saveLiveCount → games.live_balls / live_strikes
+  打席確定・攻守交代・取消・相手得点の増減 → persistLineScore（得点欄・live_inning / live_half と一緒に保存）
+  ※ games への書き込みは enqueueGameWrite で直列化（送信前の投球は最新値に上書き、persistLineScore を積んだら未送信の投球は送らない）
+  ※ 投球ごとの保存失敗は無視（次の保存で上書き）。打席確定時の失敗は従来どおり
+
 中断・再開: rebuildStateFromPlays(game, lineups, plays, subs)
   自チームの得点・打者・走者 = game_play_by_play の最終行（3アウトなら次の半イニングへ進める）
   相手チームの得点         = games.inning_scores（プレー記録には無い）
+  進行中の打席のカウント   = games.live_balls / live_strikes（live_inning / live_half が復元位置と一致する場合のみ。restoreLiveCount）
   ※ 相手の攻撃終了直後（次の自チームのプレーがまだ無い）に再開すると相手の攻撃中として
      復元されるため、「攻守交代」を押し直して続行する（既知の制約）
 
@@ -675,6 +684,7 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → GET /api/public/games/[gameId]
       → Supabase anon key（RLSポリシーで is_public=true かつ status チェック）
     → イニングスコア・リアルタイム更新表示
+    ※ API は game_play_by_play を DB の列名（half / result / rbi）のまま返すため、toPlayRow で表示用に正規化する
   → /public/games/[gameId]（試合結果公開ページ・OGP・LINE共有）
   → /public/teams/[teamId]（チーム公開ページ・戦績・試合一覧）
     → GET /api/public/teams/[teamId]
@@ -696,6 +706,10 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → 「試合中」カード（該当時のみグリッド全幅）
     → canManageScorebook() で遷移先を分岐: /games/{id}/live（続行）or /games/{id}（閲覧）
   → 「最新の試合結果」カード → 各行 Link で /games/{id}
+  → 試合中カードのライブスコアボード（30秒ごとに再取得）
+    → getInProgressGames（LIVE_GAME_COLUMNS: live_inning / live_half / live_balls / live_strikes を含む）
+    → getGameLineups / getPlayByPlays / getSubstitutions → buildLiveScoreboard（rebuildStateFromPlays で復元）
+    → 打者「3番 #10 名前」、B / S / O、投手・投球数、直近のプレー（暴投進塁は「名前 暴投で進塁／生還」）
 ```
 
 #### ランキングの集計と選手ごとの成績の内訳（F-RANK-001 / F-RANK-002）
@@ -885,7 +899,7 @@ DB 側の表記ゆれ解消:
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約） | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕・live_balls・live_strikes〔進行中の打席のカウント。SMALLINT NOT NULL 既定値 0、CHECK 0〜3 / 0〜2〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約） | Phase 3 |
 | `game_lineups` | 試合スタメン・打順 | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
 | `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等）。**自チームの攻撃のみ**を記録し、相手チームの得点は `games.inning_scores` 側で管理する（ADR-0043）。列名は本番の実スキーマが正で TypeScript 型と異なる（ADR-0044） | Phase 3 追加 |
@@ -1022,6 +1036,7 @@ DB 側の表記ゆれ解消:
 | `20261004000001_player_tasks.sql` | 選手の課題（F-STAT-006、ADR-0075）。`player_tasks` / `player_task_comments` を作成（`CREATE TABLE IF NOT EXISTS`）し、RLS（SELECT / INSERT、`player_tasks` のクリア専用 UPDATE。DELETE なし）と、トリガ（`player_tasks_guard_update`: クリア以外の変更・クリア済みの更新を拒否し `cleared_at` を `now()` に。`player_tasks_set_created_at`: 両テーブルの `created_at` を `now()` に）を設定する。冪等（ポリシー・トリガは DROP IF EXISTS → CREATE）。**本番は push 前に適用する**（未適用の環境では、成長ダッシュボードの「取り組み中の課題」が「課題を読み込めませんでした」、課題画面が「課題の取得に失敗しました」になる。ダッシュボードの他の表示は影響を受けない） |
 | `20261004000002_player_tasks_edit_delete_admin.sql` | 選手の課題の編集・削除とサイト管理者の権限（F-STAT-006、ADR-0076）。`player_tasks.updated_at` を追加（`ADD COLUMN IF NOT EXISTS`）。両テーブルの SELECT・INSERT とクリア用 UPDATE の役割条件に `public.is_site_admin()` を追加し、編集用 UPDATE（`player_tasks_update_edit`）・DELETE（`player_tasks_delete`）を追加。`player_tasks_guard_update` を差し替え（本文の編集は登録者本人のみ・本文とクリアの同時変更を拒否・`updated_at` を `now()` に）、登録時のトリガを `player_tasks_set_insert_times` に変更。冪等（ポリシー・トリガは DROP IF EXISTS → CREATE、関数は CREATE OR REPLACE）。`20261004000001` の適用後に実行し、以後 `20261004000001` は再実行しない（トリガ関数が旧版に戻る）。**本番は push 前に適用する** |
 | `20261004000003_players_sex.sql` | 選手の性別と anon の列単位の権限（F-STAT-005、ADR-0077）。`players.sex`（TEXT、NULL 可、CHECK `'male'` / `'female'`）を追加し、`REVOKE SELECT ON players FROM anon; GRANT SELECT (id, name, number, position) ON players TO anon;` で未ログインが読める列を公開試合 API に必要な列だけにする（authenticated・service_role は変更なし）。冪等（`ADD COLUMN IF NOT EXISTS`、REVOKE / GRANT は再実行可）。**本番は push 前に適用する**（適用前に、anon に効くポリシーが `players` の上記4列以外を参照していないか `pg_policies` で確認する） |
+| `20261004000004_games_live_count.sql` | 実況中継のカウント表示（F-SCR-004、ADR-0078）。`games.live_balls`（SMALLINT NOT NULL DEFAULT 0、CHECK 0〜3）/ `live_strikes`（同、CHECK 0〜2）を追加。ライブ入力で投球ごとに更新し、`live_inning` / `live_half` が復元位置と一致する場合のみ表示・復元に使う。RLS 変更なし（`games_update` は行単位）。冪等（`ADD COLUMN IF NOT EXISTS`。ローカルの PostgreSQL 16 で2回適用を確認）。**本番は push 前に適用する** |
 
 ---
 
