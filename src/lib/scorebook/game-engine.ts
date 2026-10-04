@@ -1353,9 +1353,13 @@ export function undoLastPlay(
     (s) => halfIndex(s.inning, s.half) < playHalfIndex
   );
 
-  // 暴投による進塁で生還した得点は打点（rbis）ではないため、走者の生還から取り消す分を求める
-  const runsToUndo =
-    lastPlay.play_result === "wild_pitch_advance"
+  // 自チームの得点のうち取り消す分
+  // - 相手打席（is_opponent_play）では自チームの得点は動かない。rbis は相手の得点なので使わない
+  // - 走者のプレー（本盗・暴投による進塁）で生還した得点は打点（rbis = 0）ではないため、走者の生還から求める
+  // - 打席結果は打点（rbis。recordAtBatResult も打点分を得点に加えている）
+  const runsToUndo = lastPlay.is_opponent_play
+    ? 0
+    : lastPlay.play_result === "stolen_base" || lastPlay.play_result === "wild_pitch_advance"
       ? isRunnerScoredOnPlay(lastPlay)
         ? 1
         : 0
