@@ -194,13 +194,15 @@ export default function ScoresheetGrid({
 
   // plays をインデックス化: batter_id → inning → PlayByPlay[]（そのイニングの全打席を時系列で保持）
   // 打順が一巡して同じイニングに2打席目が回った場合も表示するため、最初の打席だけに絞らない。
-  // stolen_base / caught_stealing（走者のプレー）・opponent_pitcher_change（特殊プレー）・相手の打席はスキップ
+  // stolen_base / caught_stealing / wild_pitch_advance（走者のプレー）・opponent_pitcher_change（特殊プレー）・
+  // 相手の打席はスキップ（走者のプレーを打者の打席欄に描くと、走者の打席として誤って表示されるため）
   const playMap = new Map<string, Map<number, PlayByPlay[]>>();
 
   for (const play of plays) {
     if (
       play.play_result === "stolen_base" ||
       play.play_result === "caught_stealing" ||
+      play.play_result === "wild_pitch_advance" ||
       play.play_result === "opponent_pitcher_change"
     ) {
       continue;

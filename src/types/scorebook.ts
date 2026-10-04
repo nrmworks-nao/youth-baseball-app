@@ -7,6 +7,11 @@ export type PlayResult =
   | "sacrifice_bunt" | "sacrifice_fly"
   | "fielders_choice" | "error" | "double_play"
   | "dropped_third" | "stolen_base" | "caught_stealing"
+  /**
+   * 暴投による進塁（自チーム攻撃中の走者のプレー。盗塁と同じく batter_id に走者を入れ、打席は継続する。
+   * 打数・盗塁には数えず、生還しても打点は付かない）
+   */
+  | "wild_pitch_advance"
   /** 相手投手の交代（自チーム攻撃中の特殊プレー。打席結果ではなく成績には含めない） */
   | "opponent_pitcher_change";
 

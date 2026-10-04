@@ -187,9 +187,11 @@ export function calculateBattingStats(
           sacrifice_flies += 1;
           rbis += play.rbis;
           break;
-        // 盗塁・盗塁死は打者としてはカウントしない（batter_id には盗塁した走者が入る）
+        // 盗塁・盗塁死・暴投による進塁は打者としてはカウントしない（batter_id には走者が入る）。
+        // 暴投による進塁は盗塁にも数えない
         case "stolen_base":
         case "caught_stealing":
+        case "wild_pitch_advance":
           break;
         // 相手投手交代は特殊プレー（打席結果ではない）
         case "opponent_pitcher_change":

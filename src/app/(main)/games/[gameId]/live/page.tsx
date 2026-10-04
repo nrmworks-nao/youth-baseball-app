@@ -25,6 +25,7 @@ import {
   recordPitch,
   recordAtBatResult,
   recordStolenBases,
+  recordWildPitchAdvances,
   recordOpponentStolenBase,
   recordOpponentPitcherChange,
   deriveOpponentPitcher,
@@ -40,7 +41,11 @@ import {
   undoLastPlay,
   rebuildStateFromPlays,
 } from "@/lib/scorebook/game-engine";
-import type { StolenBaseSelection } from "@/lib/scorebook/game-engine";
+import type {
+  StolenBaseSelection,
+  WildPitchAdvanceSelection,
+} from "@/lib/scorebook/game-engine";
+import { WildPitchAdvanceForm } from "@/components/features/scorebook/wild-pitch-advance-form";
 import {
   PITCH_COUNT_LIMIT,
   PITCH_COUNT_WARNING_THRESHOLD,
@@ -100,6 +105,7 @@ const PLAY_RESULT_LABEL: Record<PlayResult, string> = {
   dropped_third: "振り逃げ",
   stolen_base: "盗塁",
   caught_stealing: "盗塁死",
+  wild_pitch_advance: "暴投進塁",
   opponent_pitcher_change: "相手投手交代",
 };
 
@@ -837,19 +843,35 @@ function SubstitutionModal({
 }
 
 // ============================================================
-// StolenBaseModal（自チーム攻撃時: 走者ごとに盗塁・盗塁死・動かないを選ぶ）
+// RunningPlayModal（自チーム攻撃時の走塁: 盗塁・盗塁死、または暴投による進塁を記録する）
 // ============================================================
 
 type StolenBaseChoice = "stolen" | "caught" | "stay";
 
-interface StolenBaseModalProps {
+/** 走塁モーダルで記録する種類（盗塁・盗塁死 / 暴投による進塁） */
+type RunningPlayMode = "steal" | "wild_pitch";
+
+const RUNNING_PLAY_MODES: Array<{ value: RunningPlayMode; label: string }> = [
+  { value: "steal", label: "盗塁・盗塁死" },
+  { value: "wild_pitch", label: "暴投で進塁" },
+];
+
+interface RunningPlayModalProps {
   runners: LiveGameState["runners"];
   getRunnerName: (id: string | null) => string;
-  onConfirm: (selections: StolenBaseSelection[]) => void;
+  onConfirmSteal: (selections: StolenBaseSelection[]) => void;
+  onConfirmWildPitch: (selections: WildPitchAdvanceSelection[]) => void;
   onCancel: () => void;
 }
 
-function StolenBaseModal({ runners, getRunnerName, onConfirm, onCancel }: StolenBaseModalProps) {
+function RunningPlayModal({
+  runners,
+  getRunnerName,
+  onConfirmSteal,
+  onConfirmWildPitch,
+  onCancel,
+}: RunningPlayModalProps) {
+  const [mode, setMode] = useState<RunningPlayMode>("steal");
   // 先頭走者（3塁）から順に並べる
   const entries = (
     [
@@ -885,11 +907,11 @@ function StolenBaseModal({ runners, getRunnerName, onConfirm, onCancel }: Stolen
       className="fixed inset-0 z-50 flex items-end bg-black/50"
       role="dialog"
       aria-modal="true"
-      aria-label="盗塁の記録"
+      aria-label="走塁の記録"
     >
-      <div className="w-full rounded-t-2xl bg-white p-4 pb-8">
+      <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pb-8">
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-base font-bold text-gray-900">盗塁を記録</h3>
+          <h3 className="text-base font-bold text-gray-900">走塁を記録</h3>
           <button
             onClick={onCancel}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-gray-500"
@@ -898,55 +920,82 @@ function StolenBaseModal({ runners, getRunnerName, onConfirm, onCancel }: Stolen
             ✕
           </button>
         </div>
-        <p className="mb-3 text-xs text-gray-500">
-          走者ごとに結果を選んでください（複数走者の同時盗塁も記録できます。進塁先に走者が残る場合は動けません）
-        </p>
-        <div className="space-y-3">
-          {entries.map((e) => (
-            <div key={e.runnerId} className="rounded-lg border border-gray-200 p-3">
-              <div className="mb-2 text-sm font-medium text-gray-700">
-                {BASE_LABELS[e.base]}: {getRunnerName(e.runnerId)}
-              </div>
-              <div
-                role="radiogroup"
-                aria-label={`${BASE_LABELS[e.base]}走者の結果`}
-                className="grid grid-cols-3 gap-1.5"
-              >
-                {options.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={choices[e.runnerId] === opt.value}
-                    onClick={() =>
-                      setChoices((prev) => ({ ...prev, [e.runnerId]: opt.value }))
-                    }
-                    className={`min-h-[44px] rounded-md text-sm font-medium transition-colors ${
-                      choices[e.runnerId] === opt.value
-                        ? opt.activeClass
-                        : "bg-gray-100 text-gray-700"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+        <div role="radiogroup" aria-label="走塁の種類" className="mb-3 grid grid-cols-2 gap-1.5">
+          {RUNNING_PLAY_MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.value}
+              onClick={() => setMode(m.value)}
+              className={`min-h-[44px] rounded-md text-sm font-bold transition-colors ${
+                mode === m.value ? "bg-green-600 text-white" : "bg-gray-100 text-gray-700"
+              }`}
+            >
+              {m.label}
+            </button>
           ))}
         </div>
-        {entries.length === 0 && (
-          <p className="py-4 text-center text-sm text-gray-500">走者がいません</p>
+        {mode === "wild_pitch" ? (
+          <WildPitchAdvanceForm
+            runners={runners}
+            getRunnerName={getRunnerName}
+            onConfirm={onConfirmWildPitch}
+            onCancel={onCancel}
+          />
+        ) : (
+          <>
+            <p className="mb-3 text-xs text-gray-500">
+              走者ごとに結果を選んでください（複数走者の同時盗塁も記録できます。進塁先に走者が残る場合は動けません）
+            </p>
+            <div className="space-y-3">
+              {entries.map((e) => (
+                <div key={e.runnerId} className="rounded-lg border border-gray-200 p-3">
+                  <div className="mb-2 text-sm font-medium text-gray-700">
+                    {BASE_LABELS[e.base]}: {getRunnerName(e.runnerId)}
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label={`${BASE_LABELS[e.base]}走者の結果`}
+                    className="grid grid-cols-3 gap-1.5"
+                  >
+                    {options.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={choices[e.runnerId] === opt.value}
+                        onClick={() =>
+                          setChoices((prev) => ({ ...prev, [e.runnerId]: opt.value }))
+                        }
+                        className={`min-h-[44px] rounded-md text-sm font-medium transition-colors ${
+                          choices[e.runnerId] === opt.value
+                            ? opt.activeClass
+                            : "bg-gray-100 text-gray-700"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {entries.length === 0 && (
+              <p className="py-4 text-center text-sm text-gray-500">走者がいません</p>
+            )}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button variant="outline" onClick={onCancel}>キャンセル</Button>
+              <Button
+                onClick={() => onConfirmSteal(selections)}
+                disabled={selections.length === 0}
+                className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
+              >
+                記録
+              </Button>
+            </div>
+          </>
         )}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={onCancel}>キャンセル</Button>
-          <Button
-            onClick={() => onConfirm(selections)}
-            disabled={selections.length === 0}
-            className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
-          >
-            記録
-          </Button>
-        </div>
       </div>
     </div>
   );
@@ -1301,7 +1350,8 @@ export default function LiveScoreBookPage() {
   const [showRunnerModal, setShowRunnerModal] = useState(false);
   const [showFieldingModal, setShowFieldingModal] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
-  const [showStolenBaseModal, setShowStolenBaseModal] = useState(false);
+  // 走塁モーダル（盗塁・盗塁死 / 暴投による進塁。自チームの攻撃中のみ）
+  const [showRunningModal, setShowRunningModal] = useState(false);
   const [showOpponentPitcherModal, setShowOpponentPitcherModal] = useState(false);
   // 守備時の相手の盗塁モーダル（success: 「盗塁された」= true / 「盗塁阻止」= false を初期選択）
   const [opponentStolenBase, setOpponentStolenBase] = useState<{ success: boolean } | null>(null);
@@ -2068,7 +2118,7 @@ export default function LiveScoreBookPage() {
   // ---- 盗塁ハンドラ（モーダルで選んだ走者だけを記録。複数走者は3塁側から順に適用） ----
   const handleStolenBaseConfirm = useCallback(
     async (selections: StolenBaseSelection[]) => {
-      setShowStolenBaseModal(false);
+      setShowRunningModal(false);
       if (!gameState || isSaving || selections.length === 0) return;
       const { newState, plays } = recordStolenBases(gameState, selections);
       if (plays.length === 0) return;
@@ -2115,6 +2165,48 @@ export default function LiveScoreBookPage() {
       }
     },
     [gameState, allPlays, isSaving, handleGameEnd, persistLineScore]
+  );
+
+  // ---- 暴投による進塁（モーダルで選んだ走者だけを記録。先の塁の走者から順に1人1行で保存する） ----
+  // 走者ごとのプレーはエンジンが直前の走者を適用した後の状態から作るため、play_number・走者状況・得点が連続する。
+  // カウントは変えない（暴投になった投球は投球ボタンで記録する）
+  const handleWildPitchConfirm = useCallback(
+    async (selections: WildPitchAdvanceSelection[]) => {
+      setShowRunningModal(false);
+      if (!gameState || isSaving || selections.length === 0) return;
+      const { newState, steps } = recordWildPitchAdvances(gameState, selections);
+      if (steps.length === 0) return;
+
+      setIsSaving(true);
+      const savedPlays: PlayByPlay[] = [];
+      // 保存できたプレーまでを適用した状態（途中で失敗した場合はここまでを画面に反映する）
+      let savedState: LiveGameState = gameState;
+      try {
+        for (const step of steps) {
+          savedPlays.push(await savePlayByPlay(step.play));
+          savedState = step.stateAfter;
+        }
+        setGameState(newState);
+        setAllPlays([...allPlays, ...savedPlays]);
+        // 本塁に生還した場合は得点欄を同期する
+        if (newState.scoreTeam !== gameState.scoreTeam) {
+          await persistLineScore(newState).catch(() => {});
+        }
+      } catch (err) {
+        // 途中まで保存できた場合は、その分だけ画面に反映して DB との整合を保つ
+        if (savedPlays.length > 0) {
+          setGameState(savedState);
+          setAllPlays((prev) => [...prev, ...savedPlays]);
+          if (savedState.scoreTeam !== gameState.scoreTeam) {
+            await persistLineScore(savedState).catch(() => {});
+          }
+        }
+        setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [gameState, allPlays, isSaving, persistLineScore]
   );
 
   // ---- 相手投手交代（自チーム攻撃時） ----
@@ -2781,17 +2873,17 @@ export default function LiveScoreBookPage() {
           その上に重ねる（z-10 のままだとタブに隠れて交代・取消・メニューが見えない）。PC（lg）ではタブが無い */}
       <div className="fixed left-0 right-0 z-20 border-t border-gray-200 bg-white px-3 py-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0">
         <div className={`grid gap-2 ${teamBatting ? "grid-cols-4" : "grid-cols-3"}`}>
-          {/* 盗塁（自チームの攻撃中のみ。走者を選んで盗塁・盗塁死を記録する） */}
+          {/* 走塁（自チームの攻撃中のみ。走者を選んで盗塁・盗塁死・暴投による進塁を記録する） */}
           {teamBatting && (
             <button
-              onClick={() => setShowStolenBaseModal(true)}
+              onClick={() => setShowRunningModal(true)}
               disabled={
                 inputLocked ||
                 (!gameState.runners.first && !gameState.runners.second && !gameState.runners.third)
               }
               className="min-h-[44px] rounded-lg bg-green-600 text-sm font-bold text-white disabled:opacity-40"
             >
-              盗塁
+              走塁
             </button>
           )}
 
@@ -2862,12 +2954,13 @@ export default function LiveScoreBookPage() {
         />
       )}
 
-      {showStolenBaseModal && (
-        <StolenBaseModal
+      {showRunningModal && (
+        <RunningPlayModal
           runners={gameState.runners}
           getRunnerName={getRunnerName}
-          onConfirm={(selections) => void handleStolenBaseConfirm(selections)}
-          onCancel={() => setShowStolenBaseModal(false)}
+          onConfirmSteal={(selections) => void handleStolenBaseConfirm(selections)}
+          onConfirmWildPitch={(selections) => void handleWildPitchConfirm(selections)}
+          onCancel={() => setShowRunningModal(false)}
         />
       )}
 

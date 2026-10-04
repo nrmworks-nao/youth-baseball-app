@@ -1,6 +1,6 @@
 import { PLAY_RESULTS, type PlayResultKey } from "@/lib/constants/baseball";
 
-/** 凡例に載せる打席結果（PLAY_RESULTS の short を使う。スコアシートに現れない盗塁・盗塁死・相手投手交代は除く） */
+/** 凡例に載せる打席結果（PLAY_RESULTS の short を使う。スコアシートに現れない盗塁・盗塁死・暴投進塁・相手投手交代は除く） */
 const RESULT_KEYS: PlayResultKey[] = [
   "single",
   "double",

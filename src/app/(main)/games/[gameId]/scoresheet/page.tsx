@@ -83,10 +83,11 @@ function accumulateBatting(
   }
 
   for (const play of plays) {
-    // 走者のプレー（盗塁・盗塁死）と特殊プレー（相手投手交代）は打席ではない
+    // 走者のプレー（盗塁・盗塁死・暴投による進塁）と特殊プレー（相手投手交代）は打席ではない
     if (
       play.play_result === "stolen_base" ||
       play.play_result === "caught_stealing" ||
+      play.play_result === "wild_pitch_advance" ||
       play.play_result === "opponent_pitcher_change"
     ) {
       continue;

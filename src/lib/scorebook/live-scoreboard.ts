@@ -14,12 +14,16 @@ import type { GameLineup, InningScore } from "@/types";
 import type { InningHalf, PlayByPlay, Substitution } from "@/types/scorebook";
 import {
   getCurrentBatter,
+  isRunnerScoredOnPlay,
   isTeamBatting,
   rebuildStateFromPlays,
   toInningScoreTable,
   type LiveGameSource,
 } from "@/lib/scorebook/game-engine";
-import { getPlayResultDisplayLabel } from "@/lib/constants/baseball";
+import {
+  getPlayResultDisplayLabel,
+  WILD_PITCH_RUN_DISPLAY_LABEL,
+} from "@/lib/constants/baseball";
 
 /** 「直近のプレー」に表示する件数 */
 export const LIVE_RECENT_PLAYS_LIMIT = 3;
@@ -40,7 +44,7 @@ export interface LiveScoreboardPlay {
   id: string;
   inning: number;
   half: InningHalf;
-  /** 打者名（相手投手交代など打者に紐づかないプレーは null） */
+  /** 打者名（走者のプレーでは走者名。相手投手交代など打者に紐づかないプレーは null） */
   batterName: string | null;
   /** 打者の背番号（この試合の背番号 game_number があればそちら。不明なら null） */
   batterNumber: number | null;
@@ -48,6 +52,10 @@ export interface LiveScoreboardPlay {
   battingOrder: number | null;
   /** 結果の表示ラベル */
   label: string;
+  /**
+   * 走者のプレー（暴投による進塁）。打者名と結果を「→」でつながず「{走者名} 暴投で進塁」の形で表示する
+   */
+  isRunnerAdvance: boolean;
   rbis: number;
 }
 
@@ -99,6 +107,7 @@ function toRecentPlay(play: PlayByPlay, lineups: GameLineup[]): LiveScoreboardPl
       batterNumber: null,
       battingOrder: null,
       label: play.notes ? `相手投手交代（${play.notes}）` : "相手投手交代",
+      isRunnerAdvance: false,
       rbis: 0,
     };
   }
@@ -110,12 +119,19 @@ function toRecentPlay(play: PlayByPlay, lineups: GameLineup[]): LiveScoreboardPl
   // 打順はプレー記録の値（控えから出た選手でも打席時の打順が入る）を優先し、無ければ出場登録の打順
   const battingOrder =
     play.batting_order > 0 ? play.batting_order : (lineupEntry?.batting_order ?? null);
+  // 暴投による進塁は batter_id が走者。生還した場合は「暴投で生還」と表示する
+  const isRunnerAdvance = play.play_result === "wild_pitch_advance";
+  const label =
+    isRunnerAdvance && isRunnerScoredOnPlay(play)
+      ? WILD_PITCH_RUN_DISPLAY_LABEL
+      : getPlayResultDisplayLabel(play.play_result);
   return {
     ...base,
     batterName,
     batterNumber,
     battingOrder,
-    label: getPlayResultDisplayLabel(play.play_result),
+    label,
+    isRunnerAdvance,
     rbis: play.rbis,
   };
 }

@@ -8,7 +8,11 @@ import {
   getUnplayedFinalHalf,
   isUnplayedCell,
 } from "@/lib/utils/inning-scores";
-import { getPlayResultDisplayLabel } from "@/lib/constants/baseball";
+import {
+  getPlayResultDisplayLabel,
+  WILD_PITCH_RUN_DISPLAY_LABEL,
+} from "@/lib/constants/baseball";
+import { isRunnerScoredOnPlay } from "@/lib/scorebook/game-engine";
 import type { InningScore } from "@/types";
 
 // ============================================================
@@ -21,6 +25,12 @@ interface PlayerRow {
   number: number;
 }
 
+interface RunnerSnapshot {
+  first: string | null;
+  second: string | null;
+  third: string | null;
+}
+
 interface PlayRow {
   id?: string;
   inning: number;
@@ -31,10 +41,41 @@ interface PlayRow {
   rbis: number;
   /** 相手打席（自チーム守備時の記録）。batter_id は自チーム投手のプレースホルダなので表示しない */
   is_opponent_play?: boolean | null;
-  runners_before: {
-    first: string | null;
-    second: string | null;
-    third: string | null;
+  runners_before: RunnerSnapshot;
+  runners_after: RunnerSnapshot;
+}
+
+/**
+ * /api/public/games/[gameId] が返す game_play_by_play の行（DB の列名そのまま。half / result / rbi）
+ * 列名の対応は src/lib/supabase/queries/scorebook-live.ts の rowToPlayByPlay と同じ
+ */
+interface PlayApiRow {
+  id?: string;
+  inning: number;
+  half: string;
+  play_number: number;
+  batter_id: string;
+  result: string;
+  rbi: number | null;
+  is_opponent_play?: boolean | null;
+  runners_before: RunnerSnapshot | null;
+  runners_after: RunnerSnapshot | null;
+}
+
+const EMPTY_RUNNERS: RunnerSnapshot = { first: null, second: null, third: null };
+
+function toPlayRow(row: PlayApiRow): PlayRow {
+  return {
+    id: row.id,
+    inning: row.inning,
+    inning_half: row.half,
+    play_number: row.play_number,
+    batter_id: row.batter_id,
+    play_result: row.result,
+    rbis: row.rbi ?? 0,
+    is_opponent_play: row.is_opponent_play,
+    runners_before: row.runners_before ?? EMPTY_RUNNERS,
+    runners_after: row.runners_after ?? EMPTY_RUNNERS,
   };
 }
 
@@ -70,12 +111,13 @@ interface PublicGameData {
 
 /**
  * /api/public/games/[gameId] の生レスポンス
- * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける
+ * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける。plays は DB の列名のまま届く
  */
-type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
+type PublicGameApiResponse = Omit<PublicGameData, "game" | "plays"> & {
   game: Omit<PublicGameData["game"], "inning_scores"> & {
     inning_scores: unknown;
   };
+  plays: PlayApiRow[];
 };
 
 // ============================================================
@@ -84,10 +126,11 @@ type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
 
 const INNING_HALF_LABEL: Record<string, string> = { top: "表", bottom: "裏" };
 
-/** 打席が継続するプレー（盗塁・盗塁死は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
+/** 打席が継続するプレー（盗塁・盗塁死・暴投進塁は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
 const AT_BAT_CONTINUING_RESULTS = new Set([
   "stolen_base",
   "caught_stealing",
+  "wild_pitch_advance",
   "opponent_pitcher_change",
 ]);
 
@@ -149,6 +192,8 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
           ...json.game,
           inning_scores: normalizeInningScores(json.game.inning_scores),
         },
+        // DB の列名（half / result / rbi）を表示用の名前にそろえる
+        plays: (json.plays ?? []).map(toPlayRow),
       });
       setLastUpdated(new Date());
 
@@ -307,7 +352,12 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                 {recentPlays.map((play, idx) => {
                   const lineup = lineups.find((l) => l.player_id === play.batter_id);
                   const name = lineup?.players?.name ?? "不明";
-                  const resultLabel = getPlayResultDisplayLabel(play.play_result);
+                  // 暴投による進塁は batter_id が走者。「{走者名} 暴投で進塁」（生還時は「暴投で生還」）と表示する
+                  const isWildPitch = play.play_result === "wild_pitch_advance";
+                  const resultLabel =
+                    isWildPitch && isRunnerScoredOnPlay(play)
+                      ? WILD_PITCH_RUN_DISPLAY_LABEL
+                      : getPlayResultDisplayLabel(play.play_result);
                   const halfLabel = INNING_HALF_LABEL[play.inning_half] ?? play.inning_half;
 
                   return (
@@ -316,7 +366,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                         {play.inning}回{halfLabel}
                       </span>
                       <span className="text-gray-700">
-                        {name} → {resultLabel}
+                        {isWildPitch ? `${name} ${resultLabel}` : `${name} → ${resultLabel}`}
                         {play.rbis > 0 && (
                           <span className="ml-1 text-green-600">({play.rbis}点)</span>
                         )}

@@ -246,8 +246,9 @@ export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveS
                         <span className="min-w-0 text-gray-700">
                           {play.batterName ? (
                             <>
-                              {formatBatter(play.battingOrder, play.batterNumber, play.batterName)}{" "}
-                              → {play.label}
+                              {formatBatter(play.battingOrder, play.batterNumber, play.batterName)}
+                              {/* 走者のプレー（暴投による進塁）は「{走者名} 暴投で進塁」の形にする */}
+                              {play.isRunnerAdvance ? ` ${play.label}` : ` → ${play.label}`}
                             </>
                           ) : (
                             play.label

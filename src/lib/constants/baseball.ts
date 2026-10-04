@@ -44,6 +44,7 @@ export const PLAY_RESULTS = {
   dropped_third: { label: "振り逃げ", short: "VK", category: "out" as const, bases: 1 },
   stolen_base: { label: "盗塁", short: "SB", category: "other" as const, bases: 0 },
   caught_stealing: { label: "盗塁死", short: "CS", category: "out" as const, bases: 0 },
+  wild_pitch_advance: { label: "暴投進塁", short: "WP", category: "other" as const, bases: 0 },
   // 打席結果ではない特殊プレー（ライブ入力の復元用。成績・スコアシートでは除外する）
   opponent_pitcher_change: { label: "相手投手交代", short: "P交", category: "other" as const, bases: 0 },
 } as const;
@@ -76,8 +77,12 @@ export const PLAY_RESULT_DISPLAY_LABELS: Record<PlayResultKey, string> = {
   dropped_third: "振り逃げ",
   stolen_base: "盗塁",
   caught_stealing: "盗塁死",
+  wild_pitch_advance: "暴投で進塁",
   opponent_pitcher_change: "相手投手交代",
 };
+
+/** 暴投による進塁で走者が本塁に生還したときの速報表示用ラベル */
+export const WILD_PITCH_RUN_DISPLAY_LABEL = "暴投で生還";
 
 /** 打席結果コードを速報表示用ラベルにする（未知のコードはそのまま返す） */
 export function getPlayResultDisplayLabel(result: string): string {
