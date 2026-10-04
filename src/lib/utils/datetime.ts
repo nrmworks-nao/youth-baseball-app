@@ -138,3 +138,23 @@ export function formatJstDateSlash(value: string | Date): string {
   const { year, month, day } = getJstParts(d);
   return `${year}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
 }
+
+/**
+ * 日時を JST の "YYYY/M/D H:mm" 形式にする（選手の課題・コメントの登録日時などの表示用）
+ *
+ * 例: "2026-10-04T01:05:00Z" => "2026/10/4 10:05"。日時として解釈できない値は空文字を返す。
+ */
+export function formatJstDateTimeCompact(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  const { year, month, day, hours, minutes } = getJstParts(d);
+  return `${year}/${month}/${day} ${hours}:${String(minutes).padStart(2, "0")}`;
+}
+
+/** 日付を JST の "YYYY/M/D" 形式にする。日時として解釈できない値は空文字を返す */
+export function formatJstDateCompact(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  const { year, month, day } = getJstParts(d);
+  return `${year}/${month}/${day}`;
+}

@@ -836,6 +836,42 @@ export interface GoalComment {
   user?: User;
 }
 
+// 選手の課題（監督・コーチが登録。player_tasks）
+// *_role は表示用に付与する、その人の現在の役割（チームに在籍中でなければ null）
+export interface PlayerTask {
+  id: string;
+  team_id: string;
+  player_id: string;
+  content: string;
+  created_by: string;
+  created_at: string;
+  cleared_by: string | null;
+  cleared_at: string | null;
+  /** 登録者（取得できない場合は null） */
+  creator?: UserSummary | null;
+  creator_role?: PermissionGroup | null;
+  /** クリアにした人（未クリア・取得できない場合は null） */
+  clearer?: UserSummary | null;
+  clearer_role?: PermissionGroup | null;
+  /** コメント（古い順）。getPlayerTasks で付与 */
+  comments?: PlayerTaskComment[];
+  /** コメント件数。getOpenPlayerTasks で付与 */
+  comment_count?: number;
+}
+
+// 選手の課題へのコメント（player_task_comments）
+export interface PlayerTaskComment {
+  id: string;
+  team_id: string;
+  task_id: string;
+  content: string;
+  created_by: string;
+  created_at: string;
+  /** 投稿者（取得できない場合は null） */
+  creator?: UserSummary | null;
+  creator_role?: PermissionGroup | null;
+}
+
 // ベストプレー
 export interface BestPlay {
   id: string;

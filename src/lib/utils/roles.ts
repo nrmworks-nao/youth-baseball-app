@@ -98,3 +98,13 @@ export const OFFICER_ROLES = ["director", "president", "vice_president"] as cons
 
 export const isOfficerRole = (permissionGroup: string | null): boolean =>
   !!permissionGroup && (OFFICER_ROLES as readonly string[]).includes(permissionGroup);
+
+/**
+ * 選手の課題（player_tasks）の登録・コメント追加・クリア権限
+ *
+ * 在籍中の監督(director)・コーチ(coach)のみ。チーム管理者（is_admin）だけでは不可のため isAdmin は見ない。
+ * usePermission.canManagePlayerTasks / RLS の player_tasks_insert・player_tasks_update_clear・
+ * player_task_comments_insert（20261004000001）と条件を一致させること。
+ */
+export const canManagePlayerTasksRole = (permissionGroup: string | null): boolean =>
+  permissionGroup === "director" || permissionGroup === "coach";

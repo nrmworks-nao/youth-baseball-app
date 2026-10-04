@@ -1,0 +1,319 @@
+import { supabase } from "@/lib/supabase/client";
+import { hasErrorCode } from "@/lib/utils/measurement-errors";
+import type {
+  PermissionGroup,
+  PlayerTask,
+  PlayerTaskComment,
+  UserSummary,
+} from "@/types";
+
+/**
+ * 選手の課題（player_tasks / player_task_comments）のクエリ。
+ *
+ * 権限は RLS（20261004000001_player_tasks.sql）で制限される:
+ * - 登録・コメント追加・クリア: 在籍中の監督・コーチのみ（is_admin だけでは不可）
+ * - 閲覧: 在籍中の監督・コーチと、その選手に紐づく在籍中の保護者
+ */
+
+/** 課題・コメントの最大文字数（DB の CHECK 制約と同じ値。UI の入力上限とカウンタにも使う） */
+export const PLAYER_TASK_MAX_LENGTH = 1000;
+
+/** 登録者・クリア者を取得できなかったときの表示名 */
+export const PLAYER_TASK_UNKNOWN_USER_LABEL = "退会したメンバー";
+
+/** 役割ラベルの引き当てに使う役割の一覧（型ガード用） */
+const PERMISSION_GROUP_VALUES: ReadonlySet<string> = new Set<PermissionGroup>([
+  "director",
+  "president",
+  "vice_president",
+  "captain",
+  "coach",
+  "treasurer",
+  "publicity",
+  "parent",
+]);
+
+function isPermissionGroup(value: unknown): value is PermissionGroup {
+  return typeof value === "string" && PERMISSION_GROUP_VALUES.has(value);
+}
+
+/**
+ * 登録者・クリア者の埋め込み。
+ * player_tasks は created_by / cleared_by の 2 本の FK が users を指すため、
+ * 制約名を指定して曖昧さ（PGRST201）を避ける。
+ */
+const USER_SUMMARY_COLUMNS = "id, display_name, avatar_url";
+const TASK_COLUMNS =
+  "id, team_id, player_id, content, created_by, created_at, cleared_by, cleared_at";
+const TASK_USERS_SELECT =
+  `creator:users!player_tasks_created_by_fkey(${USER_SUMMARY_COLUMNS}), ` +
+  `clearer:users!player_tasks_cleared_by_fkey(${USER_SUMMARY_COLUMNS})`;
+const COMMENT_COLUMNS = "id, team_id, task_id, content, created_by, created_at";
+const COMMENT_SELECT =
+  `${COMMENT_COLUMNS}, creator:users!player_task_comments_created_by_fkey(${USER_SUMMARY_COLUMNS})`;
+
+type TaskRow = Omit<PlayerTask, "creator_role" | "clearer_role" | "comments" | "comment_count"> & {
+  creator: UserSummary | null;
+  clearer: UserSummary | null;
+};
+
+type CommentRow = Omit<PlayerTaskComment, "creator_role"> & {
+  creator: UserSummary | null;
+};
+
+type TaskRowWithComments = TaskRow & { comments: CommentRow[] | null };
+
+type TaskRowWithCommentCount = TaskRow & {
+  comment_counts: { count: number }[] | null;
+};
+
+/** ログイン中のユーザー ID（未ログインはエラー） */
+async function requireUserId(): Promise<string> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("ログインが必要です");
+  return user.id;
+}
+
+/**
+ * チームの在籍中メンバーの役割を user_id で引き当てる表を作る。
+ * 退団済み・見つからない人は表に入れない（表示では役割を出さない）。
+ */
+async function getActiveRoleMap(
+  teamId: string,
+  userIds: string[]
+): Promise<Map<string, PermissionGroup>> {
+  const map = new Map<string, PermissionGroup>();
+  const ids = Array.from(new Set(userIds));
+  if (ids.length === 0) return map;
+  const { data, error } = await supabase
+    .from("team_members")
+    .select("user_id, permission_group")
+    .eq("team_id", teamId)
+    .eq("is_active", true)
+    .in("user_id", ids);
+  if (error) throw error;
+  for (const row of (data ?? []) as { user_id: string; permission_group: unknown }[]) {
+    if (isPermissionGroup(row.permission_group)) {
+      map.set(row.user_id, row.permission_group);
+    }
+  }
+  return map;
+}
+
+function toTask(row: TaskRow, roles: Map<string, PermissionGroup>): PlayerTask {
+  return {
+    id: row.id,
+    team_id: row.team_id,
+    player_id: row.player_id,
+    content: row.content,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    cleared_by: row.cleared_by,
+    cleared_at: row.cleared_at,
+    creator: row.creator ?? null,
+    creator_role: roles.get(row.created_by) ?? null,
+    clearer: row.clearer ?? null,
+    clearer_role: row.cleared_by ? roles.get(row.cleared_by) ?? null : null,
+  };
+}
+
+function toComment(row: CommentRow, roles: Map<string, PermissionGroup>): PlayerTaskComment {
+  return {
+    id: row.id,
+    team_id: row.team_id,
+    task_id: row.task_id,
+    content: row.content,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    creator: row.creator ?? null,
+    creator_role: roles.get(row.created_by) ?? null,
+  };
+}
+
+/**
+ * 選手の課題をすべて取得する（課題画面用）。
+ * 課題は登録日時の新しい順、コメントは古い順。登録者・クリア者・コメント投稿者の名前と役割を付ける。
+ */
+export async function getPlayerTasks(playerId: string): Promise<PlayerTask[]> {
+  const { data, error } = await supabase
+    .from("player_tasks")
+    .select(`${TASK_COLUMNS}, ${TASK_USERS_SELECT}, comments:player_task_comments(${COMMENT_SELECT})`)
+    .eq("player_id", playerId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as TaskRowWithComments[];
+  if (rows.length === 0) return [];
+
+  const userIds: string[] = [];
+  for (const row of rows) {
+    userIds.push(row.created_by);
+    if (row.cleared_by) userIds.push(row.cleared_by);
+    for (const c of row.comments ?? []) userIds.push(c.created_by);
+  }
+  const roles = await getActiveRoleMap(rows[0].team_id, userIds);
+
+  return rows.map((row) => ({
+    ...toTask(row, roles),
+    comments: [...(row.comments ?? [])]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((c) => toComment(c, roles)),
+  }));
+}
+
+/**
+ * 選手の未クリアの課題を取得する（選手ダッシュボードの「取り組み中の課題」用）。
+ * 登録日時の新しい順。コメントは件数のみ。
+ */
+export async function getOpenPlayerTasks(playerId: string): Promise<PlayerTask[]> {
+  const { data, error } = await supabase
+    .from("player_tasks")
+    .select(`${TASK_COLUMNS}, ${TASK_USERS_SELECT}, comment_counts:player_task_comments(count)`)
+    .eq("player_id", playerId)
+    .is("cleared_at", null)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as TaskRowWithCommentCount[];
+  if (rows.length === 0) return [];
+
+  const roles = await getActiveRoleMap(
+    rows[0].team_id,
+    rows.map((row) => row.created_by)
+  );
+  return rows.map((row) => ({
+    ...toTask(row, roles),
+    comment_count: row.comment_counts?.[0]?.count ?? 0,
+  }));
+}
+
+/** 課題を登録する（登録者はログイン中のユーザー） */
+export async function createPlayerTask(input: {
+  team_id: string;
+  player_id: string;
+  content: string;
+}): Promise<void> {
+  const userId = await requireUserId();
+  const { error } = await supabase.from("player_tasks").insert({
+    team_id: input.team_id,
+    player_id: input.player_id,
+    content: input.content.trim(),
+    created_by: userId,
+  });
+  if (error) throw error;
+}
+
+/** 課題がすでにクリア済み・見えない・権限がないときのエラー */
+export class PlayerTaskNotUpdatedError extends Error {
+  constructor() {
+    super("課題をクリアにできませんでした");
+    this.name = "PlayerTaskNotUpdatedError";
+  }
+}
+
+/**
+ * 課題をクリアにする（クリア者はログイン中のユーザー。cleared_at は DB のトリガで now() に上書きされる）。
+ * 既にクリア済み・権限なしで 0 行更新になった場合は PlayerTaskNotUpdatedError を投げる。
+ */
+export async function clearPlayerTask(taskId: string): Promise<void> {
+  const userId = await requireUserId();
+  const { data, error } = await supabase
+    .from("player_tasks")
+    .update({ cleared_by: userId, cleared_at: new Date().toISOString() })
+    .eq("id", taskId)
+    .is("cleared_at", null)
+    .select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new PlayerTaskNotUpdatedError();
+}
+
+/** 課題にコメントを追加する（投稿者はログイン中のユーザー。未クリアの課題のみ RLS で許可） */
+export async function addPlayerTaskComment(input: {
+  team_id: string;
+  task_id: string;
+  content: string;
+}): Promise<void> {
+  const userId = await requireUserId();
+  const { error } = await supabase.from("player_task_comments").insert({
+    team_id: input.team_id,
+    task_id: input.task_id,
+    content: input.content.trim(),
+    created_by: userId,
+  });
+  if (error) throw error;
+}
+
+/** 選手の課題に対するログイン中のユーザーの権限 */
+export interface PlayerTaskAccess {
+  /** 選手のチームでの役割（在籍中でなければ null） */
+  permissionGroup: PermissionGroup | null;
+  isAdmin: boolean;
+  /** この選手に user_children で紐づく、在籍中の保護者か */
+  isGuardian: boolean;
+}
+
+/**
+ * 選手のチームでのログイン中ユーザーの役割と、保護者としての紐づけを取得する。
+ * 判定条件は RLS の player_tasks_select と同じ（在籍中 = is_active）。
+ */
+export async function getMyPlayerTaskAccess(
+  userId: string,
+  playerId: string,
+  teamId: string
+): Promise<PlayerTaskAccess> {
+  const [memberRes, childRes] = await Promise.all([
+    supabase
+      .from("team_members")
+      .select("permission_group, is_admin")
+      .eq("user_id", userId)
+      .eq("team_id", teamId)
+      .eq("is_active", true)
+      .maybeSingle(),
+    supabase
+      .from("user_children")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("player_id", playerId)
+      .eq("team_id", teamId)
+      .limit(1),
+  ]);
+  if (memberRes.error) throw memberRes.error;
+  if (childRes.error) throw childRes.error;
+
+  const member = memberRes.data as { permission_group: unknown; is_admin: boolean | null } | null;
+  if (!member) return { permissionGroup: null, isAdmin: false, isGuardian: false };
+  return {
+    permissionGroup: isPermissionGroup(member.permission_group) ? member.permission_group : null,
+    isAdmin: member.is_admin === true,
+    isGuardian: (childRes.data ?? []).length > 0,
+  };
+}
+
+/** 課題の操作の失敗をユーザー向けのメッセージにする */
+export function toPlayerTaskErrorMessage(
+  err: unknown,
+  action: "create" | "comment" | "clear"
+): string {
+  if (err instanceof PlayerTaskNotUpdatedError) {
+    return "この課題はすでにクリア済みか、クリアにする権限がありません。画面を読み込み直してください。";
+  }
+  // RLS 違反（権限なし・クリア済みの課題へのコメント）
+  if (hasErrorCode(err, "42501")) {
+    if (action === "comment") {
+      return "コメントを追加できませんでした。この課題はすでにクリア済みか、追加する権限がありません。";
+    }
+    return "この操作を行う権限がありません。";
+  }
+  // CHECK 制約違反
+  if (hasErrorCode(err, "23514")) {
+    // クリアでは入力がないため、文字数ではなく状態の変化（別の人が先にクリアした等）として案内する
+    if (action === "clear") {
+      return "この課題はクリアにできませんでした。画面を読み込み直してください。";
+    }
+    // 登録・コメント: 空文字・文字数超過
+    return `1〜${PLAYER_TASK_MAX_LENGTH}文字で入力してください。`;
+  }
+  if (action === "create") return "課題の登録に失敗しました。時間をおいて再度お試しください。";
+  if (action === "comment") return "コメントの追加に失敗しました。時間をおいて再度お試しください。";
+  return "クリアにできませんでした。時間をおいて再度お試しください。";
+}

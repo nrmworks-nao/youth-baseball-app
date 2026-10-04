@@ -6,6 +6,7 @@ import {
   ACCOUNTING_MANAGER_GROUPS,
   canManagePlayersRole,
   canManageMembersRole,
+  canManagePlayerTasksRole,
   canPostRole,
 } from "@/lib/utils/roles";
 
@@ -141,6 +142,12 @@ export function usePermission(
     return canManagePlayersRole(currentPermission, isAdminFlag);
   }, [currentPermission, isAdminFlag]);
 
+  // 選手の課題の登録・コメント・クリア権限（監督・コーチのみ。is_admin だけでは不可）
+  // 条件は roles.ts に集約（RLS の 20261004000001 と一致させる）
+  const canManagePlayerTasks = useCallback((): boolean => {
+    return canManagePlayerTasksRole(currentPermission);
+  }, [currentPermission]);
+
   // 権限レベルの取得（数値が小さいほど強い権限）
   const getPermissionLevel = useCallback((): number => {
     if (!currentPermission) return 8;
@@ -230,6 +237,7 @@ export function usePermission(
     canManageSettings,
     canManageMembersPage,
     canManagePlayers,
+    canManagePlayerTasks,
     // 後方互換
     canPost,
     canCreateEvent,

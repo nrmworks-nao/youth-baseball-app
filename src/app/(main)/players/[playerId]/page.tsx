@@ -20,6 +20,13 @@ import { getMyChildren } from "@/lib/supabase/queries/players";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
+import { OpenTasksSection } from "@/components/features/player-tasks/open-tasks-section";
+import { usePermission } from "@/hooks/usePermission";
+import {
+  getMyPlayerTaskAccess,
+  getOpenPlayerTasks,
+  type PlayerTaskAccess,
+} from "@/lib/supabase/queries/player-tasks";
 import {
   aggregatePlayerStats,
   calcBattingAverage,
@@ -32,7 +39,7 @@ import {
   formatRate3,
   formatRate2,
 } from "@/lib/utils/baseball";
-import type { Player, ParentPlayerRelation } from "@/types";
+import type { Player, ParentPlayerRelation, PlayerTask } from "@/types";
 import {
   POSITION_VALUES,
   normalizePosition,
@@ -58,6 +65,16 @@ export default function PlayerDashboardPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState<Partial<Player>>({});
   const [isSaving, setIsSaving] = useState(false);
+  // 選手の課題（監督・コーチ・この選手の保護者のみ。取得に失敗してもダッシュボードの他の表示は壊さない）
+  const [taskAccess, setTaskAccess] = useState<PlayerTaskAccess | null>(null);
+  const [openTasks, setOpenTasks] = useState<PlayerTask[] | null>(null);
+  const [openTasksError, setOpenTasksError] = useState<string | null>(null);
+  const { canManagePlayerTasks } = usePermission(
+    taskAccess?.permissionGroup ?? null,
+    taskAccess?.isAdmin ?? false
+  );
+  const canViewTasks =
+    taskAccess !== null && (canManagePlayerTasks() || taskAccess.isGuardian);
 
   // Stats aggregation
   const [batting, setBatting] = useState({
@@ -177,6 +194,48 @@ export default function PlayerDashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerId]);
 
+  // 課題の閲覧権限（選手のチームでの役割・保護者としての紐づけ）を取得する。
+  // 失敗した場合は権限が分からないため課題の表示自体を出さない
+  const playerTeamId = player?.team_id ?? null;
+  useEffect(() => {
+    if (!playerTeamId) return;
+    let cancelled = false;
+    const loadAccess = async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) return;
+        const access = await getMyPlayerTaskAccess(user.id, playerId, playerTeamId);
+        if (!cancelled) setTaskAccess(access);
+      } catch {
+        if (!cancelled) setTaskAccess(null);
+      }
+    };
+    loadAccess();
+    return () => {
+      cancelled = true;
+    };
+  }, [playerId, playerTeamId]);
+
+  // 閲覧権限があれば未クリアの課題を取得する（テーブル未作成などで失敗しても課題セクションだけのエラーに留める）
+  useEffect(() => {
+    if (!canViewTasks) return;
+    let cancelled = false;
+    setOpenTasks(null);
+    setOpenTasksError(null);
+    getOpenPlayerTasks(playerId)
+      .then((tasks) => {
+        if (!cancelled) setOpenTasks(tasks);
+      })
+      .catch(() => {
+        if (!cancelled) setOpenTasksError("課題を読み込めませんでした");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canViewTasks, playerId]);
+
   const handleStartEdit = () => {
     if (!player) return;
     setEditData({
@@ -272,6 +331,22 @@ export default function PlayerDashboardPage() {
         <h2 className="flex-1 text-base font-bold text-gray-900">
           成長ダッシュボード
         </h2>
+        {canViewTasks && (
+          <Link
+            href={`/players/${playerId}/tasks`}
+            className="relative inline-flex min-h-[44px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          >
+            課題
+            {openTasks !== null && openTasks.length > 0 && (
+              <span
+                className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-green-600 px-1.5 text-[10px] font-bold leading-5 text-white"
+                aria-label={`取り組み中 ${openTasks.length}件`}
+              >
+                {openTasks.length}
+              </span>
+            )}
+          </Link>
+        )}
         {canEdit && !isEditing && (
           <Button size="sm" variant="outline" onClick={handleStartEdit}>
             編集
@@ -437,6 +512,15 @@ export default function PlayerDashboardPage() {
               )}
             </CardContent>
           </Card>
+        )}
+
+        {/* 取り組み中の課題（監督・コーチ・この選手の保護者のみ） */}
+        {canViewTasks && (
+          <OpenTasksSection
+            playerId={playerId}
+            tasks={openTasks}
+            error={openTasksError}
+          />
         )}
 
         {/* 期間切替 */}
