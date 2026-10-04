@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-04 第3弾（成長ダッシュボードの課題・編集ボタンの色分け）
+
+> `main` 直接コミット。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。DB 変更なし。
+
+### Changed
+
+- **成長ダッシュボードのヘッダーボタン**（`src/app/(main)/players/[playerId]/page.tsx`）: 同じ見た目で区別しにくかった「課題」「編集」ボタンを色とアイコンで区別した。表示条件・未クリア件数バッジは変更なし、タップ領域は 44px 以上を維持
+  - 課題: `bg-amber-50` / `border-amber-300` / `text-amber-700`（ホバー `bg-amber-100`）、アイコン `ClipboardList`
+  - 編集: `bg-blue-50` / `border-blue-300` / `text-blue-700`（ホバー `bg-blue-100`）、アイコン `Pencil`
+
+### Known Issues
+
+- 幅 360px 前後の端末で両方のボタンが出る場合（監督・コーチが自分の子を見るとき）、見出し「成長ダッシュボード」が2行に折り返す（崩れはなし）
+- 未クリア件数バッジ（白文字 / `bg-green-600`、10px）のコントラストは約 3.3:1 で AA 基準未満（今回の変更前からの状態）
+
+---
+
 ## [Unreleased] - 2026-10-04 第2弾（課題の編集・削除とサイト管理者の権限／成長ダッシュボードの測定結果カード）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。修正1（課題）と修正2（測定結果カード）は別々にコミットする。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning: 既存 RLS `players_select_public` により、公開試合に出た選手の行が anon に全列見え、新しい `sex` も anon キーで読める。Suggestion: 編集開始時のフォーカスと終了後の戻り先／再読み込みで編集中の課題がクリア・削除済みなら編集を閉じる／出典の文字色／`20261004000001` の再実行の注意〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261004000002_player_tasks_edit_delete_admin.sql`・`20261004000003_players_sex.sql`（**本番は push 前に適用すること**）。ADR-0076・ADR-0077（ADR-0075 に注記）。

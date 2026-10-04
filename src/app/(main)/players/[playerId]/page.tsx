@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { ClipboardList, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -380,8 +381,9 @@ export default function PlayerDashboardPage() {
         {canViewTasks && (
           <Link
             href={`/players/${playerId}/tasks`}
-            className="relative inline-flex min-h-[44px] items-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            className="relative inline-flex min-h-[44px] items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-700 hover:bg-amber-100"
           >
+            <ClipboardList className="h-4 w-4" aria-hidden="true" />
             課題
             {openTasks !== null && openTasks.length > 0 && (
               <span
@@ -394,7 +396,13 @@ export default function PlayerDashboardPage() {
           </Link>
         )}
         {canEdit && !isEditing && (
-          <Button size="sm" variant="outline" onClick={handleStartEdit}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleStartEdit}
+            className="min-h-[44px] gap-1 border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100"
+          >
+            <Pencil className="h-4 w-4" aria-hidden="true" />
             編集
           </Button>
         )}
