@@ -109,6 +109,30 @@ function getActiveLineup(state: LiveGameState): LineupEntry[] {
 }
 
 /**
+ * 指定した選手の打順に今いる出場中の選手が、出場中の並び（getActiveLineup）の何番目かを返す
+ *
+ * 交代で入った選手は打順表で退いた選手の直後に同じ打順で並ぶため（recordSubstitution）、
+ * 同じ打順の選手は打順表で連続している。選手が交代で退いていれば、その連続した範囲にいる
+ * 出場中の選手（代打・代走・再出場した選手など）の位置を返す。
+ * 打順表にいない・打順が未設定（0 以下）で退いている・同じ打順に出場中の選手がいない場合は -1
+ */
+function findActiveIndexOfSlot(order: LineupEntry[], playerId: string): number {
+  const start = order.findIndex((e) => e.player_id === playerId);
+  if (start < 0) return -1;
+  const activeIndexAt = (i: number) => order.slice(0, i).filter((e) => e.is_active).length;
+  if (order[start].is_active) return activeIndexAt(start);
+
+  const slot = order[start].batting_order;
+  if (slot <= 0) return -1;
+  let lo = start;
+  while (lo > 0 && order[lo - 1].batting_order === slot) lo--;
+  for (let i = lo; i < order.length && order[i].batting_order === slot; i++) {
+    if (order[i].is_active) return activeIndexAt(i);
+  }
+  return -1;
+}
+
+/**
  * 打席が継続するプレー（打者が変わらない）かどうか
  * 盗塁・盗塁死・暴投による進塁は走者のプレー、相手投手交代は打席途中の特殊プレーで、いずれも打順を進めない
  */
@@ -1174,20 +1198,25 @@ export function recordSubstitution(
     return entry;
   });
 
-  // 交代選手のエントリを探す（既にラインナップに存在する場合はアクティブ化、なければ追加）
-  const outEntry = state.currentBattingOrder.find(
+  // 退く選手（打順表での位置）。入る選手はこの選手と同じ打順に入る
+  const outIndex = state.currentBattingOrder.findIndex(
     (e) => e.player_id === sub.player_out_id
   );
+  const outEntry = outIndex >= 0 ? state.currentBattingOrder[outIndex] : undefined;
 
   const newEntry: LineupEntry = {
     player_id: sub.player_in_id,
     player_name: "", // UIが設定する
     player_number: 0,
     position: sub.position ?? outEntry?.position ?? "",
-    batting_order: sub.batting_order ?? outEntry?.batting_order ?? 0,
+    batting_order: outEntry?.batting_order ?? sub.batting_order ?? 0,
     is_active: true,
   };
 
+  // 交代選手のエントリを探す（既に打順表にいる場合（再出場）はその位置でアクティブ化。
+  // いなければ退いた選手の直後に入れる）。
+  // 出場中の並びの順番が打順になるため（getCurrentBatter は並びのインデックスで引く）、末尾に追加すると
+  // 代打がその打席に入らず、以降の打順もずれる。退いた選手の直後なら、退いた選手が占めていた並びの位置に入る
   const existingIndex = newBattingOrder.findIndex(
     (e) => e.player_id === sub.player_in_id
   );
@@ -1196,7 +1225,10 @@ export function recordSubstitution(
       ...newBattingOrder[existingIndex],
       is_active: true,
     };
+  } else if (outIndex >= 0) {
+    newBattingOrder.splice(outIndex + 1, 0, newEntry);
   } else {
+    // 退く選手が打順表にいない（打順に入っていない投手の交代など）
     newBattingOrder.push(newEntry);
   }
 
@@ -1306,7 +1338,8 @@ export function undoLastPlay(
   const atBatContinues = isAtBatContinuing(lastPlay.play_result);
   let prevBatterIndex = state.currentBatterIndex;
   if (!atBatContinues && !lastPlay.is_opponent_play && active.length > 0) {
-    const batterIndex = active.findIndex((e) => e.player_id === lastPlay.batter_id);
+    // 打者がその後に交代で退いていれば、同じ打順に入った選手に戻す
+    const batterIndex = findActiveIndexOfSlot(state.currentBattingOrder, lastPlay.batter_id);
     prevBatterIndex =
       batterIndex >= 0
         ? batterIndex
@@ -1460,6 +1493,19 @@ export function rebuildStateFromPlays(
     state = recordSubstitution(state, sub);
   }
 
+  // 交代で入った選手（エンジンは名前・背番号を持たない）は、ラインナップ（控えを含む）から補う
+  const lineupEntryById = new Map(lineupEntries.map((e) => [e.player_id, e]));
+  state = {
+    ...state,
+    currentBattingOrder: state.currentBattingOrder.map((e) => {
+      if (e.player_name) return e;
+      const registered = lineupEntryById.get(e.player_id);
+      return registered
+        ? { ...e, player_name: registered.player_name, player_number: registered.player_number }
+        : e;
+    }),
+  };
+
   // 相手チームのイニング別得点は games.inning_scores を正とする
   // （相手の攻撃はプレー記録に含まれず、ライブ入力中に games 行へ都度保存しているため）
   const opponentRunsByInning = new Map<number, number>();
@@ -1550,8 +1596,10 @@ export function rebuildStateFromPlays(
       .reverse()
       .find((p) => !p.is_opponent_play && !isAtBatContinuing(p.play_result)) ?? null;
   if (lastCompletedAtBat && active.length > 0) {
-    const lastBatterIndex = active.findIndex(
-      (e) => e.player_id === lastCompletedAtBat.batter_id
+    // 最後の打者がその後に交代で退いていれば（代走など）、同じ打順に入った選手の次から
+    const lastBatterIndex = findActiveIndexOfSlot(
+      state.currentBattingOrder,
+      lastCompletedAtBat.batter_id
     );
     if (lastBatterIndex >= 0) {
       currentBatterIndex = (lastBatterIndex + 1) % active.length;
