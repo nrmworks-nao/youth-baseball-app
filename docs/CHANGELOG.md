@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-04 第2弾（課題の編集・削除とサイト管理者の権限／成長ダッシュボードの測定結果カード）
+
+> `main` 直接コミット（CLAUDE.md の現行フロー）。修正1（課題）と修正2（測定結果カード）は別々にコミットする。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning: 既存 RLS `players_select_public` により、公開試合に出た選手の行が anon に全列見え、新しい `sex` も anon キーで読める。Suggestion: 編集開始時のフォーカスと終了後の戻り先／再読み込みで編集中の課題がクリア・削除済みなら編集を閉じる／出典の文字色／`20261004000001` の再実行の注意〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261004000002_player_tasks_edit_delete_admin.sql`・`20261004000003_players_sex.sql`（**本番は push 前に適用すること**）。ADR-0076・ADR-0077（ADR-0075 に注記）。
+
+### Added
+
+- **課題の編集・削除**（F-STAT-006、`src/components/features/player-tasks/task-card.tsx`、`src/app/(main)/players/[playerId]/tasks/page.tsx`）: ログイン中のユーザーが登録者本人の課題に「編集」（未クリアのみ）「削除」（クリア済みも可）を表示する
+  - 編集は本文をその場で入力欄（文字数カウンタ・保存・キャンセル）に切り替える。同時に編集できるのは1件で、他の課題の「編集」は押せない。編集を始めると入力欄にフォーカスし、保存・キャンセル後は「編集」ボタンに戻す。本文が変わっていなければ保存できない
+  - 削除は確認ダイアログ（「この課題を削除しますか？コメントも一緒に削除され、元に戻せません。」）。コメントも一緒に削除される
+  - 編集済みの課題は登録日時の横に「（編集済み）」を表示する
+  - 再読み込みで編集中の課題がクリア済み・削除済みになっていたら、編集フォームを閉じる
+  - クエリ `updatePlayerTask` / `deletePlayerTask`（0 行なら `PlayerTaskNotUpdatedError`。操作の種類を持たせ、エラー文言を edit / delete に対応）、型 `PlayerTask.updated_at`
+- **成長ダッシュボードの身体測定・体力測定カード**（F-STAT-005、`src/components/features/measurements/latest-body-measurement-card.tsx`・`latest-fitness-score-card.tsx`）: 「身体測定」「体力測定」ボタンを、測定日が最新の1件を表示するカードに置き換えた（取得中はスケルトン、記録がなければ「まだ記録がありません」、下部に「記録を見る」リンク）
+  - 身体測定: 測定日（YYYY/M/D）、身長（cm）・体重（kg）
+  - 体力測定（幅いっぱい）: 性別が登録済みで得点を出せる種目が3つ以上なら、新体力テストの得点（0〜10）のレーダーチャートと、種目ごとの記録・得点（例: 50m走 9.2秒 7点）。遠投は記録のみ。性別が未登録なら記録だけを並べ「性別を登録すると、新体力テストの得点でレーダーチャートを表示できます」と案内。出典「得点は文部科学省 新体力テスト（6〜11歳）の項目別得点表による」を表示
+  - 表示範囲は各測定テーブルの既存の RLS のまま。取得に失敗してもカードだけのエラー表示に留める
+- **新体力テストの得点換算**（`src/lib/utils/fitness-score.ts`）: スポーツ庁「新体力テスト実施要項（6歳～11歳対象）」の項目別得点表（男女別）で、握力・上体起こし・長座体前屈・シャトルラン・50m走・立ち幅跳びを 1〜10 点に換算（`getFitnessScore` / `getFitnessRadarData` / `getFitnessScoreRows`）。握力・長座体前屈・立ち幅とびは小数を切り捨て、50m走は小数第2位を切り上げて小数第1位で判定
+  - 得点表は公式 PDF（p.11）と1行ずつ照合した。指示値のうち**女子シャトルランの 6点（27→26）・5点（21→19）・4点（15→14）は公式と異なったため、公式の値を採用**した。他の値は一致
+- **選手の性別**（`players.sex`、任意）: メンバー管理の選手追加・編集フォーム（`/api/teams/players`）と、マイページの「お子さまの情報」の追加・編集（`/api/users/children`）で入力・保存する（未選択／男子／女子。API で許可値を検証、未選択は NULL）。`SEX_OPTIONS` / `SEX_VALUES` / `isPlayerSex` / `parseOptionalSex`（`src/lib/utils/player-options.ts`）、型 `PlayerSex` / `Player.sex`。チーム公開ページ・招待フロー（参加前の選手一覧）には含めない
+- `StatsRadarChart` に省略可能な `maxValue`（目盛りを 0〜maxValue に固定）・`outerRadius` を追加（既存の呼び出しは変更なし）。`pickLatestRecord` / `toMeasuredNumber`（`src/lib/utils/fitness-records.ts`）
+
+### Changed
+
+- **課題の権限にサイト管理者を追加**（F-STAT-006）: 登録・コメント追加・クリア・閲覧（と登録者本人としての編集・削除）を、そのチームに在籍中のサイト管理者（`platform_admins`、DB の `public.is_site_admin()`）にも許可した。チーム管理者（`team_members.is_admin`）だけでは引き続き不可。画面は `useSiteAdmin` の結果を `usePermission` の第3引数 `isSiteAdminFlag` に渡し、`canManagePlayerTasksRole(permissionGroup, isSiteAdmin)` で判定する（非在籍は不可）。課題画面はサイト管理者の判定が終わるまで「権限がありません」を出さない
+- **DB**（`supabase/migrations/20261004000002_player_tasks_edit_delete_admin.sql`）: `player_tasks.updated_at` を追加。両テーブルの SELECT・INSERT とクリア用 UPDATE の役割条件を「在籍中かつ（director / coach または `public.is_site_admin()`）」に変更。編集用 UPDATE（`player_tasks_update_edit`）と DELETE（`player_tasks_delete`）のポリシーを追加。`player_tasks_guard_update` を差し替え、本文の編集（登録者本人のみ。`updated_at` を `now()` に）とクリアのどちらか一方だけを許し、他の列の変更・クリア済みの更新・本文とクリアの同時変更を拒否（service_role も対象）。登録時のトリガ関数を `player_tasks_set_insert_times`（`created_at` を `now()`、`updated_at` を NULL）に分けた。冪等
+- **DB**（`supabase/migrations/20261004000003_players_sex.sql`）: `players.sex`（TEXT、NULL 可、CHECK `'male'` / `'female'`）を追加。**anon の `players` の SELECT を列単位にした**（`REVOKE SELECT ON players FROM anon; GRANT SELECT (id, name, number, position) ON players TO anon;`）。未ログインで `players` を読む経路をコードで全探索し、公開試合 API（`/api/public/games/[gameId]`）の埋め込み（`id, name, number, position`）だけと確認した。authenticated・service_role は変更なし。冪等
+- `20261004000001_player_tasks.sql` のヘッダーに「`20261004000002` の適用後は再実行しない（ポリシーとトリガ関数が旧版に戻る）」と追記
+
+### 確認
+
+- ローカルの PostgreSQL 16（docker）で、`20261004000002`・`20261004000003` を2回続けて適用できること（`20261004000001` 適用済み・データありの状態からも）、利用者11種（登録者の監督・他の監督・コーチ・在籍中のサイト管理者〔役割は保護者〕・非在籍／退団のサイト管理者・会長〔`is_admin` のみ〕・紐づけのある保護者・他の保護者・退団した登録者・他チームの監督）× 操作20種（閲覧・登録・本文の編集・クリア・同時変更・クリア者の付け替え・クリアの取り消し・他の列の変更・削除・コメントの追加／編集／削除）が表のとおりになること、`updated_at` が本文の編集時だけ現在時刻になりクリアや手入力では変わらないこと、課題の削除でコメントも消えること、service_role でも本文を編集できないことを確認
+- anon で公開試合と同じ形の埋め込みが読め、`sex`・`birth_date`・`team_id`・`*` は permission denied になること、authenticated の権限が変わらないことを確認
+- 得点換算は node:test で、男女・6種目の全範囲（整数 0〜260、50m走 5.0〜20.0 秒の 0.1 秒刻み）が公式表の範囲表記と一致すること、境界（切り捨て・切り上げ）を確認
+- ヘッドレス Chrome（320px 幅・実ビルドの CSS）で、課題カード・測定カードのはみ出しがなく、ボタン・リンクの高さが 44px であること、レーダーチャートの軸ラベルが切れないこと、編集の開始・キャンセル・保存後のフォーカスを確認
+- `npx tsc --noEmit`・`npm run lint`・`npm run build` が通ることを確認
+
+### 既知の課題
+
+- **本番の `players_select_public` の不在（ドリフト）**: レビューで本番の `pg_policies` を確認したところ、`players` に RLS `players_select_public`（リポジトリでは `20260502000006` で作成）が存在しなかった。本番では公開試合 API（anon）から選手の行が読めず、公開試合ページの選手名等が表示されない可能性がある（未確認）。`20261004000003` の列単位の GRANT は、ポリシーの有無にかかわらず anon が読める列を4列に限る。ポリシーを本番に作り直すか、リポジトリ側を本番に合わせるかは別途判断が必要
+- `players_select_public` はロール指定がないため、ポリシーがある環境では、ログイン済みの他チームのユーザーが公開試合に出た選手の全列（生年月日・性別など）を読める（authenticated の権限は今回変えていない。ADR-0077）
+- 登録者が監督・コーチでなくなったり退団したりすると、その課題は誰も編集・削除できない（他の監督・コーチはクリアとコメントのみ。ADR-0076）
+- 身体測定の閲覧権限がない人（他の選手の保護者など）には、身体測定カードが「まだ記録がありません」と表示される（既存の身体測定画面と同じ挙動）
+- 性別の入力欄は成長ダッシュボードの「編集」フォームにはない（メンバー管理とマイページのみ）
+
 ## [Unreleased] - 2026-10-04（選手の課題）
 
 > `main` 直接コミット（CLAUDE.md の現行フロー）。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning: `created_at` をクライアントが指定できる／スマホの固定ヘッダーにスクロール先のカード上端が隠れる。軽微: 不正なハッシュでページ全体がエラー／クリア失敗時に文字数の文言〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261004000001_player_tasks.sql`（**本番は push 前に適用すること**）。ADR-0075。
