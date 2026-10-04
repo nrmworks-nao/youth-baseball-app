@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { normalizePosition } from "@/lib/utils/player-options";
+import { normalizePosition, parseOptionalSex } from "@/lib/utils/player-options";
 
 /**
  * 同じ子供を共有している他の保護者にも新しい子供を自動追加する
@@ -79,6 +79,8 @@ export async function POST(req: Request) {
         position?: string;
         throwing_hand?: string;
         batting_hand?: string;
+        /** 性別（'male' / 'female'。未選択は null・空文字・省略） */
+        sex?: unknown;
       };
       relationship: string;
       existingPlayerId?: string;
@@ -126,6 +128,12 @@ export async function POST(req: Request) {
         { error: "学年は1〜6の範囲で入力してください" },
         { status: 400 }
       );
+    }
+
+    // 性別バリデーション（新規登録のときだけ使う。既存選手の紐づけでは無視する）
+    const parsedSex = parseOptionalSex(player?.sex);
+    if (!existingPlayerId && !parsedSex.ok) {
+      return NextResponse.json({ error: "性別の値が不正です" }, { status: 400 });
     }
 
     // リクエスタが対象チームの在籍メンバー（is_active = TRUE）であることを検証。
@@ -182,6 +190,7 @@ export async function POST(req: Request) {
           position: player!.position ? normalizePosition(player!.position) : null,
           throwing_hand: player!.throwing_hand || null,
           batting_hand: player!.batting_hand || null,
+          sex: parsedSex.ok ? parsedSex.value : null,
           is_active: true,
         })
         .select()
@@ -253,6 +262,8 @@ export async function PUT(req: Request) {
         position?: string;
         throwing_hand?: string;
         batting_hand?: string;
+        /** 性別（'male' / 'female'。null・空文字は未登録に戻す。省略時は変更しない） */
+        sex?: unknown;
       };
     };
 
@@ -300,6 +311,12 @@ export async function PUT(req: Request) {
       );
     }
 
+    // 性別バリデーション（キーが無いときは変更しない）
+    const parsedSex = "sex" in data ? parseOptionalSex(data.sex) : null;
+    if (parsedSex && !parsedSex.ok) {
+      return NextResponse.json({ error: "性別の値が不正です" }, { status: 400 });
+    }
+
     // 権限チェック: この選手が自分の子供であることを確認
     // 注: PUT は user_children の紐づき（自分の子）のみを認可根拠とし、
     // team_members.is_active は課さない。承認待ちメンバーが招待フローで
@@ -331,6 +348,7 @@ export async function PUT(req: Request) {
       updateData.throwing_hand = data.throwing_hand || null;
     if (data.batting_hand !== undefined)
       updateData.batting_hand = data.batting_hand || null;
+    if (parsedSex?.ok) updateData.sex = parsedSex.value;
 
     const { error } = await supabaseAdmin
       .from("players")

@@ -7,6 +7,8 @@
  * ここで定義する値を許可値として参照する。
  */
 
+import type { PlayerSex } from "@/types";
+
 export const POSITION_OPTIONS = [
   { value: "", label: "未選択" },
   { value: "投手", label: "投手" },
@@ -31,6 +33,16 @@ export const BATTING_OPTIONS = [
   { value: "右打", label: "右打" },
   { value: "左打", label: "左打" },
   { value: "両打", label: "両打" },
+];
+
+/**
+ * 性別の選択肢（任意入力）。新体力テスト得点表の男女別換算（fitness-score.ts）に使う。
+ * 値は players.sex の CHECK 制約（'male' / 'female'）と一致させる。
+ */
+export const SEX_OPTIONS: { value: "" | PlayerSex; label: string }[] = [
+  { value: "", label: "未選択" },
+  { value: "male", label: "男子" },
+  { value: "female", label: "女子" },
 ];
 
 export const RELATIONSHIP_OPTIONS = [
@@ -63,6 +75,25 @@ export const POSITION_VALUES = valuesOf(POSITION_OPTIONS);
 export const THROWING_VALUES = valuesOf(THROWING_OPTIONS);
 export const BATTING_VALUES = valuesOf(BATTING_OPTIONS);
 export const RELATIONSHIP_VALUES = valuesOf(RELATIONSHIP_OPTIONS);
+
+/** 性別の許可値（API バリデーションと共通） */
+export const SEX_VALUES: readonly PlayerSex[] = ["male", "female"];
+
+export function isPlayerSex(value: unknown): value is PlayerSex {
+  return typeof value === "string" && (SEX_VALUES as readonly string[]).includes(value);
+}
+
+/**
+ * API の入力の性別を検証する（null・undefined・空文字は未登録 = null、許可値以外は不正）。
+ * 選手管理 API（/api/teams/players）とお子さまの情報 API（/api/users/children）で共用する。
+ */
+export function parseOptionalSex(
+  value: unknown
+): { ok: true; value: PlayerSex | null } | { ok: false } {
+  if (value == null || value === "") return { ok: true, value: null };
+  if (isPlayerSex(value)) return { ok: true, value };
+  return { ok: false };
+}
 
 /**
  * 旧表記（招待フロー・選手ダッシュボードで使われているカタカナ表記）→ 現行表記

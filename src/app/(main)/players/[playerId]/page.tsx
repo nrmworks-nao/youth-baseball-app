@@ -13,6 +13,8 @@ import { supabase } from "@/lib/supabase/client";
 import {
   getPlayer,
   getPlayerAllStats,
+  getPlayerFitnessRecords,
+  getPlayerMeasurements,
   updatePlayer,
   getPlayerParents,
 } from "@/lib/supabase/queries/players";
@@ -21,6 +23,8 @@ import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 import { OpenTasksSection } from "@/components/features/player-tasks/open-tasks-section";
+import { LatestBodyMeasurementCard } from "@/components/features/measurements/latest-body-measurement-card";
+import { LatestFitnessScoreCard } from "@/components/features/measurements/latest-fitness-score-card";
 import { usePermission } from "@/hooks/usePermission";
 import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import {
@@ -40,9 +44,16 @@ import {
   formatRate3,
   formatRate2,
 } from "@/lib/utils/baseball";
-import type { Player, ParentPlayerRelation, PlayerTask } from "@/types";
+import type {
+  Player,
+  ParentPlayerRelation,
+  PlayerFitnessRecord,
+  PlayerMeasurement,
+  PlayerTask,
+} from "@/types";
 import {
   POSITION_VALUES,
+  isPlayerSex,
   normalizePosition,
 } from "@/lib/utils/player-options";
 
@@ -78,6 +89,12 @@ export default function PlayerDashboardPage() {
   );
   const canViewTasks =
     taskAccess !== null && (canManagePlayerTasks() || taskAccess.isGuardian);
+
+  // 身体測定・体力測定の最新結果（閲覧範囲は各テーブルの RLS のまま。null は取得中）
+  const [measurements, setMeasurements] = useState<PlayerMeasurement[] | null>(null);
+  const [measurementsError, setMeasurementsError] = useState<string | null>(null);
+  const [fitnessRecords, setFitnessRecords] = useState<PlayerFitnessRecord[] | null>(null);
+  const [fitnessError, setFitnessError] = useState<string | null>(null);
 
   // Stats aggregation
   const [batting, setBatting] = useState({
@@ -238,6 +255,32 @@ export default function PlayerDashboardPage() {
       cancelled = true;
     };
   }, [canViewTasks, playerId]);
+
+  // 身体測定・体力測定の記録を取得する（失敗しても各カードだけのエラーに留める）
+  useEffect(() => {
+    let cancelled = false;
+    setMeasurements(null);
+    setMeasurementsError(null);
+    setFitnessRecords(null);
+    setFitnessError(null);
+    getPlayerMeasurements(playerId)
+      .then((data) => {
+        if (!cancelled) setMeasurements(data);
+      })
+      .catch(() => {
+        if (!cancelled) setMeasurementsError("身体測定を読み込めませんでした");
+      });
+    getPlayerFitnessRecords(playerId)
+      .then((data) => {
+        if (!cancelled) setFitnessRecords(data);
+      })
+      .catch(() => {
+        if (!cancelled) setFitnessError("体力測定を読み込めませんでした");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playerId]);
 
   const handleStartEdit = () => {
     if (!player) return;
@@ -648,19 +691,18 @@ export default function PlayerDashboardPage() {
           </Card>
         </div>
 
-        {/* リンク */}
-        <div className="grid grid-cols-2 gap-3">
-          <Link href={`/players/${playerId}/measurements`}>
-            <Button variant="outline" className="w-full text-sm">
-              身体測定
-            </Button>
-          </Link>
-          <Link href={`/players/${playerId}/fitness`}>
-            <Button variant="outline" className="w-full text-sm">
-              体力測定
-            </Button>
-          </Link>
-        </div>
+        {/* 身体測定・体力測定の最新結果 */}
+        <LatestBodyMeasurementCard
+          playerId={playerId}
+          records={measurements}
+          error={measurementsError}
+        />
+        <LatestFitnessScoreCard
+          playerId={playerId}
+          sex={isPlayerSex(player.sex) ? player.sex : null}
+          records={fitnessRecords}
+          error={fitnessError}
+        />
       </div>
     </div>
   );

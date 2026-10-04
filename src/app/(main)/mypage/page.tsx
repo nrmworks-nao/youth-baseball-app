@@ -33,7 +33,9 @@ import {
   GRADES,
   POSITION_OPTIONS,
   RELATIONSHIP_OPTIONS,
+  SEX_OPTIONS,
   THROWING_OPTIONS,
+  isPlayerSex,
   normalizePosition,
 } from "@/lib/utils/player-options";
 
@@ -88,6 +90,7 @@ export default function MyPage() {
     position: "",
     throwing_hand: "",
     batting_hand: "",
+    sex: "",
     relationship: "父",
     teamId: "",
   });
@@ -133,6 +136,7 @@ export default function MyPage() {
     position: "",
     throwing_hand: "",
     batting_hand: "",
+    sex: "",
   });
 
   const fetchData = useCallback(async (uid: string) => {
@@ -305,6 +309,7 @@ export default function MyPage() {
           position: addChildForm.position || undefined,
           throwing_hand: addChildForm.throwing_hand || undefined,
           batting_hand: addChildForm.batting_hand || undefined,
+          sex: isPlayerSex(addChildForm.sex) ? addChildForm.sex : null,
         };
       }
 
@@ -334,6 +339,7 @@ export default function MyPage() {
         position: "",
         throwing_hand: "",
         batting_hand: "",
+        sex: "",
         relationship: "父",
         teamId: "",
       });
@@ -358,6 +364,7 @@ export default function MyPage() {
         : "",
       throwing_hand: child.player.throwing_hand || "",
       batting_hand: child.player.batting_hand || "",
+      sex: child.player.sex ?? "",
     });
   };
 
@@ -393,6 +400,8 @@ export default function MyPage() {
             position: editChildForm.position || undefined,
             throwing_hand: editChildForm.throwing_hand || undefined,
             batting_hand: editChildForm.batting_hand || undefined,
+            // 未選択は null で送り、登録済みの性別を消せるようにする
+            sex: isPlayerSex(editChildForm.sex) ? editChildForm.sex : null,
           },
         }),
       });
@@ -965,6 +974,20 @@ export default function MyPage() {
                             }
                           />
                         </div>
+                        <div>
+                          <Select
+                            id="add-child-sex"
+                            label="性別"
+                            options={SEX_OPTIONS}
+                            value={addChildForm.sex}
+                            onChange={(e) =>
+                              setAddChildForm({ ...addChildForm, sex: e.target.value })
+                            }
+                          />
+                          <p className="mt-1 text-[11px] text-gray-500">
+                            体力測定の得点（新体力テストの得点表）の換算に使います
+                          </p>
+                        </div>
                       </>
                     )}
 
@@ -1106,6 +1129,20 @@ export default function MyPage() {
                       })
                     }
                   />
+                </div>
+                <div>
+                  <Select
+                    id="edit-child-sex"
+                    label="性別"
+                    options={SEX_OPTIONS}
+                    value={editChildForm.sex}
+                    onChange={(e) =>
+                      setEditChildForm({ ...editChildForm, sex: e.target.value })
+                    }
+                  />
+                  <p className="mt-1 text-[11px] text-gray-500">
+                    体力測定の得点（新体力テストの得点表）の換算に使います
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <Button

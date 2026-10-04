@@ -50,6 +50,8 @@ import {
   PLAYER_NAME_MAX_LENGTH,
   PLAYER_NUMBER_MAX,
   PLAYER_NUMBER_MIN,
+  SEX_OPTIONS,
+  isPlayerSex,
 } from "@/lib/utils/player-options";
 import { compareMemberDisplayName } from "@/lib/utils/member-sort";
 import type { TeamMember } from "@/types";
@@ -1171,6 +1173,8 @@ function PlayerForm({
   const formId = player ? `player-${player.id}` : "player-new";
   const [name, setName] = useState(player?.name ?? "");
   const [nameKana, setNameKana] = useState(player?.name_kana ?? "");
+  // 性別（任意）。空文字は未選択
+  const [sex, setSex] = useState<string>(player?.sex ?? "");
   const [number, setNumber] = useState(player?.number?.toString() ?? "");
   const [grade, setGrade] = useState(player?.grade?.toString() ?? "");
   const [position, setPosition] = useState(player?.position ?? "");
@@ -1214,6 +1218,7 @@ function PlayerForm({
       const playerData = {
         name: name.trim(),
         name_kana: nameKana.trim() || null,
+        sex: isPlayerSex(sex) ? sex : null,
         number: number === "" ? null : Number(number),
         grade: grade === "" ? null : Number(grade),
         position: position || null,
@@ -1288,6 +1293,24 @@ function PlayerForm({
           value={nameKana}
           onChange={(e) => setNameKana(e.target.value)}
         />
+      </div>
+
+      <div>
+        <Select
+          id={`${formId}-sex`}
+          label="性別"
+          value={sex}
+          onChange={(e) => setSex(e.target.value)}
+        >
+          {SEX_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-[11px] text-gray-500">
+          体力測定の得点（新体力テストの得点表）の換算に使います
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3">

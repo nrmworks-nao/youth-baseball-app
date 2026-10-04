@@ -26,6 +26,19 @@ export function compareRecordsChronologically(
   return 0;
 }
 
+/**
+ * 最新の測定記録（測定日が最も新しい 1 件）を返す。記録がなければ null。
+ * 同じ測定日が複数あるときは compareRecordsChronologically の順で最後（登録日時が新しい方）。
+ * 身体測定・体力測定で共通（成長ダッシュボードの最新結果カード用）。
+ */
+export function pickLatestRecord<T extends ChronologicalRecord>(records: readonly T[]): T | null {
+  let latest: T | null = null;
+  for (const record of records) {
+    if (latest === null || compareRecordsChronologically(record, latest) > 0) latest = record;
+  }
+  return latest;
+}
+
 /** 測定日（YYYY-MM-DD）を「2026/4/1」の形にする（同じ月の複数回を区別できるよう日まで出す） */
 export function formatMeasuredAt(measuredAt: string): string {
   const [year, month, day] = measuredAt.slice(0, 10).split("-");
@@ -54,6 +67,16 @@ function fractionDigits(value: number): number {
   const dot = text.indexOf(".");
   if (dot === -1) return 0;
   return Math.min(text.length - dot - 1, 2);
+}
+
+/**
+ * 測定値を数値として取り出す（null / 未定義 / 空文字 / 数値として読めないものは null）。
+ * 成長ダッシュボードの最新結果カード（身体測定・体力測定の得点換算）で使う。
+ */
+export function toMeasuredNumber(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  const value = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(value) ? value : null;
 }
 
 /** 記録の値を数値として取り出す（null / 未定義 / 数値でないものは null） */

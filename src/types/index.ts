@@ -150,12 +150,17 @@ export interface StaffMember {
   avatar_url?: string;
 }
 
+// 選手の性別（players.sex の CHECK 制約と一致。新体力テスト得点表の男女別換算に使う）
+export type PlayerSex = "male" | "female";
+
 // 選手
 export interface Player {
   id: string;
   team_id: string;
   name: string;
   name_kana?: string | null;
+  /** 性別（任意入力。未登録は null） */
+  sex?: PlayerSex | null;
   number?: number | null;
   position?: string;
   grade?: number;

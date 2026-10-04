@@ -17,8 +17,10 @@ import {
   PLAYER_NUMBER_MIN,
   normalizePosition,
   RELATIONSHIP_VALUES,
+  parseOptionalSex,
   THROWING_VALUES,
 } from "@/lib/utils/player-options";
+import type { PlayerSex } from "@/types";
 
 /**
  * チームの選手（子供）管理API
@@ -39,6 +41,7 @@ import {
 type PlayerInput = {
   name?: unknown;
   name_kana?: unknown;
+  sex?: unknown;
   number?: unknown;
   grade?: unknown;
   position?: unknown;
@@ -49,6 +52,7 @@ type PlayerInput = {
 type PlayerColumns = {
   name: string;
   name_kana: string | null;
+  sex: PlayerSex | null;
   number: number | null;
   grade: number | null;
   position: string | null;
@@ -117,6 +121,12 @@ function normalizePlayerInput(
       }
       result.name_kana = nameKana || null;
     }
+  }
+
+  if ("sex" in input) {
+    const parsed = parseOptionalSex(input.sex);
+    if (!parsed.ok) return "性別の値が不正です";
+    result.sex = parsed.value;
   }
 
   if ("number" in input) {
