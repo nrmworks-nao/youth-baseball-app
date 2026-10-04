@@ -317,9 +317,11 @@ export async function finalizeGameStats(
       score_team: scoreTeam,
       score_opponent: scoreOpponent,
       inning_scores: inningScores,
-      // ライブ入力中の現在位置は終了時にクリアする
+      // ライブ入力中の現在位置・カウントは終了時にクリアする
       live_inning: null,
       live_half: null,
+      live_balls: 0,
+      live_strikes: 0,
     })
     .eq("id", gameId);
   if (gameError) throw gameError;

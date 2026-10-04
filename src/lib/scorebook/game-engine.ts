@@ -1230,8 +1230,37 @@ export function calcPitchCountForPitcher(plays: PlayByPlay[], pitcherId: string)
  */
 export type LiveGameSource = Pick<
   Game,
-  "id" | "team_id" | "total_innings" | "is_home" | "inning_scores" | "live_inning" | "live_half"
+  | "id"
+  | "team_id"
+  | "total_innings"
+  | "is_home"
+  | "inning_scores"
+  | "live_inning"
+  | "live_half"
+  | "live_balls"
+  | "live_strikes"
 >;
+
+/**
+ * games.live_balls / live_strikes（進行中の打席のカウント）を復元する
+ *
+ * 保存時の現在位置（live_inning / live_half）がプレー記録から復元した現在位置と一致する場合のみ使い、
+ * 一致しない（攻守交代の保存に失敗した・古い値が残っている）場合は 0 にする。
+ * 値は表示上の上限（3ボール・2ストライク）に収める
+ */
+export function restoreLiveCount(
+  game: Pick<LiveGameSource, "live_inning" | "live_half" | "live_balls" | "live_strikes">,
+  position: { inning: number; half: InningHalf }
+): { balls: number; strikes: number } {
+  if (game.live_inning !== position.inning || game.live_half !== position.half) {
+    return { balls: 0, strikes: 0 };
+  }
+  const clamp = (value: number | null | undefined, max: number) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? Math.min(max, Math.max(0, Math.trunc(value)))
+      : 0;
+  return { balls: clamp(game.live_balls, 3), strikes: clamp(game.live_strikes, 2) };
+}
 
 /**
  * 既存のプレーリストから状態を再構築する（試合再開用）
@@ -1371,13 +1400,17 @@ export function rebuildStateFromPlays(
   // 現在の投手は最後のプレーの投手（投手交代後のプレーがあればその投手）
   const currentPitcherId = lastPlay?.pitcher_id ?? state.currentPitcherId;
 
+  // 進行中の打席のカウント（投球は打席確定時にまとめて保存するため、games に都度保存した値から復元する）。
+  // 3アウトのまま復元する場合（試合終了条件を満たした最後の半イニング）は打席が無いので 0
+  const count = outs >= 3 ? { balls: 0, strikes: 0 } : restoreLiveCount(game, position);
+
   return {
     ...state,
     currentInning: position.inning,
     currentHalf: position.half,
     outs,
-    balls: 0,
-    strikes: 0,
+    balls: count.balls,
+    strikes: count.strikes,
     runners,
     scoreTeam,
     scoreOpponent,
@@ -1386,7 +1419,8 @@ export function rebuildStateFromPlays(
     currentPitcherId,
     // 自チーム投手の投球数は、現在の投手が守備時に投げた相手打席のみを合計する（前任投手の分は含めない）
     pitchCountInGame: calcPitchCountForPitcher(plays, currentPitcherId),
-    pitchesThisAtBat: 0,
+    // 打席途中の投球数は保存していないため、復元したカウント分（ファウルを除く最小値）とする
+    pitchesThisAtBat: count.balls + count.strikes,
     // 相手投手（名前・投球数）はプレー記録の相手投手交代から復元する
     ...deriveOpponentPitcher(plays),
     playNumber: (lastPlay?.play_number ?? 0) + 1,

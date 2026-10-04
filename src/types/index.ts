@@ -401,6 +401,9 @@ export interface Game {
   /** ライブスコア入力中の現在位置（進行中のみ。終了時は null） */
   live_inning?: number | null;
   live_half?: "top" | "bottom" | null;
+  /** 進行中の打席のボール数・ストライク数（ライブ入力で投球ごとに更新。20261004000004 で追加） */
+  live_balls?: number | null;
+  live_strikes?: number | null;
   venue?: string;
   game_type: GameType;
   /** 大会名（game_type が tournament のときのみ入力。20260912000001 で追加） */

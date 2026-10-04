@@ -1375,6 +1375,8 @@ export default function LiveScoreBookPage() {
         score_opponent: 0,
         live_inning: state.currentInning,
         live_half: state.currentHalf,
+        live_balls: 0,
+        live_strikes: 0,
       });
       setGameState(state);
     },
@@ -1523,19 +1525,70 @@ export default function LiveScoreBookPage() {
     }
   }, [pendingStart, startLiveGame]);
 
-  // ---- 得点欄（games.inning_scores / score_*）と現在位置（live_inning / live_half）をライブ状態と同期 ----
+  // ---- games 行への書き込みの直列化 ----
+  // 投球ごとのカウント保存は待たずに送るため、連打や打席確定と前後して届くと古い値で上書きされうる。
+  // カウントを含む games の更新はすべてこのチェーンで順番に送る（前の書き込みの成否は問わない）
+  const gameWriteChainRef = useRef<Promise<void>>(Promise.resolve());
+  // 送信待ち（チェーンに積んだがまだ送信を始めていない）の投球カウント。連打時はこれを書き換えて最新の値だけを1回で送る。
+  // superseded: その後に積んだ得点欄の同期（カウントを含む）があり、送る必要がなくなった
+  const pendingLiveCountRef = useRef<{
+    balls: number;
+    strikes: number;
+    superseded: boolean;
+  } | null>(null);
+
+  const enqueueGameWrite = useCallback((write: () => Promise<void>): Promise<void> => {
+    const run = gameWriteChainRef.current.then(write);
+    gameWriteChainRef.current = run.catch(() => {});
+    return run;
+  }, []);
+
+  // ---- 得点欄（games.inning_scores / score_*）・現在位置（live_inning / live_half）・
+  //      カウント（live_balls / live_strikes）をライブ状態と同期 ----
   // 相手の攻撃の得点と攻守交代はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
   const persistLineScore = useCallback(
-    async (state: LiveGameState) => {
-      await updateGame(gameId, {
-        inning_scores: toInningScoreTable(state),
-        score_team: state.scoreTeam,
-        score_opponent: state.scoreOpponent,
-        live_inning: state.currentInning,
-        live_half: state.currentHalf,
+    (state: LiveGameState): Promise<void> => {
+      // この保存がカウントも含むため、まだ送っていない投球カウントは送らない
+      if (pendingLiveCountRef.current) {
+        pendingLiveCountRef.current.superseded = true;
+        pendingLiveCountRef.current = null;
+      }
+      return enqueueGameWrite(async () => {
+        await updateGame(gameId, {
+          inning_scores: toInningScoreTable(state),
+          score_team: state.scoreTeam,
+          score_opponent: state.scoreOpponent,
+          live_inning: state.currentInning,
+          live_half: state.currentHalf,
+          live_balls: state.balls,
+          live_strikes: state.strikes,
+        });
       });
     },
-    [gameId]
+    [gameId, enqueueGameWrite]
+  );
+
+  // ---- 進行中の打席のカウントを保存（実況中継の表示用） ----
+  // 投球ごとに呼ぶ。失敗しても入力は止めず、エラーも表示しない（次の保存で上書きされる）
+  const saveLiveCount = useCallback(
+    (balls: number, strikes: number) => {
+      const pending = pendingLiveCountRef.current;
+      if (pending) {
+        // まだ送信を始めていない書き込みがあれば、その値を最新にする
+        pending.balls = balls;
+        pending.strikes = strikes;
+        return;
+      }
+      const slot = { balls, strikes, superseded: false };
+      pendingLiveCountRef.current = slot;
+      void enqueueGameWrite(async () => {
+        // 送信を始めたら、以降の投球は新しい書き込みとして積む
+        if (pendingLiveCountRef.current === slot) pendingLiveCountRef.current = null;
+        if (slot.superseded) return;
+        await updateGame(gameId, { live_balls: slot.balls, live_strikes: slot.strikes });
+      }).catch(() => {});
+    },
+    [gameId, enqueueGameWrite]
   );
 
   // ---- 試合終了処理 ----
@@ -1611,7 +1664,8 @@ export default function LiveScoreBookPage() {
           setGameState(advanced);
           // 得点欄の同期失敗はプレー記録から復元できるため画面エラーにしない
           await persistLineScore(advanced).catch(() => {});
-        } else if (newState.scoreTeam !== gameState.scoreTeam) {
+        } else {
+          // 打席確定でカウントが 0 に戻るため、得点の有無にかかわらず同期する
           await persistLineScore(newState).catch(() => {});
         }
       } catch (err) {
@@ -1697,6 +1751,9 @@ export default function LiveScoreBookPage() {
           setGameState(advanced);
           // 得点欄の同期失敗はプレー記録から復元できるため画面エラーにしない
           await persistLineScore(advanced).catch(() => {});
+        } else {
+          // 相手打席の確定でカウントが 0 に戻るため同期する
+          await persistLineScore(newState).catch(() => {});
         }
       } catch (err) {
         setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
@@ -1761,17 +1818,20 @@ export default function LiveScoreBookPage() {
         });
         // 表示上は2ストライクのまま（最後の1球は投球数に含めた状態で確認待ち）
         setGameState({ ...newState, strikes: 2 });
+        saveLiveCount(newState.balls, 2);
         return;
       }
       if (newState.balls >= 4) {
         autoResultDecidedRef.current = false;
         setPendingAutoResult({ result: "walk", label: "四球", mode: "defense", countBefore });
         setGameState({ ...newState, balls: 3 });
+        saveLiveCount(3, newState.strikes);
         return;
       }
       setGameState(newState);
+      saveLiveCount(newState.balls, newState.strikes);
     },
-    [gameState, isSaving, pendingAutoResult]
+    [gameState, isSaving, pendingAutoResult, saveLiveCount]
   );
 
   // ---- 守備時: 相手打席結果ボタン ----
@@ -1907,20 +1967,24 @@ export default function LiveScoreBookPage() {
   // ---- 投球カウントの手動修正（BSO インジケータのタップ → モーダル → 適用） ----
   // 打席の投球数（pitchesThisAtBat）もカウントの増減分だけ合わせて補正する
   // アウトは手動補正として現在値を直接上書きする（プレー記録は遡って変更しない）
-  const handleCountApply = useCallback((balls: number, strikes: number, outs: number) => {
-    setGameState((prev) => {
-      if (!prev) return prev;
-      const delta = balls + strikes - (prev.balls + prev.strikes);
-      return {
-        ...prev,
-        balls,
-        strikes,
-        outs,
-        pitchesThisAtBat: Math.max(0, prev.pitchesThisAtBat + delta),
-      };
-    });
-    setShowCountModal(false);
-  }, []);
+  const handleCountApply = useCallback(
+    (balls: number, strikes: number, outs: number) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const delta = balls + strikes - (prev.balls + prev.strikes);
+        return {
+          ...prev,
+          balls,
+          strikes,
+          outs,
+          pitchesThisAtBat: Math.max(0, prev.pitchesThisAtBat + delta),
+        };
+      });
+      saveLiveCount(balls, strikes);
+      setShowCountModal(false);
+    },
+    [saveLiveCount]
+  );
 
   // ---- 投球カウントボタン ----
   // 3ストライク・4ボールでは即確定せず、確認ダイアログを出す（最後の1球の誤記録を戻せるようにする）
@@ -1949,6 +2013,7 @@ export default function LiveScoreBookPage() {
         setPendingAutoResult({ result, label, mode: "attack", countBefore });
         // 表示上は2ストライクのまま（最後の1球は投球数に含めた状態で確認待ち）
         setGameState({ ...newState, strikes: 2 });
+        saveLiveCount(newState.balls, 2);
         return;
       }
 
@@ -1957,12 +2022,14 @@ export default function LiveScoreBookPage() {
         autoResultDecidedRef.current = false;
         setPendingAutoResult({ result: "walk", label: "四球", mode: "attack", countBefore });
         setGameState({ ...newState, balls: 3 });
+        saveLiveCount(3, newState.strikes);
         return;
       }
 
       setGameState(newState);
+      saveLiveCount(newState.balls, newState.strikes);
     },
-    [gameState, isSaving, pendingAutoResult]
+    [gameState, isSaving, pendingAutoResult, saveLiveCount]
   );
 
   // ---- 自動確定（三振・四球）の確認 ----
@@ -1994,8 +2061,9 @@ export default function LiveScoreBookPage() {
           }
         : prev
     );
+    saveLiveCount(countBefore.balls, countBefore.strikes);
     setPendingAutoResult(null);
-  }, [pendingAutoResult]);
+  }, [pendingAutoResult, saveLiveCount]);
 
   // ---- 盗塁ハンドラ（モーダルで選んだ走者だけを記録。複数走者は3塁側から順に適用） ----
   const handleStolenBaseConfirm = useCallback(

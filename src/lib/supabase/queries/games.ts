@@ -52,13 +52,16 @@ const GAME_SUMMARY_COLUMNS =
  * （GameSummary + ライブ入力の現在位置・イニング別得点。rebuildStateFromPlays の入力（LiveGameSource）を満たす）
  */
 export type LiveGameSummary = GameSummary &
-  Pick<Game, "team_id" | "total_innings" | "live_inning" | "live_half"> & {
+  Pick<
+    Game,
+    "team_id" | "total_innings" | "live_inning" | "live_half" | "live_balls" | "live_strikes"
+  > & {
     /** 取得境界で normalizeInningScores により正規化済み */
     inning_scores: InningScore[];
   };
 
 /** LiveGameSummary の取得列（型と一致させる。列を増減する場合は両方を更新する） */
-const LIVE_GAME_COLUMNS = `${GAME_SUMMARY_COLUMNS}, team_id, total_innings, live_inning, live_half, inning_scores`;
+const LIVE_GAME_COLUMNS = `${GAME_SUMMARY_COLUMNS}, team_id, total_innings, live_inning, live_half, live_balls, live_strikes, inning_scores`;
 
 /** 進行中（status = in_progress）の試合一覧を取得する（ホーム画面のライブスコアボード用） */
 export async function getInProgressGames(teamId: string): Promise<LiveGameSummary[]> {
@@ -186,6 +189,9 @@ export async function updateGame(
     /** ライブ入力中の現在位置（終了時は null でクリア） */
     live_inning: number | null;
     live_half: "top" | "bottom" | null;
+    /** 進行中の打席のボール数（0〜3）・ストライク数（0〜2） */
+    live_balls: number;
+    live_strikes: number;
   }>
 ) {
   const { data: game, error } = await supabase
