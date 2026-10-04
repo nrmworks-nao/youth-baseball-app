@@ -13,17 +13,18 @@ import {
   WILD_PITCH_RUN_DISPLAY_LABEL,
 } from "@/lib/constants/baseball";
 import { isRunnerScoredOnPlay } from "@/lib/scorebook/game-engine";
-import type { InningScore } from "@/types";
+import { formatPublicPlayerName } from "@/lib/utils/public-player";
+import type {
+  InningScore,
+  PublicGamePayload,
+  PublicGameRow,
+  PublicLineupRow,
+  PublicPlayRow,
+} from "@/types";
 
 // ============================================================
 // 型定義
 // ============================================================
-
-interface PlayerRow {
-  id: string;
-  name: string;
-  number: number;
-}
 
 interface RunnerSnapshot {
   first: string | null;
@@ -45,26 +46,10 @@ interface PlayRow {
   runners_after: RunnerSnapshot;
 }
 
-/**
- * /api/public/games/[gameId] が返す game_play_by_play の行（DB の列名そのまま。half / result / rbi）
- * 列名の対応は src/lib/supabase/queries/scorebook-live.ts の rowToPlayByPlay と同じ
- */
-interface PlayApiRow {
-  id?: string;
-  inning: number;
-  half: string;
-  play_number: number;
-  batter_id: string;
-  result: string;
-  rbi: number | null;
-  is_opponent_play?: boolean | null;
-  runners_before: RunnerSnapshot | null;
-  runners_after: RunnerSnapshot | null;
-}
-
 const EMPTY_RUNNERS: RunnerSnapshot = { first: null, second: null, third: null };
 
-function toPlayRow(row: PlayApiRow): PlayRow {
+/** API のプレー記録（DB の列名 half / result / rbi のまま）を表示用の名前にそろえる */
+function toPlayRow(row: PublicPlayRow): PlayRow {
   return {
     id: row.id,
     inning: row.inning,
@@ -79,46 +64,13 @@ function toPlayRow(row: PlayApiRow): PlayRow {
   };
 }
 
-interface LineupRow {
-  player_id: string;
-  batting_order: number | null;
-  players: PlayerRow | null;
-}
-
+/** 表示用の公開試合データ（inning_scores を正規化し、プレー記録の列名をそろえたもの） */
 interface PublicGameData {
-  game: {
-    id: string;
-    opponent_name: string;
-    game_date: string;
-    score_team: number | null;
-    score_opponent: number | null;
-    status: string | null;
-    /** normalizeInningScores で正規化済み */
-    inning_scores: InningScore[];
-    total_innings: number | null;
-    is_home: boolean | null;
-    team_id: string;
-  };
-  team: {
-    id: string;
-    name: string;
-    region: string | null;
-    logo_url: string | null;
-  } | null;
-  lineups: LineupRow[];
+  game: Omit<PublicGameRow, "inning_scores"> & { inning_scores: InningScore[] };
+  team: PublicGamePayload["team"];
+  lineups: PublicLineupRow[];
   plays: PlayRow[];
 }
-
-/**
- * /api/public/games/[gameId] の生レスポンス
- * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける。plays は DB の列名のまま届く
- */
-type PublicGameApiResponse = Omit<PublicGameData, "game" | "plays"> & {
-  game: Omit<PublicGameData["game"], "inning_scores"> & {
-    inning_scores: unknown;
-  };
-  plays: PlayApiRow[];
-};
 
 // ============================================================
 // ヘルパー
@@ -142,16 +94,16 @@ function getCurrentInningLabel(inningScores: InningScore[]): string {
 
 function getCurrentBatter(
   plays: PlayRow[],
-  lineups: LineupRow[]
+  lineups: PublicLineupRow[]
 ): string {
   const lastPlay = [...plays]
     .reverse()
     .find((p) => !AT_BAT_CONTINUING_RESULTS.has(p.play_result));
   if (!lastPlay) return "---";
-  const lineup = lineups.find((l) => l.player_id === lastPlay.batter_id);
-  const playerName = lineup?.players?.name ?? "不明";
-  const playerNumber = lineup?.players?.number;
-  return playerNumber !== undefined ? `#${playerNumber} ${playerName}` : playerName;
+  const player = lineups.find((l) => l.player_id === lastPlay.batter_id)?.players;
+  // 名前を表示する設定なら「#背番号 名前」、名前がなければ「#背番号」（背番号もなければ「選手」）
+  if (player?.name && player.number != null) return `#${player.number} ${player.name}`;
+  return formatPublicPlayerName(player);
 }
 
 function getRunnerDesc(runners: PlayRow["runners_before"]): string {
@@ -184,7 +136,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
         setFetchError("試合データが見つかりません");
         return;
       }
-      const json = (await res.json()) as PublicGameApiResponse;
+      const json = (await res.json()) as PublicGamePayload;
       // 取得境界で inning_scores を正規化する（旧形式のオブジェクトが混在するため）
       setData({
         ...json,
@@ -350,8 +302,9 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
               <p className="mb-2 text-xs font-medium text-gray-500">直近のプレー</p>
               <div className="space-y-1.5">
                 {recentPlays.map((play, idx) => {
-                  const lineup = lineups.find((l) => l.player_id === play.batter_id);
-                  const name = lineup?.players?.name ?? "不明";
+                  const name = formatPublicPlayerName(
+                    lineups.find((l) => l.player_id === play.batter_id)?.players
+                  );
                   // 暴投による進塁は batter_id が走者。「{走者名} 暴投で進塁」（生還時は「暴投で生還」）と表示する
                   const isWildPitch = play.play_result === "wild_pitch_advance";
                   const resultLabel =

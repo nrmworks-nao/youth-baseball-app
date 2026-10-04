@@ -1156,11 +1156,20 @@ interface ShareModalProps {
   gameId: string;
   isPublic: boolean;
   shareToken: string | undefined;
+  /** チームの公開ページが有効か（teams.public_page_enabled）。無効なら公開ページは表示されない */
+  teamPublicPageEnabled: boolean;
   onTogglePublic: (val: boolean) => void;
   onClose: () => void;
 }
 
-function ShareModal({ gameId, isPublic, shareToken, onTogglePublic, onClose }: ShareModalProps) {
+function ShareModal({
+  gameId,
+  isPublic,
+  shareToken,
+  teamPublicPageEnabled,
+  onTogglePublic,
+  onClose,
+}: ShareModalProps) {
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -1227,7 +1236,14 @@ function ShareModal({ gameId, isPublic, shareToken, onTogglePublic, onClose }: S
           </button>
         </div>
 
-        {isPublic && (
+        {/* チームの公開ページがオフだと公開ページは表示されない（404）ため、リンクを出さずに案内する */}
+        {isPublic && !teamPublicPageEnabled && (
+          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            チームの公開ページがオフのため、このリンクは表示されません。設定画面で公開ページをオンにしてください。
+          </p>
+        )}
+
+        {isPublic && teamPublicPageEnabled && (
           <>
             <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-2">
               <p className="break-all text-xs text-gray-600">{shareUrl}</p>
@@ -1674,12 +1690,17 @@ export default function LiveScoreBookPage() {
         );
 
         if (isPublic && gameData.opponent_name) {
-          const resultUrl = `${window.location.origin}/public/games/${gameId}`;
+          const resultLabel = result === "win" ? "○勝ち" : result === "lose" ? "×負け" : "△引分";
+          // 結果ページの URL は、チームの公開ページが有効なときだけ付ける（無効だと開けないため）
+          const resultUrl =
+            currentTeam.public_page_enabled === true
+              ? `${window.location.origin}/public/games/${gameId}`
+              : null;
           void sendNotification({
             team_id: currentTeam.id,
             notification_type: "game_result",
             title: `試合結果: ${finalState.scoreTeam}-${finalState.scoreOpponent} vs ${gameData.opponent_name}`,
-            message_body: `${result === "win" ? "○勝ち" : result === "lose" ? "×負け" : "△引分"}\n${resultUrl}`,
+            message_body: resultUrl ? `${resultLabel}\n${resultUrl}` : resultLabel,
             link: `/games/${gameId}`,
           });
         }
@@ -3029,6 +3050,7 @@ export default function LiveScoreBookPage() {
           gameId={gameId}
           isPublic={isPublic}
           shareToken={shareToken}
+          teamPublicPageEnabled={currentTeam?.public_page_enabled === true}
           onTogglePublic={(val) => {
             setIsPublic(val);
             if (!val) setShareToken(undefined);

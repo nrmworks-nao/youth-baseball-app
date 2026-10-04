@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ShareButtons from "./share-buttons";
-import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
+import ScoresheetGrid, {
+  type ScoresheetLineupEntry,
+} from "@/components/scorebook/ScoresheetGrid";
 import ScoresheetLegend from "@/components/scorebook/ScoresheetLegend";
-import type { GameLineup, InningScore } from "@/types";
+import type { InningScore, PublicGamePayload, PublicGameRow } from "@/types";
 import type { PlayByPlay, PlayResult, InningHalf } from "@/types/scorebook";
 import {
   formatInningsPitched,
@@ -17,92 +20,17 @@ import {
   isUnplayedCell,
 } from "@/lib/utils/inning-scores";
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
+import { formatPublicPlayerName } from "@/lib/utils/public-player";
+import { getPublicGameData } from "@/lib/supabase/public-game";
 
 // ============================================================
 // 型定義
 // ============================================================
 
-interface PlayerRow {
-  id: string;
-  name: string;
-  number: number;
+/** 表示用の公開試合データ（inning_scores を正規化済み） */
+interface PublicGameData extends Omit<PublicGamePayload, "game"> {
+  game: Omit<PublicGameRow, "inning_scores"> & { inning_scores: InningScore[] };
 }
-
-interface LineupRow {
-  player_id: string;
-  batting_order: number | null;
-  players: PlayerRow | null;
-}
-
-interface StatRow {
-  player_id: string;
-  at_bats: number;
-  hits: number;
-  rbis: number;
-  walks: number;
-  strikeouts: number;
-  innings_pitched: number;
-  pitches_thrown: number;
-  hits_allowed: number;
-  earned_runs: number;
-  walks_allowed: number;
-  strikeouts_pitched: number;
-  is_winning_pitcher: boolean;
-  is_losing_pitcher: boolean;
-  players: PlayerRow | null;
-}
-
-interface PublicGameData {
-  game: {
-    id: string;
-    opponent_name: string;
-    game_date: string;
-    result: string | null;
-    score_team: number | null;
-    score_opponent: number | null;
-    game_type: string;
-    status: string | null;
-    is_home: boolean | null;
-    /** normalizeInningScores で正規化済み */
-    inning_scores: InningScore[];
-    total_innings: number | null;
-    team_id: string;
-  };
-  team: {
-    id: string;
-    name: string;
-    region: string | null;
-    logo_url: string | null;
-  } | null;
-  lineups: LineupRow[];
-  stats: StatRow[];
-  plays: Array<{
-    inning: number;
-    half: string;
-    result: string;
-    batter_id: string;
-    batting_order: number;
-    rbi: number;
-    error_by: string | null;
-    fielding_sequence: string | null;
-    result_detail: string | null;
-    balls: number;
-    strikes: number;
-    /** 相手チームの打席（守備時の記録）。列が未適用の環境では undefined */
-    is_opponent_play?: boolean | null;
-  }>;
-  showPlayerNames?: boolean;
-}
-
-/**
- * /api/public/games/[gameId] の生レスポンス
- * inning_scores は旧形式（オブジェクト）が混在するため unknown で受ける
- */
-type PublicGameApiResponse = Omit<PublicGameData, "game"> & {
-  game: Omit<PublicGameData["game"], "inning_scores"> & {
-    inning_scores: unknown;
-  };
-};
 
 // ============================================================
 // ヘルパー
@@ -114,30 +42,24 @@ const RESULT_LABEL: Record<string, { label: string; color: string }> = {
   draw: { label: "引分", color: "text-gray-700" },
 };
 
-async function fetchGameData(gameId: string): Promise<PublicGameData | null> {
-  // サーバーサイドでは絶対URLが必要
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
-
+/**
+ * 公開試合のデータを取得する（generateMetadata とページ本体で1リクエストにつき1回だけ取得する）
+ * 自分の API を HTTP で呼ばず、同じ取得処理（/api/public/games/[gameId] と共通）を直接呼ぶ
+ * （本番では呼び先の URL に届かず 404 になっていたため）
+ */
+const fetchGameData = cache(async (gameId: string): Promise<PublicGameData | null> => {
   try {
-    const res = await fetch(`${baseUrl}/api/public/games/${gameId}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as PublicGameApiResponse;
+    const data = await getPublicGameData(gameId);
+    if (!data) return null;
     // 取得境界で inning_scores を正規化する（旧形式のオブジェクトが混在するため）
     return {
-      ...json,
-      game: {
-        ...json.game,
-        inning_scores: normalizeInningScores(json.game.inning_scores),
-      },
+      ...data,
+      game: { ...data.game, inning_scores: normalizeInningScores(data.game.inning_scores) },
     };
   } catch {
     return null;
   }
-}
+});
 
 // ============================================================
 // OGP メタデータ
@@ -154,7 +76,7 @@ export async function generateMetadata({
   if (!data) return { title: "試合結果" };
 
   const { game, team } = data;
-  const teamName = team?.name ?? "チーム";
+  const teamName = team.name;
   const resultLabel =
     game.result ? (RESULT_LABEL[game.result]?.label ?? game.result) : "";
   const scoreTeam = game.score_team ?? 0;
@@ -184,19 +106,13 @@ export default async function PublicGameResultPage({
 
   if (!data) notFound();
 
-  const { game, team, lineups, stats, showPlayerNames } = data;
+  const { game, team, lineups, stats } = data;
   // 相手打席（守備時の記録）は自チームの打撃表示に含めない
   const plays = data.plays.filter((p) => !p.is_opponent_play);
-  const teamName = team?.name ?? "自チーム";
+  const teamName = team.name;
   const inningScores = game.inning_scores;
   // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
   const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
-
-  // show_player_names 設定に応じて選手名を表示制御
-  const displayName = (player: { name: string; number: number } | null): string => {
-    if (!player) return "不明";
-    return showPlayerNames !== false ? player.name : `#${player.number}`;
-  };
 
   const resultConfig = game.result ? RESULT_LABEL[game.result] : null;
 
@@ -251,24 +167,18 @@ export default async function PublicGameResultPage({
     error_by: p.error_by ?? undefined,
   }));
 
-  // lineups → GameLineup[] に変換
-  const gameLineups: GameLineup[] = lineups.map((l) => ({
-    id: l.player_id,
-    game_id: game.id,
-    team_id: game.team_id,
+  // lineups → スコアシートの出場登録に変換
+  const gameLineups: ScoresheetLineupEntry[] = lineups.map((l) => ({
     player_id: l.player_id,
     batting_order: l.batting_order ?? undefined,
     is_starter: true,
-    created_at: "",
-    players: l.players
-      ? {
-          id: l.players.id,
-          name: showPlayerNames !== false ? l.players.name : `#${l.players.number}`,
-          number: l.players.number,
-          position: "",
-        }
-      : null,
-  })) as GameLineup[];
+    // 選手名を表示しない設定（name が null）では「#背番号」（背番号もなければ「選手」）を名前欄に出し、
+    // 背番号欄は空にする（「#5 #5」と重ねない）。ScoresheetGrid は number が null なら背番号を表示しない
+    players: {
+      name: formatPublicPlayerName(l.players),
+      number: l.players?.name ? l.players.number : null,
+    },
+  }));
 
   // 勝敗集計（この画面は1試合なので wins/losses/draws は不使用）
 
@@ -417,11 +327,12 @@ export default async function PublicGameResultPage({
                         </td>
                         <td className="px-2 py-1.5">
                           <span className="font-medium text-gray-900">
-                            {displayName(s.players)}
+                            {formatPublicPlayerName(s.players)}
                           </span>
-                          {showPlayerNames !== false && (
+                          {/* 名前を表示しているときだけ背番号を添える（名前がなければ名前欄が「#背番号」） */}
+                          {s.players?.name && (
                             <span className="ml-1 text-gray-400">
-                              #{s.players?.number ?? "-"}
+                              #{s.players.number ?? "-"}
                             </span>
                           )}
                         </td>
@@ -466,7 +377,7 @@ export default async function PublicGameResultPage({
                       <tr key={s.player_id} className="border-b border-gray-50">
                         <td className="px-2 py-1.5">
                           <span className="font-medium text-gray-900">
-                            {displayName(s.players)}
+                            {formatPublicPlayerName(s.players)}
                           </span>
                           {s.is_winning_pitcher && (
                             <span className="ml-1 text-green-600">(勝)</span>

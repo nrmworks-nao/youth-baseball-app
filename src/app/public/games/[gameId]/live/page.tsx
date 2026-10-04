@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import LiveGameContent from "./live-game-content";
+import { getPublicGameData } from "@/lib/supabase/public-game";
 
 // ============================================================
 // OGP メタデータ（Server Component から export）
@@ -13,30 +14,21 @@ export async function generateMetadata({
   const { gameId } = await params;
 
   try {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/api/public/games/${gameId}`,
-      { cache: "no-store" }
-    );
-    if (!res.ok) return { title: "試合速報" };
+    // 自分の API を HTTP で呼ばず、同じ取得処理（/api/public/games/[gameId] と共通）を直接呼ぶ
+    const data = await getPublicGameData(gameId);
+    if (!data) return { title: "試合速報" };
 
-    const data = (await res.json()) as {
-      game: {
-        opponent_name: string;
-        score_team: number | null;
-        score_opponent: number | null;
-      };
-      team: { name: string } | null;
-    };
-
-    const teamName = data.team?.name ?? "自チーム";
-    const scoreTeam = data.game.score_team ?? 0;
-    const scoreOpponent = data.game.score_opponent ?? 0;
+    const { game, team } = data;
+    const teamName = team.name;
+    const opponentName = game.opponent_name;
+    const scoreTeam = game.score_team ?? 0;
+    const scoreOpponent = game.score_opponent ?? 0;
 
     return {
-      title: `${teamName} vs ${data.game.opponent_name} - 試合速報`,
+      title: `${teamName} vs ${opponentName} - 試合速報`,
       description: `${scoreTeam} - ${scoreOpponent} (試合中)`,
       openGraph: {
-        title: `${teamName} vs ${data.game.opponent_name} - 試合速報`,
+        title: `${teamName} vs ${opponentName} - 試合速報`,
         description: `${scoreTeam} - ${scoreOpponent} (試合中)`,
       },
     };

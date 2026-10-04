@@ -73,6 +73,7 @@ ALTER TABLE games ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT fa
 ALTER TABLE games ADD COLUMN IF NOT EXISTS share_token UUID;
 
 -- teams テーブルへのカラム追加（まだない場合）
+-- ※ show_player_names / show_player_stats の既定値は 20261004000005 で false に変更している
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS public_page_enabled BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS show_player_names BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS show_player_stats BOOLEAN NOT NULL DEFAULT true;
@@ -150,6 +151,7 @@ CREATE POLICY "games_select_public_live" ON games
 --    露出しないようにする）。本ファイルの旧定義（is_public のみ）は削除済み。
 
 -- teams テーブルの公開 SELECT ポリシー（公開ページ向け）
+-- ※ 20261004000005 で削除している（チームの公開設定は公開 API がサーバー側で取得する）
 DROP POLICY IF EXISTS "teams_select_public" ON teams;
 CREATE POLICY "teams_select_public" ON teams
   FOR SELECT USING (

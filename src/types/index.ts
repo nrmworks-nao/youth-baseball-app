@@ -459,6 +459,105 @@ export interface GameLineup {
   players?: { id: string; name: string; number: number; position: string } | null;
 }
 
+/**
+ * 公開ページ（未ログイン）向けの選手情報（/api/public/games/[gameId] が返す）
+ * チームが選手名を表示しない設定（teams.show_player_names = false）なら name は null で、名前はクライアントに送らない
+ */
+export interface PublicPlayer {
+  id: string;
+  name: string | null;
+  number: number | null;
+}
+
+/**
+ * 公開試合のデータ（/api/public/games/[gameId] のレスポンス。src/lib/supabase/public-game.ts が組み立てる）
+ * 各行は DB の列名のまま（select("*") のため他の列も含まれる）。ここには公開ページが使う列だけを定義する
+ */
+export interface PublicGameRow {
+  id: string;
+  team_id: string;
+  opponent_name: string;
+  game_date: string;
+  result: string | null;
+  score_team: number | null;
+  score_opponent: number | null;
+  game_type: string;
+  status: string | null;
+  is_home: boolean | null;
+  /** 旧形式（オブジェクト）が混在するため unknown。表示前に normalizeInningScores で正規化する */
+  inning_scores: unknown;
+  total_innings: number | null;
+}
+
+export interface PublicTeamInfo {
+  id: string;
+  name: string;
+  region: string | null;
+  logo_url: string | null;
+  show_player_names: boolean;
+  show_player_stats: boolean;
+}
+
+/** 出場登録（game_lineups）の行。players はこの試合に出場登録された選手のみ */
+export interface PublicLineupRow {
+  player_id: string;
+  batting_order: number | null;
+  /** 選手名を表示しない設定なら name は null（名前を返さない） */
+  players: PublicPlayer | null;
+}
+
+/** 選手試合成績（player_game_stats）の行 */
+export interface PublicStatRow {
+  player_id: string;
+  at_bats: number;
+  hits: number;
+  rbis: number;
+  walks: number;
+  strikeouts: number;
+  innings_pitched: number;
+  pitches_thrown: number;
+  hits_allowed: number;
+  earned_runs: number;
+  walks_allowed: number;
+  strikeouts_pitched: number;
+  is_winning_pitcher: boolean;
+  is_losing_pitcher: boolean;
+  /** 出場登録にいない選手は null */
+  players: PublicPlayer | null;
+}
+
+/**
+ * プレー記録（game_play_by_play）の行。本番の列名（half / result / rbi）のまま
+ * （対応は src/lib/supabase/queries/scorebook-live.ts の rowToPlayByPlay と同じ）
+ */
+export interface PublicPlayRow {
+  id?: string;
+  inning: number;
+  half: string;
+  play_number: number;
+  batter_id: string;
+  result: string;
+  rbi: number | null;
+  batting_order: number;
+  error_by: string | null;
+  fielding_sequence: string | null;
+  result_detail: string | null;
+  balls: number | null;
+  strikes: number | null;
+  /** 相手チームの打席（守備時の記録）。列が未適用の環境では undefined */
+  is_opponent_play?: boolean | null;
+  runners_before: { first: string | null; second: string | null; third: string | null } | null;
+  runners_after: { first: string | null; second: string | null; third: string | null } | null;
+}
+
+export interface PublicGamePayload {
+  game: PublicGameRow;
+  team: PublicTeamInfo;
+  lineups: PublicLineupRow[];
+  stats: PublicStatRow[];
+  plays: PublicPlayRow[];
+}
+
 // 選手試合成績
 export interface PlayerGameStats {
   id: string;

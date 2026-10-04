@@ -94,8 +94,8 @@ export default function SettingsPage() {
   } | null>(null);
   const [publicSettings, setPublicSettings] = useState({
     public_page_enabled: false,
-    show_player_names: true,
-    show_player_stats: true,
+    show_player_names: false,
+    show_player_stats: false,
   });
   const [hiddenMetrics, setHiddenMetrics] = useState<RankingMetric[]>([]);
 
@@ -143,8 +143,8 @@ export default function SettingsPage() {
         setTeamColor(normalizeTeamColor(teamData.team_color));
         setPublicSettings({
           public_page_enabled: teamData.public_page_enabled ?? false,
-          show_player_names: teamData.show_player_names ?? true,
-          show_player_stats: teamData.show_player_stats ?? true,
+          show_player_names: teamData.show_player_names ?? false,
+          show_player_stats: teamData.show_player_stats ?? false,
         });
         setHiddenMetrics(teamData.ranking_config?.hidden_metrics ?? []);
         setIsLoading(false);
@@ -214,10 +214,13 @@ export default function SettingsPage() {
     const newValue = !publicSettings.public_page_enabled;
     setPublicSettings((prev) => ({ ...prev, public_page_enabled: newValue })); // 楽観的更新
     try {
-      await supabase
+      const { data, error } = await supabase
         .from("teams")
         .update({ public_page_enabled: newValue })
-        .eq("id", team.id);
+        .eq("id", team.id)
+        .select("id");
+      // supabase-js はエラーを throw しないため、エラー・更新0件（権限なし）を失敗として扱う
+      if (error || !data || data.length === 0) throw new Error("update failed");
     } catch {
       setPublicSettings((prev) => ({ ...prev, public_page_enabled: !newValue })); // ロールバック
       setSaveMessage("保存に失敗しました");
@@ -232,10 +235,13 @@ export default function SettingsPage() {
     const newValue = !publicSettings[key];
     setPublicSettings((prev) => ({ ...prev, [key]: newValue })); // 楽観的更新
     try {
-      await supabase
+      const { data, error } = await supabase
         .from("teams")
         .update({ [key]: newValue })
-        .eq("id", team.id);
+        .eq("id", team.id)
+        .select("id");
+      // supabase-js はエラーを throw しないため、エラー・更新0件（権限なし）を失敗として扱う
+      if (error || !data || data.length === 0) throw new Error("update failed");
     } catch {
       setPublicSettings((prev) => ({ ...prev, [key]: !newValue })); // ロールバック
       setSaveMessage("保存に失敗しました");

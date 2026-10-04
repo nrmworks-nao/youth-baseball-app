@@ -5,8 +5,19 @@ import type { GameLineup } from "@/types";
 import type { PlayByPlay, Substitution } from "@/types/scorebook";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
 
+/**
+ * スコアシートが使う出場登録の列（GameLineup の一部）
+ * 公開ページでも渡せるよう、選手の背番号は未登録（null）を許す
+ */
+export type ScoresheetLineupEntry = Pick<
+  GameLineup,
+  "player_id" | "batting_order" | "position" | "is_starter" | "game_number"
+> & {
+  players?: { name: string; number: number | null; position?: string | null } | null;
+};
+
 interface ScoresheetGridProps {
-  lineup: GameLineup[];
+  lineup: ScoresheetLineupEntry[];
   plays: PlayByPlay[];
   totalInnings: number;
   /**
@@ -45,10 +56,10 @@ const HALF_ORDER = { top: 0, bottom: 1 } as const;
  *   （代打→さらに交代のように連鎖しても同じ打順に並ぶ）。退いた選手には退いたイニングを記録する
  * - 交代記録に現れないが打順を持つ登録行（旧データ）は、その打順の末尾に補う
  */
-function buildRows(lineup: GameLineup[], substitutions: Substitution[]): ScoresheetRow[] {
+function buildRows(lineup: ScoresheetLineupEntry[], substitutions: Substitution[]): ScoresheetRow[] {
   const lineupByPlayer = new Map(lineup.map((l) => [l.player_id, l]));
   const toRow = (
-    l: GameLineup,
+    l: ScoresheetLineupEntry,
     battingOrder: number,
     entry: ScoresheetRow["entry"],
     position?: string | null

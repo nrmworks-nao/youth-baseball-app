@@ -39,6 +39,7 @@ CREATE POLICY "pbp_select_public" ON game_play_by_play
   );
 
 -- players: 公開ポリシーに status 制限を追加（試合開始後のみ選手情報公開）
+-- ※ 20261004000005 で削除している（公開ページの選手名は公開 API がサーバー側で設定に従って返す）
 DROP POLICY IF EXISTS "players_select_public" ON players;
 CREATE POLICY "players_select_public" ON players
   FOR SELECT USING (
