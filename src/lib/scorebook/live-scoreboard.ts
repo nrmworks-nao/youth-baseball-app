@@ -28,6 +28,12 @@ export interface LiveScoreboardPlayer {
   number: number | null;
 }
 
+/** 現在の打者（打順付き） */
+export interface LiveScoreboardBatter extends LiveScoreboardPlayer {
+  /** 打順（代打・代走で入った選手は入った打順。不明なら null） */
+  battingOrder: number | null;
+}
+
 export interface LiveScoreboardPlay {
   id: string;
   inning: number;
@@ -56,7 +62,7 @@ export interface LiveScoreboard {
   /** イニング別得点（進行中の半イニングを含む） */
   inningScores: InningScore[];
   /** 現在の打者（自チーム攻撃中のみ。ラインナップ未登録なら null） */
-  batter: LiveScoreboardPlayer | null;
+  batter: LiveScoreboardBatter | null;
   /** 現在の自チーム投手（未設定なら null） */
   pitcher: LiveScoreboardPlayer | null;
   /** 自チーム投手の投球数（現在の投手が守備時に投げた相手打席の pitch_count の合計。前任投手の分は含まない） */
@@ -129,12 +135,16 @@ export function buildLiveScoreboard(
   const teamBatting = isTeamBatting(state.currentHalf, state.isHome);
 
   // 現在の打者は自チームの攻撃中のみ（相手の打者は記録していない）
+  // 打順は打順表（交代を反映済み）の値を使う。代打・代走で入った選手は入った打順になる
   const batterEntry = teamBatting ? getCurrentBatter(state) : undefined;
-  const batter = batterEntry
-    ? (findLineupPlayer(lineups, batterEntry.player_id) ?? {
-        name: batterEntry.player_name,
-        number: batterEntry.player_number,
-      })
+  const batter: LiveScoreboardBatter | null = batterEntry
+    ? {
+        ...(findLineupPlayer(lineups, batterEntry.player_id) ?? {
+          name: batterEntry.player_name,
+          number: batterEntry.player_number,
+        }),
+        battingOrder: batterEntry.batting_order > 0 ? batterEntry.batting_order : null,
+      }
     : null;
 
   // 直近のプレーは自チームの打席のみ（相手打席は batter_id が投手のプレースホルダ）

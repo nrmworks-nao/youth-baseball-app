@@ -24,6 +24,16 @@ function formatPlayer(player: LiveScoreboardPlayer): string {
   return player.number != null ? `#${player.number} ${player.name}` : player.name;
 }
 
+/** 打者の表示（「3番 #10 山田 太郎」。打順・背番号が不明ならその部分を出さない） */
+function formatBatter(
+  battingOrder: number | null,
+  number: number | null,
+  name: string
+): string {
+  const order = battingOrder != null ? `${battingOrder}番 ` : "";
+  return `${order}${formatPlayer({ name, number })}`;
+}
+
 // ============================================================
 // イニング別スコア表（公開ライブ速報ページと同じ形式）
 // ============================================================
@@ -198,7 +208,11 @@ export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveS
                     <div className="flex items-baseline gap-2">
                       <dt className="w-10 shrink-0 text-xs text-gray-500">打者</dt>
                       <dd className="min-w-0 truncate font-medium text-gray-900">
-                        {formatPlayer(board.batter)}
+                        {formatBatter(
+                          board.batter.battingOrder,
+                          board.batter.number,
+                          board.batter.name
+                        )}
                       </dd>
                     </div>
                   )}
@@ -232,13 +246,8 @@ export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveS
                         <span className="min-w-0 text-gray-700">
                           {play.batterName ? (
                             <>
-                              {play.batterNumber != null && (
-                                <span className="text-gray-500">#{play.batterNumber} </span>
-                              )}
-                              {play.battingOrder != null && (
-                                <span className="text-gray-500">({play.battingOrder}番) </span>
-                              )}
-                              {play.batterName} → {play.label}
+                              {formatBatter(play.battingOrder, play.batterNumber, play.batterName)}{" "}
+                              → {play.label}
                             </>
                           ) : (
                             play.label
