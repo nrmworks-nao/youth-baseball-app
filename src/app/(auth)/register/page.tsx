@@ -9,18 +9,28 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { supabase } from "@/lib/supabase/client";
 import { getSafeRedirectPath } from "@/lib/utils/safe-redirect";
+import { buildLoginPath, classifySignUpResult } from "@/lib/utils/auth-errors";
+
+/** フォーム下に出す案内（エラー、または登録完了でログインを促す案内） */
+interface RegisterNotice {
+  message: string;
+  isSuccess: boolean;
+  showLoginLink: boolean;
+}
 
 function RegisterForm() {
   const searchParams = useSearchParams();
   // サイト内の相対パスだけを受け付ける（外部 URL へのオープンリダイレクト防止）
   const redirectTo = getSafeRedirectPath(searchParams.get("redirect"));
+  // 招待リンクから来た場合（/register?redirect=/invite/<code>）はログイン画面にも招待を引き継ぐ
+  const loginPath = buildLoginPath(redirectTo);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [phone, setPhone] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<RegisterNotice | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const validate = (): boolean => {
@@ -47,7 +57,7 @@ function RegisterForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setNotice(null);
 
     if (!validate()) return;
 
@@ -65,19 +75,21 @@ function RegisterForm() {
         },
       });
 
-      if (signUpError) {
-        if (signUpError.message.includes("already")) {
-          setError("このメールアドレスは既に登録されています");
-        } else {
-          setError(signUpError.message);
-        }
+      // 登録済みのメールアドレス・セッションなし（Confirm email オン時の保険）・その他の失敗を振り分ける
+      const outcome = classifySignUpResult({
+        error: signUpError,
+        hasSession: data.session !== null,
+        identityCount: data.user?.identities?.length ?? null,
+      });
+      if (outcome.kind === "notice") {
+        setNotice({
+          message: outcome.message,
+          isSuccess: outcome.isSuccess,
+          showLoginLink: outcome.showLoginLink,
+        });
         return;
       }
-
-      if (!data.session) {
-        setError("アカウント作成に失敗しました。再度お試しください。");
-        return;
-      }
+      if (!data.session) return;
 
       // Cookie設定 + usersテーブルINSERT
       const res = await fetch("/api/auth/email", {
@@ -92,14 +104,22 @@ function RegisterForm() {
 
       const result = await res.json();
       if (!res.ok) {
-        setError(result.error || "登録に失敗しました");
+        setNotice({
+          message: result.error || "登録に失敗しました",
+          isSuccess: false,
+          showLoginLink: false,
+        });
         return;
       }
 
       // redirectパラメータ（検証済み）がある場合はそちらに遷移、なければonboarding
       window.location.href = redirectTo ?? "/onboarding";
     } catch {
-      setError("登録に失敗しました。再度お試しください。");
+      setNotice({
+        message: "登録に失敗しました。再度お試しください。",
+        isSuccess: false,
+        showLoginLink: false,
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -161,8 +181,20 @@ function RegisterForm() {
             autoComplete="tel"
           />
 
-          {error && (
-            <p className="text-center text-sm text-red-600">{error}</p>
+          {notice && (
+            <div className="space-y-1 text-center text-sm" role="alert">
+              <p className={notice.isSuccess ? "text-green-700" : "text-red-600"}>
+                {notice.message}
+              </p>
+              {notice.showLoginLink && (
+                <Link
+                  href={loginPath}
+                  className="inline-flex items-center font-medium text-green-600 hover:underline"
+                >
+                  ログイン画面へ
+                </Link>
+              )}
+            </div>
           )}
 
           <Button
@@ -179,7 +211,7 @@ function RegisterForm() {
 
           <p className="text-center text-sm text-gray-500">
             既にアカウントをお持ちの方は{" "}
-            <Link href="/login" className="text-green-600 hover:underline font-medium">
+            <Link href={loginPath} className="text-green-600 hover:underline font-medium">
               ログイン
             </Link>
           </p>

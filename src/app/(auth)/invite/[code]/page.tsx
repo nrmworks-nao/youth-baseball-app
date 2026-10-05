@@ -13,6 +13,7 @@ import { MemberLoginNotice } from "@/components/features/auth/member-login-notic
 import { NextLoginGuide } from "@/components/features/auth/next-login-guide";
 import { PendingApprovalNotice } from "@/components/features/auth/pending-approval-notice";
 import { supabase } from "@/lib/supabase/client";
+import { getEmailLoginErrorMessage } from "@/lib/utils/auth-errors";
 import { fetchTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
 import { getInviteMembershipStatus } from "@/lib/utils/invite-membership";
@@ -269,7 +270,8 @@ export default function InvitePage() {
         });
 
       if (signInError) {
-        setEmailError("メールアドレスまたはパスワードが正しくありません");
+        // 確認待ち（email_not_confirmed）はパスワード誤りと区別して案内する
+        setEmailError(getEmailLoginErrorMessage(signInError));
         return;
       }
 

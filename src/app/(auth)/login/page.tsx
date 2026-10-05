@@ -15,6 +15,7 @@ import {
 } from "@/lib/line/liff";
 import type { LoginResult } from "@/lib/line/liff";
 import { supabase } from "@/lib/supabase/client";
+import { getEmailLoginErrorMessage } from "@/lib/utils/auth-errors";
 import { isStandaloneDisplayMode } from "@/lib/utils/pwa";
 import {
   clearLoginReturnPath,
@@ -301,7 +302,8 @@ export default function LoginPage() {
 
       if (signInError) {
         clearLoginReturnPath();
-        setEmailError("メールアドレスまたはパスワードが正しくありません");
+        // 確認待ち（email_not_confirmed）はパスワード誤りと区別して案内する
+        setEmailError(getEmailLoginErrorMessage(signInError));
         return;
       }
 
