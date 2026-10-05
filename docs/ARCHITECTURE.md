@@ -858,9 +858,16 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     右寄せで常に表示（0人も表示。監督・コーチの父も数えるため保護者行の参加数を超えうる）
 
 参加者一覧（src/app/(main)/calendar/[eventId]/members/page.tsx）
-  → Promise.all: getEvent / getAttendances(eventId)
+  → Promise.all: getEvent / getAttendances(eventId)（選手情報に grade を含む）
   → Promise.all: getParentRelationships（続柄バッジ用）/ countFathersByEvent(eventData.team_id, 出欠行)
-  → 保護者セクションの見出しに「うち父 N人」（.get(eventData.id) ?? 0）、各行に続柄バッジ
+                 / getPlayers(eventData.team_id)（出欠対象 = 在籍中の選手全員。2026-10-06 第5弾）
+  → 保護者セクションの見出しに「うち父 N人」（.get(eventData.id) ?? 0）、各行に続柄バッジ（回答者だけ）
+  → 部員セクション: buildPlayerList(在籍選手, player_id ありの出欠行)
+      在籍選手ごとに出欠行を突き合わせ、行がなければ「未回答」
+      在籍選手以外で出欠行がある選手（回答後に退団）も追加
+      → comparePlayersDefault（src/lib/utils/player-sort.ts。学年の降順 → 名前の昇順、
+        メンバー画面の選手タブと共用）で並べる。回答の状態では並べ替えない
+    → 見出しの集計「参加・欠席・未定・未回答 N」
 
 カレンダー（src/app/(main)/calendar/page.tsx）
   → getEventAttendanceCounts(teamId, eventIds)

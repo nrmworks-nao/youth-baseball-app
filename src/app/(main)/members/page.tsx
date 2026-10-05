@@ -15,10 +15,16 @@ import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getRoleLabel } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
+import {
+  comparePlayersBy,
+  DEFAULT_PLAYER_SORT_PRIMARY,
+  DEFAULT_PLAYER_SORT_SECONDARY,
+  type PlayerSortKey,
+  type SortDirection,
+} from "@/lib/utils/player-sort";
 import type { Player, StaffMember, PermissionGroup } from "@/types";
 
 type Tab = "players" | "staff";
-type SortDirection = "asc" | "desc";
 
 // 保護者・スタッフ役割フィルタ一覧（一般の保護者も含める）
 const STAFF_ROLES: PermissionGroup[] = [
@@ -37,8 +43,7 @@ const ROLE_SORT_ORDER: Record<string, number> = {
   parent: 7,
 };
 
-// ソートオプション
-type PlayerSortKey = "grade" | "number" | "name";
+// ソートオプション（選手のキー・比較方法は player-sort.ts で参加者リストと共用）
 type StaffSortKey = "role" | "name";
 
 // 学年フィルタ固定リスト
@@ -50,10 +55,10 @@ export default function MembersPage() {
   // 選手フィルタ・ソート
   const [filterGrade, setFilterGrade] = useState<number | null>(null);
   // 初期表示は学年の降順（上級生を先に）→ 名前の昇順
-  const [playerSort1, setPlayerSort1] = useState<PlayerSortKey>("grade");
-  const [playerSort2, setPlayerSort2] = useState<PlayerSortKey>("name");
-  const [playerSort1Dir, setPlayerSort1Dir] = useState<SortDirection>("desc");
-  const [playerSort2Dir, setPlayerSort2Dir] = useState<SortDirection>("asc");
+  const [playerSort1, setPlayerSort1] = useState<PlayerSortKey>(DEFAULT_PLAYER_SORT_PRIMARY.key);
+  const [playerSort2, setPlayerSort2] = useState<PlayerSortKey>(DEFAULT_PLAYER_SORT_SECONDARY.key);
+  const [playerSort1Dir, setPlayerSort1Dir] = useState<SortDirection>(DEFAULT_PLAYER_SORT_PRIMARY.dir);
+  const [playerSort2Dir, setPlayerSort2Dir] = useState<SortDirection>(DEFAULT_PLAYER_SORT_SECONDARY.dir);
 
   // 保護者・スタッフフィルタ・ソート
   const [filterRole, setFilterRole] = useState<string>("all");
@@ -125,14 +130,6 @@ export default function MembersPage() {
     loadData();
   }, [currentTeam, teamLoading, loadData]);
 
-  // 選手ソート関数
-  const sortPlayers = useCallback((a: Player, b: Player, key: PlayerSortKey, dir: SortDirection): number => {
-    const mul = dir === "asc" ? 1 : -1;
-    if (key === "grade") return mul * ((a.grade ?? 0) - (b.grade ?? 0));
-    if (key === "number") return mul * ((a.number ?? 999) - (b.number ?? 999));
-    return mul * a.name.localeCompare(b.name, "ja");
-  }, []);
-
   // スタッフソート関数
   const sortStaff = useCallback((a: StaffMember, b: StaffMember, key: StaffSortKey, dir: SortDirection): number => {
     const mul = dir === "asc" ? 1 : -1;
@@ -147,11 +144,11 @@ export default function MembersPage() {
       list = list.filter((p) => p.grade === filterGrade);
     }
     list.sort((a, b) => {
-      const c = sortPlayers(a, b, playerSort1, playerSort1Dir);
-      return c !== 0 ? c : sortPlayers(a, b, playerSort2, playerSort2Dir);
+      const c = comparePlayersBy(a, b, playerSort1, playerSort1Dir);
+      return c !== 0 ? c : comparePlayersBy(a, b, playerSort2, playerSort2Dir);
     });
     return list;
-  }, [players, filterGrade, playerSort1, playerSort2, playerSort1Dir, playerSort2Dir, sortPlayers]);
+  }, [players, filterGrade, playerSort1, playerSort2, playerSort1Dir, playerSort2Dir]);
 
   // フィルタ・ソート済みスタッフ
   const filteredStaff = useMemo(() => {

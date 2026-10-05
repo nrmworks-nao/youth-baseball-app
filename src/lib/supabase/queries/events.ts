@@ -454,7 +454,13 @@ export async function getAttendances(eventId: string) {
     [key: string]: unknown;
   };
 
-  type PlayerRow = { id: string; name: string; number: number | null; card_photo_url: string | null };
+  type PlayerRow = {
+    id: string;
+    name: string;
+    number: number | null;
+    grade: number | null;
+    card_photo_url: string | null;
+  };
   type UserRow = { id: string; display_name: string; avatar_url: string | null };
 
   // 同じ選手の行が複数ある場合は最新の1件だけを一覧に出す
@@ -464,15 +470,21 @@ export async function getAttendances(eventId: string) {
 
   // 2. 関連する players を取得
   const playerIds = [...new Set(typedAttendances.map((a) => a.player_id).filter((id): id is string => id !== null))];
-  let playersMap: Record<string, { name: string; number: number | null; card_photo_url: string | null }> = {};
+  let playersMap: Record<
+    string,
+    { name: string; number: number | null; grade: number | null; card_photo_url: string | null }
+  > = {};
   if (playerIds.length > 0) {
     const { data: players } = await supabase
       .from("players")
-      .select("id, name, number, card_photo_url")
+      .select("id, name, number, grade, card_photo_url")
       .in("id", playerIds);
     if (players) {
       playersMap = Object.fromEntries(
-        (players as PlayerRow[]).map((p) => [p.id, { name: p.name, number: p.number, card_photo_url: p.card_photo_url }])
+        (players as PlayerRow[]).map((p) => [
+          p.id,
+          { name: p.name, number: p.number, grade: p.grade, card_photo_url: p.card_photo_url },
+        ])
       );
     }
   }

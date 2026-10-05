@@ -15,12 +15,16 @@ import {
   getParentRelationships,
   countFathersByEvent,
 } from "@/lib/supabase/queries/events";
+import { getPlayers } from "@/lib/supabase/queries/players";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
-import type { Event } from "@/types";
+import { comparePlayersDefault } from "@/lib/utils/player-sort";
+import type { Event, Player } from "@/types";
 
 type UIAttendanceStatus = "attending" | "absent" | "undecided";
+/** 部員の表示ステータス（回答していない選手は「未回答」） */
+type PlayerListStatus = UIAttendanceStatus | "no_response";
 
 /** 「参加」以外の DB ステータス → UI ステータス（参加判定は attendance-status.ts に集約） */
 const STATUS_MAP_FROM_DB: Record<string, UIAttendanceStatus> = {
@@ -34,10 +38,11 @@ function toUiStatus(status: string): UIAttendanceStatus {
   return STATUS_MAP_FROM_DB[status] ?? "undecided";
 }
 
-const STATUS_CONFIG: Record<UIAttendanceStatus, { label: string; color: string; bgColor: string }> = {
+const STATUS_CONFIG: Record<PlayerListStatus, { label: string; color: string; bgColor: string }> = {
   attending: { label: "参加", color: "text-green-700", bgColor: "bg-green-100" },
   absent: { label: "欠席", color: "text-red-700", bgColor: "bg-red-100" },
   undecided: { label: "未定", color: "text-yellow-700", bgColor: "bg-yellow-100" },
+  no_response: { label: "未回答", color: "text-gray-600", bgColor: "bg-gray-100" },
 };
 
 interface AttendanceRow {
@@ -53,11 +58,73 @@ interface AttendanceRow {
   can_pitch_count: boolean | null;
   can_plate_umpire: boolean | null;
   can_base_umpire: boolean | null;
-  players: { name: string; number: number | null; card_photo_url?: string | null } | null;
+  players: {
+    name: string;
+    number: number | null;
+    grade?: number | null;
+    card_photo_url?: string | null;
+  } | null;
   users: { display_name: string; avatar_url: string | null } | null;
 }
 
-function StatusBadge({ status }: { status: UIAttendanceStatus }) {
+/** 部員カードの 1 行（出欠対象の選手 1 人。未回答なら attendance は null） */
+interface PlayerListItem {
+  key: string;
+  name: string;
+  number: number | null;
+  grade: number | null;
+  cardPhotoUrl: string | null;
+  attendance: AttendanceRow | null;
+  status: PlayerListStatus;
+}
+
+/**
+ * 部員カードの行を組み立てる
+ *
+ * 出欠対象 = チームの在籍中の選手全員（targetPlayers）。回答がない選手は「未回答」。
+ * 対象外（退団済み等）でも回答行がある選手は、回答の記録を残すため一覧に含める。
+ * 並び順は学年の降順 → 名前の昇順（メンバー画面の選手タブの既定と同じ比較）。回答状態では並べ替えない。
+ */
+function buildPlayerList(
+  targetPlayers: Player[],
+  playerAttendances: AttendanceRow[]
+): PlayerListItem[] {
+  const attendanceByPlayerId = new Map<string, AttendanceRow>();
+  for (const a of playerAttendances) {
+    if (a.player_id !== null) attendanceByPlayerId.set(a.player_id, a);
+  }
+
+  const items: PlayerListItem[] = targetPlayers.map((p) => {
+    const attendance = attendanceByPlayerId.get(p.id) ?? null;
+    return {
+      key: p.id,
+      name: p.name,
+      number: p.number ?? null,
+      grade: p.grade ?? null,
+      cardPhotoUrl: p.card_photo_url ?? null,
+      attendance,
+      status: attendance ? toUiStatus(attendance.status) : "no_response",
+    };
+  });
+
+  const targetIds = new Set(targetPlayers.map((p) => p.id));
+  for (const a of playerAttendances) {
+    if (a.player_id === null || targetIds.has(a.player_id)) continue;
+    items.push({
+      key: a.player_id,
+      name: a.players?.name || "不明",
+      number: a.players?.number ?? null,
+      grade: a.players?.grade ?? null,
+      cardPhotoUrl: a.players?.card_photo_url ?? null,
+      attendance: a,
+      status: toUiStatus(a.status),
+    });
+  }
+
+  return items.sort(comparePlayersDefault);
+}
+
+function StatusBadge({ status }: { status: PlayerListStatus }) {
   const config = STATUS_CONFIG[status];
   return (
     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", config.bgColor, config.color)}>
@@ -66,13 +133,26 @@ function StatusBadge({ status }: { status: UIAttendanceStatus }) {
   );
 }
 
-function SummaryBar({ attending, absent, undecided, noResponse }: { attending: number; absent: number; undecided: number; noResponse: number }) {
+function SummaryBar({
+  attending,
+  absent,
+  undecided,
+  noResponse,
+}: {
+  attending: number;
+  absent: number;
+  undecided: number;
+  /** 未回答の人数（省略時は表示しない。保護者は回答者だけを表示するため省略） */
+  noResponse?: number;
+}) {
   return (
-    <div className="flex items-center gap-3 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
       <span className="font-medium text-green-600">参加 {attending}</span>
       <span className="font-medium text-red-600">欠席 {absent}</span>
       <span className="font-medium text-yellow-600">未定 {undecided}</span>
-      {noResponse > 0 && <span className="font-medium text-gray-400">未回答 {noResponse}</span>}
+      {noResponse !== undefined && (
+        <span className="font-medium text-gray-500">未回答 {noResponse}</span>
+      )}
     </div>
   );
 }
@@ -84,6 +164,8 @@ export default function MembersPage() {
 
   const [event, setEvent] = useState<Event | null>(null);
   const [attendances, setAttendances] = useState<AttendanceRow[]>([]);
+  // 出欠対象の選手（チームの在籍中の選手全員。イベントに対象者を絞る設定はない）
+  const [targetPlayers, setTargetPlayers] = useState<Player[]>([]);
   // 保護者の続柄（user_id → 父 / 母 など）。続柄バッジに使う
   const [relationshipMap, setRelationshipMap] = useState<Map<string, string>>(() => new Map());
   // 「参加」と回答した保護者のうち「父」の人数（カレンダー・イベント詳細と同じ countFathersByEvent で数える）
@@ -109,13 +191,15 @@ export default function MembersPage() {
             .filter((id): id is string => id !== null)
         ),
       ];
-      // 続柄（バッジ用）と父の人数（カレンダー・イベント詳細と共通の判定）を並列に取得する
-      const [relationships, fathersByEvent] = await Promise.all([
+      // 続柄（バッジ用）・父の人数（カレンダー・イベント詳細と共通の判定）・出欠対象の選手を並列に取得する
+      const [relationships, fathersByEvent, players] = await Promise.all([
         getParentRelationships(eventData.team_id, parentUserIds),
         countFathersByEvent(eventData.team_id, rows),
+        getPlayers(eventData.team_id),
       ]);
       setEvent(eventData);
       setAttendances(rows);
+      setTargetPlayers(players);
       setRelationshipMap(relationships);
       setFatherCount(fathersByEvent.get(eventData.id) ?? 0);
     } catch (err) {
@@ -161,7 +245,9 @@ export default function MembersPage() {
     return { attending, absent, undecided };
   };
 
-  const playerGroups = groupByStatus(playerAttendances);
+  const playerList = buildPlayerList(targetPlayers, playerAttendances);
+  const playerCounts = { attending: 0, absent: 0, undecided: 0, no_response: 0 };
+  for (const item of playerList) playerCounts[item.status]++;
   const parentGroups = groupByStatus(parentAttendances);
 
   return (
@@ -182,32 +268,24 @@ export default function MembersPage() {
       {/* 部員セクション */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base">部員</CardTitle>
             <SummaryBar
-              attending={playerGroups.attending.length}
-              absent={playerGroups.absent.length}
-              undecided={playerGroups.undecided.length}
-              noResponse={0}
+              attending={playerCounts.attending}
+              absent={playerCounts.absent}
+              undecided={playerCounts.undecided}
+              noResponse={playerCounts.no_response}
             />
           </div>
         </CardHeader>
         <CardContent>
-          {playerAttendances.length === 0 ? (
-            <p className="py-4 text-center text-sm text-gray-400">まだ回答がありません</p>
+          {playerList.length === 0 ? (
+            <p className="py-4 text-center text-sm text-gray-400">対象の選手がいません</p>
           ) : (
             <div className="space-y-2">
-              {/* 参加 */}
-              {playerGroups.attending.map((a) => (
-                <PlayerRow key={a.id} attendance={a} status="attending" />
-              ))}
-              {/* 欠席 */}
-              {playerGroups.absent.map((a) => (
-                <PlayerRow key={a.id} attendance={a} status="absent" />
-              ))}
-              {/* 未定 */}
-              {playerGroups.undecided.map((a) => (
-                <PlayerRow key={a.id} attendance={a} status="undecided" />
+              {/* 回答の有無・内容によらず 学年 → 名前 の順に並べる */}
+              {playerList.map((item) => (
+                <PlayerRow key={item.key} item={item} />
               ))}
             </div>
           )}
@@ -230,7 +308,6 @@ export default function MembersPage() {
               attending={parentGroups.attending.length}
               absent={parentGroups.absent.length}
               undecided={parentGroups.undecided.length}
-              noResponse={0}
             />
           </div>
         </CardHeader>
@@ -277,10 +354,9 @@ export default function MembersPage() {
   );
 }
 
-function PlayerRow({ attendance, status }: { attendance: AttendanceRow; status: UIAttendanceStatus }) {
-  const isInactive = status !== "attending";
-  const player = attendance.players;
-  const displayName = player?.name || "不明";
+function PlayerRow({ item }: { item: PlayerListItem }) {
+  const isInactive = item.status !== "attending";
+  const displayName = item.name || "不明";
 
   return (
     <div className={cn("flex items-center justify-between rounded-lg px-2 py-1.5", isInactive && "opacity-50")}>
@@ -288,24 +364,26 @@ function PlayerRow({ attendance, status }: { attendance: AttendanceRow; status: 
         <PlayerAvatar
           player={{
             name: displayName,
-            card_photo_url: player?.card_photo_url,
-            number: player?.number ?? undefined,
+            card_photo_url: item.cardPhotoUrl,
+            number: item.number ?? undefined,
           }}
           size="sm"
           showNumber
         />
         <div className="min-w-0">
           <span className="text-sm text-gray-700">{displayName}</span>
-          {player?.number != null && (
-            <span className="ml-1 text-xs text-gray-400">#{player.number}</span>
+          {/* 学年（メンバー画面と同じ「N年」表記。未設定なら非表示） */}
+          {item.grade ? <span className="ml-2 text-xs text-gray-500">{item.grade}年</span> : null}
+          {item.number != null && (
+            <span className="ml-1 text-xs text-gray-400">#{item.number}</span>
           )}
           {/* 出欠回答時のコメント（未入力なら非表示） */}
-          {attendance.note && (
-            <p className="mt-0.5 break-words text-xs text-gray-500">{attendance.note}</p>
+          {item.attendance?.note && (
+            <p className="mt-0.5 break-words text-xs text-gray-500">{item.attendance.note}</p>
           )}
         </div>
       </div>
-      <StatusBadge status={status} />
+      <StatusBadge status={item.status} />
     </div>
   );
 }

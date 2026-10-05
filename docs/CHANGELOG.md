@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第5弾（参加者リストに出欠対象の選手全員を表示）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし（マイグレーションなし）。
+
+### Changed
+
+- **参加者リストの「部員」カード**（F-CAL-003、`src/app/(main)/calendar/[eventId]/members/page.tsx`）: 回答した選手だけでなく、出欠対象の選手全員を最初から表示するようにした
+  - 出欠対象 = チームの在籍中の選手全員（`getPlayers(team_id)`。`team_id` 一致かつ `is_active = true`。メンバー画面・イベント詳細の出欠集計の母数と同じ条件）。イベントに対象学年・対象者を絞る仕組みはないため絞り込みはしない
+  - 回答していない選手には灰色の「未回答」バッジを付け、カード右上の集計を「参加・欠席・未定・未回答 N」にした（未回答は 0 人でも表示。幅が足りないときは折り返す）
+  - 回答した後に退団した選手（在籍中でない選手）も、回答の記録を残すため一覧に含める（未回答の人数は在籍中の選手だけで数える）
+  - 選手の名前の後ろに学年（「N年」。メンバー画面と同じ表記、`players.grade` 未設定なら非表示）を表示。背番号（`#N`）の表示はそのまま
+  - 並び順は 学年の降順 → 名前の昇順（メンバー画面の選手タブの既定と同じ比較）。回答の状態では並べ替えない。対象の選手が 0 人なら「対象の選手がいません」
+  - 出欠の回答は選手単位（`event_attendances.player_id` あり、選手1人1行。保護者が代理回答）のため、「その選手の行があるか」で回答済みを判定する
+  - `getAttendances`（`src/lib/supabase/queries/events.ts`）が返す選手情報に `grade` を追加した（退団済みの回答者の学年表示用。出欠回答画面への影響はない）
+- **選手の比較関数の共通化**: メンバー画面（`src/app/(main)/members/page.tsx`）の選手の比較処理を `src/lib/utils/player-sort.ts`（`comparePlayersBy`・`comparePlayersDefault`・既定の並び順の定数）に切り出し、参加者リストと共用した。学年の未設定は 0、背番号の未設定は 999、名前は `localeCompare(…, "ja")` の比較方法は変えておらず、メンバー画面の挙動は変わらない。単体テスト `src/lib/utils/player-sort.test.ts` を追加
+
+### 変更していないもの
+
+- 参加者リストの「保護者」カード（回答した人だけを表示）
+- RLS・テーブル。保護者が在籍選手全員と出欠行を読めることは、コーディネーターが本番で確認済み（`players_select_team_member`・`event_attendances_select_team` とも、そのチームのメンバーなら全行を閲覧可）
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test` 通過
+
+---
+
 ## [Unreleased] - 2026-10-06 第4弾（試合登録を保護者もできるようにする）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。RLS の変更あり（マイグレーション `20261006000001_allow_parent_create_games.sql`。**作成済み・本番未適用。ユーザーが本番に適用する**。適用前に push すると、保護者にボタンが出ても保存時に RLS で失敗する）。ADR-0089。
