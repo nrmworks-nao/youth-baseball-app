@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（招待コードからのチーム検索・公開ページの修正）
+
+> `main` 直接コミット。修正1（招待コード）・修正2（チーム公開ページ）・修正3（個人成績の設定）・修正4（レイアウト）は別々にコミットする。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261005000001_drop_teams_select_by_invite_code.sql`・`20261005000002_drop_public_game_detail_policies.sql`（コードはどちらのポリシーにも依存しないため、適用と push はどちらが先でも動く。適用するまでは anon で読める状態が残るので、push と同時期に適用すること）。ADR-0080。
+
+### Security
+
+- **誰でも全チームの招待コードを読めた**（F-AUTH-003）: 本番の `teams_select_by_invite_code`（`USING (invite_code IS NOT NULL)`、対象 public）により、未ログインでも `teams` の全行・全列（招待コードを含む）が読めていた。ポリシーを削除し（`20261005000001`）、招待コードからのチームの検索はサーバー側の API に移した
+  - 新規 `GET /api/teams/invite/[code]`（service role）: 返すのは id・チーム名だけ。該当なし・期限切れ・形式不正はいずれも 404（「招待リンクが無効か期限切れです」）。招待ページはこの API を使い（`fetchTeamByInviteCode`）、通信・サーバーのエラーは「無効」と区別して再試行つきのエラーにする
+  - 参加処理（`/api/teams/join`）・参加前の選手一覧（`/api/teams/players`）は元から service role で招待コードを確認しており変更なし（`findTeamByValidInviteCode` がチーム名も返すようにした）
+  - このポリシーに隠れて依存していたチーム間連携（F-INTER-001〜004）の他チームの名前などを、新規 `POST /api/teams/basic-info`（service role、ログイン必須）で取得するようにした。返すのは所属チーム（承認待ち・退団済みを含む）・チームプロフィールを公開しているチーム・在籍チームとメッセージ・練習試合の申し込みをやり取りしているチームの id・名前・地域・リーグ・ロゴだけ。チーム検索・プロフィール・お気に入り・メッセージ一覧・練習試合一覧の相手チーム名が対象（`src/lib/supabase/queries/inter-team.ts`）
+  - 未使用で、作成直後の読み戻しが RLS に弾かれる `createTeam`（`queries/teams.ts`）を削除した（チーム作成は `/api/teams/create`〔service role〕）
+  - `20260330100001`（冪等ファイル）の同ポリシーはコメント化し、再適用で戻らないようにした
+- **個人成績を表示しない設定でも、未ログインで公開試合の個人成績を読めた**（F-SCR-005）: 本番で anon キーにより `player_game_stats` 18行・`game_play_by_play` 23行が読めた（`stats_select_public` / `pbp_select_public` / `lineups_select_public`）。3つのポリシーを削除し（`20261005000002`）、公開ページのデータはすべて service role で取得する
+
+### Fixed
+
+- **チーム公開ページ（`/public/teams/[teamId]`）が本番で 404**（F-SCR-005）: 自分の API を `NEXT_PUBLIC_SITE_URL` / `VERCEL_URL` で HTTP 呼び出ししていたため。取得処理を `src/lib/supabase/public-team.ts`（`getPublicTeamData`）にまとめ、ページは直接呼ぶ（React の `cache()` で OGP と本体の取得を1回に）。チーム・試合とも service role で取得し、公開ページがオフ・存在しないチームは 404。返すのはチーム名・地域・ロゴと一般公開で終了した試合の一覧だけ（招待コード・公開設定は返さない）
+- **「個人成績を表示」（`teams.show_player_stats`）がオフでも個人成績が出ていた**（F-SCR-005、`src/lib/supabase/public-game.ts`）
+  - オフのとき、結果ページのスコアシート・打撃成績・投手成績を出さず、公開試合 API・取得処理も返さない（打撃・投手成績は空、打席ごとの結果は試合中のライブ速報の「現在の打者」「直近のプレー」に使う直近5件と最後の打席だけ、終了後は空。出場登録は返したプレーに出てくる選手だけ）
+  - イニングスコア・チーム合計の得点・安打数・失策数は設定にかかわらず表示する。安打数・失策数はサーバー側で数えて `summary` で返す（`src/lib/utils/public-game-view.ts`）
+  - ライブ速報の「現在の打者」「直近のプレー」は試合経過としてオフでも表示し、名前は「選手名を表示」に従う
+  - あわせて、公開試合 API が返す各行を公開ページで使う列だけに絞った（`games` の `select("*")` で `notes`・`share_token` なども返していた）。相手打席（守備時の記録）も返さない
+- **公開ページのヘッダーと本文の左右位置がずれていた**（F-SCR-005）: ヘッダーの文字が本文のカードより 16px 左にあり、パソコンの画面幅で本文が右に寄って見えた。ヘッダーと本文を同じ幅・同じ左右余白のコンテナ（`PUBLIC_PAGE_CONTAINER_CLASS`〔`mx-auto w-full max-w-md px-4`〕、`src/lib/constants/public-page.ts`）に入れ、結果ページ・ライブ速報・チーム公開ページの3画面で同じ指定にした。なお、本番の 1280px で左右の余白が非対称になる現象は再現しなかった（左右とも 416px で中央）
+
+### 確認
+
+- ローカルの PostgreSQL 16（docker）で、`20261005000001` の適用前は anon で `teams` が3行、適用後は0行。在籍中・承認待ちのユーザーは自分のチームだけ、未所属は0行
+- Supabase クライアントを差し替えて、招待コードの API（正常・期限切れ・該当なし・形式不正）、`/api/teams/basic-info`（認証なし 401・範囲外のチームは返さない・不正 ID 400）、チーム公開 API とページ（公開・非公開・存在しない ID、招待コードを返さない）を確認
+- 公開試合のデータとページを、選手名・個人成績の4通り（オン/オン、オン/オフ、オフ/オン、オフ/オフ）で確認（オフで stats・終了後の plays・lineups が空、ライブは直近5件、`summary` は常に返る、メモ・招待コード・相手打席を含まない）
+- ヘッドレス Chrome で、ビルド後の CSS を使い3画面を 375 / 768 / 1280px で測定（見出しと本文の左端が一致、左右の余白が同じ、横スクロールなし）。ライブ速報は成績オフで現在の打者・直近のプレーが名前／「#背番号」で表示されることを確認
+- 各コミット前に `npx tsc --noEmit`・`npm run lint`、最終状態で `npm run build` が通ることを確認
+
+### 既知の課題
+
+- 公開試合のスコアシートは `max-w-md` の幅のため、パソコンでも6回あたりから横スクロールになる
+
+---
+
 ## [Unreleased] - 2026-10-04 第5弾（交代選手の打順・本盗の取消・公開ページの選手名）
 
 > `main` 直接コミット。修正1（交代選手の打順）・修正2（本盗・暴投での生還の取消）・修正3（公開ページの選手名）は別々にコミットする。reviewer のレビューは2回（#1 APPROVE_WITH_WARNINGS〔Warning: ライブ入力の共有画面の公開 URL と試合結果の通知の URL が、チームの公開ページがオンになるまで理由の案内なく 404 になる／結果ページで `players.number` に null を入れて `as GameLineup[]` で型を外している〕→ #2 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261004000005_public_page_settings_and_player_names.sql`（**本番は push 前に適用すること**）。ADR-0079。
@@ -52,11 +90,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 既知の課題
 
-- 本番では anon キーで `teams` の全行（招待コード `invite_code` を含む）が読める（リポジトリの `teams_select_by_invite_code`〔`USING (invite_code IS NOT NULL)`〕が原因とみられる）
-- 公開チームページ（`/public/teams/[teamId]`）は自分の API を HTTP で呼んでおり、本番で 404 の可能性がある
-- 公開試合の結果ページは `show_player_stats` を見ていない（個人成績を表示しない設定でも打撃・投手成績を表示する）
 - ライブ入力のメニューの「公開中」表示は、試合の公開設定だけを見ており、チームの公開ページがオフでも表示する
-- 公開試合 API は `games` を `select("*")` で返すため、`notes`・`share_token` などの列も含まれる
 - ライブ入力の再開時、すでに出場した控え選手が交代の候補に残る
 - 公開ライブ速報ページの「現在の打者」は、実際には直前に打席を終えた打者を表示している（既存）
 
