@@ -71,13 +71,14 @@ export function usePermission(
     return hasPermission(["director", "coach"]);
   }, [hasPermission]);
 
-  // 試合登録権限（試合一覧の「+ 試合登録」・/games/create）: 監督・コーチ・保護者（parent）+ チーム管理者（is_admin）
-  // RLS の games_insert（director / coach / is_admin）と、保護者用の games_insert_parent・
-  // game_lineups_insert_parent（20261006000001。自分が登録した試合のみ）と一致させる。
+  // 試合登録権限（試合一覧の「+ 試合登録」・/games/create）: 在籍中のチームメンバー全員（役割を問わない）
+  // currentMembership は在籍中（is_active = true）のメンバーシップのみなので、役割があれば在籍中とみなせる。
+  // RLS の games_insert（director / coach / is_admin）と、在籍中メンバー用の games_insert_member・
+  // game_lineups_insert_member（20261006000002。自分が登録した試合のみ）と一致させる。
   // 試合の編集・削除・ライブ入力は canManageScorebook / 各画面の canEditGame（director / coach）のまま。
   const canCreateGame = useCallback((): boolean => {
-    return hasPermission(["director", "coach", "parent"]);
-  }, [hasPermission]);
+    return !!currentPermission || isAdminFlag;
+  }, [currentPermission, isAdminFlag]);
 
   // 全成績閲覧権限
   const canViewAllStats = useCallback((): boolean => {

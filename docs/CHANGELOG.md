@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第6弾（試合登録を在籍中のメンバー全員ができるようにする）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。RLS の変更あり（マイグレーション `20261006000002_allow_all_members_create_games.sql`。**作成済み・本番未適用。ユーザーが本番に適用する**。適用前に push すると、監督・コーチ・チーム管理者以外にボタンが出ても保存時に RLS で失敗する）。`20261006000001`（第4弾）が未適用でも、0002 は 0001 のポリシーを `DROP POLICY IF EXISTS` で消すため、0001 → 0002 の順でも 0002 だけでも同じ結果になる。ADR-0090（ADR-0089 の決定1・2 を置き換え）。
+
+### Changed
+
+- **試合登録の権限**（F-SCR-003）: 試合一覧（`src/app/(main)/games/page.tsx`）の「+ 試合登録」ボタンと試合登録画面（`src/app/(main)/games/create/page.tsx`）を、役割を問わず在籍中のチームメンバー全員が使えるようにした（第4弾では監督・コーチ・保護者・チーム管理者だけ）
+  - `usePermission` の `canCreateGame`（`src/hooks/usePermission.ts`）を `!!currentPermission || isAdminFlag` にした。`currentMembership` は在籍中（`is_active = true`）のメンバーシップだけなので、役割があれば在籍中とみなせる
+  - 会長・副会長・部長・会計・広報にもボタンが出て、登録できるようになる。第4弾で副会長にはボタンが出なくなったが、今回から再び出る（今回は登録画面・RLS とも登録できる）
+- **RLS**（`supabase/migrations/20261006000002_allow_all_members_create_games.sql`）: 第4弾の保護者用 `games_insert_parent` / `game_lineups_insert_parent` を削除し、役割を問わない在籍中メンバー用のポリシーに置き換えた。既存の `games_insert` / `game_lineups_insert`（監督・コーチ・チーム管理者用）は変えていない
+  - `games_insert_member`: 在籍中のメンバーが、自分を登録者（`created_by = auth.uid()`）とする自チームの試合だけを INSERT できる
+  - `game_lineups_insert_member`: 在籍中のメンバーが、自分が登録した同じチームの試合に、そのチームの選手だけを INSERT できる
+
+### 変更していないもの
+
+- 試合の編集・削除・ライブ入力の権限（画面・RLS とも監督・コーチ・チーム管理者のまま）。それ以外のメンバーは自分が登録した試合でも編集・削除・ライブ開始はできない
+- `games` / `game_lineups` の UPDATE・DELETE、`game_play_by_play` / `game_substitutions` / `player_game_stats` のポリシー
+
+### 既知の課題
+
+- **副会長の成績入力の食い違い**（第4弾から変わらず）: 試合詳細の成績入力ボタンと成績入力画面（`/games/[gameId]/stats`）は副会長にも出るが、`player_game_stats` の書き込み RLS は director / coach / `is_admin` だけのため、副会長は保存時に弾かれる。今回も変更していない
+- 登録できる人が増えたため、同じ試合が重複して登録されることがある（重複を防ぐ仕組みはない。削除は監督・コーチ・チーム管理者が行う）
+
+---
+
 ## [Unreleased] - 2026-10-06 第5弾（参加者リストに出欠対象の選手全員を表示）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし（マイグレーションなし）。
