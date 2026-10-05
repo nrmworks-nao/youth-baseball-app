@@ -158,8 +158,9 @@ export default async function PublicGameResultPage({
     balls_before: p.balls ?? 0,
     strikes_before: p.strikes ?? 0,
     outs_before: 0,
-    runners_before: { first: null, second: null, third: null },
-    runners_after: { first: null, second: null, third: null },
+    // スコアシートで牽制悪送球（KE）の進んだ塁を求めるのに使う。取得できなければ空（KE は左上に表示）
+    runners_before: p.runners_before ?? { first: null, second: null, third: null },
+    runners_after: p.runners_after ?? { first: null, second: null, third: null },
     // スコアシートの牽制死のアウトカウント（Ⅰ・Ⅱ・Ⅲ）に使う。取得できなければ 0（表示しない）
     outs_after: p.outs_after ?? 0,
     score_team_after: 0,

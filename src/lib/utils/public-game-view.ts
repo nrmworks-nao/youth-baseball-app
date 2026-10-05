@@ -9,7 +9,7 @@ import type { PublicGameSummary, PublicPlayRow } from "@/types";
 import { AT_BAT_CONTINUING_RESULTS } from "@/lib/scorebook/play-kinds";
 
 /**
- * 打席が継続するプレー（盗塁・盗塁死・牽制死・暴投・捕逸は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない
+ * 打席が継続するプレー（盗塁・盗塁死・牽制死・暴投・捕逸・牽制悪送球は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない
  * （分類は src/lib/scorebook/play-kinds.ts に集約）
  */
 export { AT_BAT_CONTINUING_RESULTS };

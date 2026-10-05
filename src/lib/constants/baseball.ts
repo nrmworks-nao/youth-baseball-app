@@ -48,6 +48,8 @@ export const PLAY_RESULTS = {
   wild_pitch: { label: "暴投", short: "WP", category: "other" as const, bases: 0 },
   passed_ball: { label: "捕逸", short: "PB", category: "other" as const, bases: 0 },
   picked_off: { label: "牽制死", short: "牽", category: "out" as const, bases: 0 },
+  // 牽制悪送球（早稲田式の KE。進塁した塁の位置に守備経過と添える）
+  pickoff_error: { label: "牽制悪送球", short: "KE", category: "other" as const, bases: 0 },
   // 旧形式の暴投（2026-10-05 以前の記録。新しい記録は wild_pitch）
   wild_pitch_advance: { label: "暴投進塁", short: "WP", category: "other" as const, bases: 0 },
   // 打席結果ではない特殊プレー（ライブ入力の復元用。成績・スコアシートでは除外する）
@@ -85,15 +87,17 @@ export const PLAY_RESULT_DISPLAY_LABELS: Record<PlayResultKey, string> = {
   wild_pitch: "暴投で進塁",
   passed_ball: "捕逸で進塁",
   picked_off: "牽制死",
+  pickoff_error: "牽制悪送球で進塁",
   wild_pitch_advance: "暴投で進塁",
   opponent_pitcher_change: "相手投手交代",
 };
 
-/** 暴投・捕逸による進塁で走者が本塁に生還したときの速報表示用ラベル（旧形式の暴投を含む） */
+/** 暴投・捕逸・牽制悪送球による進塁で走者が本塁に生還したときの速報表示用ラベル（旧形式の暴投を含む） */
 const PITCH_ADVANCE_RUN_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   wild_pitch: "暴投で生還",
   wild_pitch_advance: "暴投で生還",
   passed_ball: "捕逸で生還",
+  pickoff_error: "牽制悪送球で生還",
 };
 
 /** 打席結果コードを速報表示用ラベルにする（未知のコードはそのまま返す） */
@@ -103,7 +107,7 @@ export function getPlayResultDisplayLabel(result: string): string {
 
 /**
  * 走者のプレーの速報表示用ラベル
- * 暴投・捕逸で本塁に生還した場合は「暴投で生還」「捕逸で生還」、それ以外は getPlayResultDisplayLabel と同じ
+ * 暴投・捕逸・牽制悪送球で本塁に生還した場合は「暴投で生還」「捕逸で生還」「牽制悪送球で生還」、それ以外は getPlayResultDisplayLabel と同じ
  */
 export function getRunnerPlayDisplayLabel(result: string, scored: boolean): string {
   const runLabel = scored ? PITCH_ADVANCE_RUN_DISPLAY_LABELS[result] : undefined;

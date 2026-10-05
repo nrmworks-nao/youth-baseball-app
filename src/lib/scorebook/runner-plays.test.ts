@@ -3,9 +3,11 @@ import {
   createInitialState,
   isAtBatContinuing,
   isRunnerScoredOnPlay,
+  recordOpponentAtBat,
   recordOpponentRunnerPlay,
   recordOpponentStolenBase,
   recordPickoff,
+  recordPickoffErrorAdvances,
   recordPitchAdvances,
   recordStolenBases,
   undoLastPlay,
@@ -16,7 +18,17 @@ import {
   calculateFieldingStats,
   calculatePitchingStats,
 } from "./stats-calculator";
-import { isAtBatContinuingResult, isPitchAdvanceResult, isRunnerPlayResult } from "./play-kinds";
+import {
+  isAtBatContinuingResult,
+  isPitchAdvanceResult,
+  isRunnerAdvanceResult,
+  isRunnerPlayResult,
+} from "./play-kinds";
+import {
+  isValidErrorFieldingSequence,
+  isValidFieldingSequence,
+  parseFieldingSequence,
+} from "./fielding-sequence";
 import { getRunnerPlayDisplayLabel, PLAY_RESULTS } from "@/lib/constants/baseball";
 import type { LineupEntry, LiveGameState, PlayByPlay } from "@/types/scorebook";
 
@@ -312,5 +324,208 @@ describe("成績集計での扱い", () => {
     // 相手のプレーは打撃成績に入らない
     const all = aggregateAllStats(plays, LINEUP);
     expect(all.every((a) => a.at_bats === 0 && a.stolen_bases === 0)).toBe(true);
+  });
+});
+
+// ============================================================
+// 牽制悪送球（pickoff_error）と守備経過の失策（E）
+// ============================================================
+
+describe("牽制悪送球の分類と表示", () => {
+  it("走者のプレー（打席継続中）で、盗塁以外の進塁に含む。投球による進塁ではない", () => {
+    expect(isRunnerPlayResult("pickoff_error")).toBe(true);
+    expect(isAtBatContinuingResult("pickoff_error")).toBe(true);
+    expect(isAtBatContinuing("pickoff_error")).toBe(true);
+    expect(isRunnerAdvanceResult("pickoff_error")).toBe(true);
+    expect(isRunnerAdvanceResult("wild_pitch")).toBe(true);
+    expect(isRunnerAdvanceResult("picked_off")).toBe(false);
+    expect(isPitchAdvanceResult("pickoff_error")).toBe(false);
+  });
+
+  it("スコアシートの記号は KE、速報は「牽制悪送球で進塁」「牽制悪送球で生還」", () => {
+    expect(PLAY_RESULTS.pickoff_error.short).toBe("KE");
+    expect(PLAY_RESULTS.pickoff_error.label).toBe("牽制悪送球");
+    expect(getRunnerPlayDisplayLabel("pickoff_error", false)).toBe("牽制悪送球で進塁");
+    expect(getRunnerPlayDisplayLabel("pickoff_error", true)).toBe("牽制悪送球で生還");
+  });
+});
+
+describe("守備経過の解析（fielding-sequence）", () => {
+  it("失策のない守備経過は最後の野手が刺殺、それより前が補殺", () => {
+    expect(parseFieldingSequence("6-4-3")).toEqual({ putout: 3, assists: [6, 4], errors: [] });
+    expect(parseFieldingSequence("3")).toEqual({ putout: 3, assists: [], errors: [] });
+  });
+
+  it("E の付いた野手が失策。刺殺はなく、最初の失策より前の野手だけが補殺", () => {
+    expect(parseFieldingSequence("1E-3")).toEqual({ putout: null, assists: [], errors: [1] });
+    expect(parseFieldingSequence("1-3E")).toEqual({ putout: null, assists: [1], errors: [3] });
+    expect(parseFieldingSequence("4-3E")).toEqual({ putout: null, assists: [4], errors: [3] });
+    expect(parseFieldingSequence("6E")).toEqual({ putout: null, assists: [], errors: [6] });
+  });
+
+  it("形式の検証: 守備番号は 1〜9、E は番号の直後に1つだけ。牽制悪送球は E が必須", () => {
+    for (const ok of ["1E-3", "1-3E", "4-3E", "6E", "1-6E-4"]) {
+      expect(isValidFieldingSequence(ok)).toBe(true);
+      expect(isValidErrorFieldingSequence(ok)).toBe(true);
+    }
+    expect(isValidFieldingSequence("1-3")).toBe(true);
+    expect(isValidErrorFieldingSequence("1-3")).toBe(false);
+    for (const ng of ["", "E", "E1-3", "1EE-3", "0E-3", "10-3E", "1-", "1--3E", "1e-3"]) {
+      expect(isValidErrorFieldingSequence(ng)).toBe(false);
+    }
+  });
+});
+
+describe("recordPickoffErrorAdvances（自チームの走者の牽制悪送球）", () => {
+  it("3塁走者が生還すると得点 +1・打点 0、アウト・打者・カウントは変わらず、守備経過を残す", () => {
+    const state = attackState({
+      runners: { first: "s", second: null, third: "f" },
+      balls: 1,
+      strikes: 2,
+      outs: 2,
+      scoreTeam: 4,
+      currentBatterIndex: 0,
+    });
+    const { newState, steps } = recordPickoffErrorAdvances(
+      state,
+      [
+        { runnerId: "f", toBase: 4 },
+        { runnerId: "s", toBase: 2 },
+      ],
+      "1E-5"
+    );
+    expect(steps).toHaveLength(2);
+    expect(steps[0].play).toMatchObject({
+      play_result: "pickoff_error",
+      batter_id: "f",
+      fielding_sequence: "1E-5",
+      rbis: 0,
+      outs_before: 2,
+      outs_after: 2,
+      score_team_after: 5,
+      runners_before: { first: "s", second: null, third: "f" },
+      runners_after: { first: "s", second: null, third: null },
+    });
+    expect(steps[1].play).toMatchObject({
+      play_result: "pickoff_error",
+      batter_id: "s",
+      fielding_sequence: "1E-5",
+      runners_after: { first: null, second: "s", third: null },
+      score_team_after: 5,
+    });
+    expect(isRunnerScoredOnPlay(steps[0].play)).toBe(true);
+    expect(isRunnerScoredOnPlay(steps[1].play)).toBe(false);
+    expect(newState).toMatchObject({
+      outs: 2,
+      balls: 1,
+      strikes: 2,
+      scoreTeam: 5,
+      currentBatterIndex: 0,
+      runners: { first: null, second: "s", third: null },
+    });
+  });
+
+  it("守備経過が無い・E が無い・形式が正しくない場合と守備時は記録しない", () => {
+    const state = attackState({ runners: { first: "s", second: null, third: null } });
+    const sel = [{ runnerId: "s", toBase: 2 as const }];
+    for (const seq of ["", "1-3", "1EE-3", "x"]) {
+      expect(recordPickoffErrorAdvances(state, sel, seq).steps).toHaveLength(0);
+    }
+    const defense = defenseState({ runners: { first: "s", second: null, third: null } });
+    expect(recordPickoffErrorAdvances(defense, sel, "1E-3").steps).toHaveLength(0);
+  });
+
+  it("生還を取り消すと得点と走者が戻る", () => {
+    const state = attackState({
+      runners: { first: null, second: null, third: "f" },
+      scoreTeam: 2,
+    });
+    const { newState, steps } = recordPickoffErrorAdvances(
+      state,
+      [{ runnerId: "f", toBase: 4 }],
+      "1-5E"
+    );
+    const undone = undoLastPlay(newState, saved(steps[0].play, "x"));
+    expect(undone.scoreTeam).toBe(2);
+    expect(undone.runners).toEqual({ first: null, second: null, third: "f" });
+  });
+});
+
+describe("recordOpponentRunnerPlay（相手走者の牽制悪送球）", () => {
+  it("アウトにならず、守備経過と走者のいた塁を残す", () => {
+    const { newState, play } = recordOpponentRunnerPlay(
+      defenseState({ outs: 1, currentPitcherId: "p" }),
+      1,
+      "pickoff_error",
+      "1-3E"
+    );
+    expect(play.play_result).toBe("pickoff_error");
+    expect(play.is_opponent_play).toBe(true);
+    expect(play.fielding_sequence).toBe("1-3E");
+    expect(play.notes).toBe("1塁");
+    expect(play.outs_after).toBe(1);
+    expect(newState.outs).toBe(1);
+  });
+});
+
+describe("成績集計での牽制悪送球と失策（E）", () => {
+  it("相手の攻撃: E の野手に失策1つ・刺殺補殺なし、生還の失点は自責点に含めない、アウトは増えない", () => {
+    let state = defenseState({ currentPitcherId: "p" });
+    const plays: PlayByPlay[] = [];
+    const add = (r: { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> }) => {
+      plays.push(saved(r.play, `o-${plays.length}`));
+      state = r.newState;
+    };
+    // 3塁走者が投手の悪送球（1E-3）で生還（「+1点」でこのプレーに紐づく）
+    add(recordOpponentRunnerPlay(state, 3, "pickoff_error", "1E-3"));
+    plays[plays.length - 1] = { ...plays[plays.length - 1], rbis: 1 };
+    // 1塁走者が一塁手の捕球ミス（1-3E）で進塁
+    add(recordOpponentRunnerPlay(state, 1, "pickoff_error", "1-3E"));
+
+    const pitching = calculatePitchingStats(plays, "p");
+    expect(pitching.outs_pitched).toBe(0);
+    expect(pitching.earned_runs).toBe(0);
+    expect(pitching.pitches_thrown).toBe(0);
+
+    expect(calculateFieldingStats(plays, "p", LINEUP)).toEqual({ putouts: 0, assists: 0, errors: 1 });
+    expect(calculateFieldingStats(plays, "f", LINEUP)).toEqual({ putouts: 0, assists: 0, errors: 1 });
+    expect(calculateFieldingStats(plays, "c", LINEUP)).toEqual({ putouts: 0, assists: 0, errors: 0 });
+
+    const all = aggregateAllStats(plays, LINEUP);
+    expect(all.every((a) => a.at_bats === 0 && a.stolen_bases === 0 && a.rbis === 0)).toBe(true);
+  });
+
+  it("自チームの攻撃: 打撃成績に数えず、相手野手の守備経過は自チーム選手の失策にしない", () => {
+    const state = attackState({ runners: { first: null, second: null, third: "s" } });
+    const { steps } = recordPickoffErrorAdvances(state, [{ runnerId: "s", toBase: 4 }], "1E-5");
+    const plays = steps.map((st, i) => saved(st.play, `a-${i}`));
+    const s = calculateBattingStats(plays, "s");
+    expect(s).toMatchObject({ at_bats: 0, hits: 0, rbis: 0, stolen_bases: 0 });
+    for (const entry of LINEUP) {
+      expect(calculateFieldingStats(plays, entry.player_id, LINEUP)).toEqual({
+        putouts: 0,
+        assists: 0,
+        errors: 0,
+      });
+    }
+  });
+
+  it("打席結果の失策 \"6-3E\": 一塁手に失策1つ（刺殺なし）、遊撃手に補殺、失点は自責点に含めない", () => {
+    const r = recordOpponentAtBat(defenseState({ currentPitcherId: "p", outs: 0 }), "error", 1, {
+      fielding_sequence: "6-3E",
+    });
+    const plays = [{ ...saved(r.play, "e-0"), rbis: 1 }];
+    expect(r.play.outs_after).toBe(0);
+    expect(calculateFieldingStats(plays, "f", LINEUP)).toEqual({ putouts: 0, assists: 0, errors: 1 });
+    expect(calculateFieldingStats(plays, "s", LINEUP)).toEqual({ putouts: 0, assists: 1, errors: 0 });
+    expect(calculatePitchingStats(plays, "p")).toMatchObject({ outs_pitched: 0, earned_runs: 0 });
+  });
+
+  it("error_by と守備経過の E が同じ選手を指しても失策は1つ", () => {
+    const r = recordOpponentAtBat(defenseState({ currentPitcherId: "p" }), "error", 1, {
+      fielding_sequence: "4-3E",
+    });
+    const plays = [{ ...saved(r.play, "e-1"), error_by: "f" }];
+    expect(calculateFieldingStats(plays, "f", LINEUP).errors).toBe(1);
   });
 });

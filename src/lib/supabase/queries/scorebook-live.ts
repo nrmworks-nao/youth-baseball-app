@@ -50,9 +50,11 @@ interface PlayByPlayRow {
 
 const EMPTY_RUNNERS: RunnerState = { first: null, second: null, third: null };
 
-/** result_detail が守備経過（"6-4-3" 形式）かどうか。それ以外は補足（notes）として扱う */
+/**
+ * result_detail が守備経過（"6-4-3" 形式。失策は "1E-3" のように E 付き）かどうか。それ以外は補足（notes）として扱う
+ */
 function looksLikeFieldingSequence(value: string | null): value is string {
-  return value != null && /^\d+(-\d+)*$/.test(value);
+  return value != null && /^\d+E?(-\d+E?)*$/.test(value);
 }
 
 function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
@@ -95,7 +97,7 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
 
 // 打席結果から DB-only な派生フィールドを算出する。
 // 走者のプレーのうち stolen_bases / caught_stealing に数えるのは盗塁・盗塁死のみ
-// （暴投・捕逸による進塁と牽制死は数えない。bases_reached も 0）。
+// （暴投・捕逸・牽制悪送球による進塁と牽制死は数えない。bases_reached も 0）。
 function derivedFromResult(result: PlayResult, rbis: number) {
   const info = PLAY_RESULTS[result];
   const bases = info?.bases ?? 0;
@@ -129,7 +131,7 @@ function playByPlayToRow(
     batting_order: play.batting_order,
     result: play.play_result,
     // 補足（相手投手名・相手走者のいた塁）があればそれを、なければ守備経過を result_detail に残す
-    // （相手走者の牽制死は補足と守備経過の両方を持つ。守備経過は fielding_sequence 列から読み戻す）
+    // （相手走者の牽制死・牽制悪送球は補足と守備経過の両方を持つ。守備経過は fielding_sequence 列から読み戻す）
     result_detail: play.notes ?? play.fielding_sequence ?? null,
     bases_reached: derived.bases_reached,
     rbi: play.rbis,

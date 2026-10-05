@@ -1,8 +1,8 @@
 import { PLAY_RESULTS, type PlayResultKey } from "@/lib/constants/baseball";
 
 /**
- * 凡例に載せる打席結果（PLAY_RESULTS の short を使う。打席結果ではない走者のプレー〔盗塁・盗塁死・牽制死・暴投・捕逸〕と
- * 相手投手交代は除く。暴投・捕逸・牽制死の記号は「ダイヤの線と数字」に載せる）
+ * 凡例に載せる打席結果（PLAY_RESULTS の short を使う。打席結果ではない走者のプレー〔盗塁・盗塁死・牽制死・暴投・捕逸・
+ * 牽制悪送球〕と相手投手交代は除く。暴投・捕逸・牽制死・牽制悪送球の記号は「ダイヤの線と数字」に載せる）
  */
 const RESULT_KEYS: PlayResultKey[] = [
   "single",
@@ -84,6 +84,12 @@ export default function ScoresheetLegend() {
         <div className="flex gap-1.5">
           <dt className="min-w-[4em] font-bold text-red-600">左上の WP・PB</dt>
           <dd>出塁した後に暴投（WP）・捕逸（PB）で進塁（「WP×2」は2回）</dd>
+        </div>
+        <div className="flex gap-1.5">
+          <dt className="min-w-[4em] font-bold text-green-600">塁の KE</dt>
+          <dd>
+            出塁した後に牽制悪送球で進塁（進んだ塁の位置に表示。「KE1E-3」の数字は守備経過で、E は失策した野手）
+          </dd>
         </div>
         <div className="flex gap-1.5">
           <dt className="min-w-[4em] font-bold text-gray-800">右上の牽</dt>

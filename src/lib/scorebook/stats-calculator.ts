@@ -6,6 +6,7 @@
 import type { PlayByPlay, LineupEntry } from "@/types/scorebook";
 import type { PlayerGameStats } from "@/types/index";
 import { FIELDING_NUMBERS } from "@/lib/constants/baseball";
+import { parseFieldingSequence } from "@/lib/scorebook/fielding-sequence";
 
 // ============================================================
 // 型定義
@@ -187,13 +188,14 @@ export function calculateBattingStats(
           sacrifice_flies += 1;
           rbis += play.rbis;
           break;
-        // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸）は打席結果ではないため、打者としてはカウントしない
-        // （batter_id には走者が入る）。暴投・捕逸・牽制死は盗塁・盗塁死にも数えず、生還しても打点は付かない
+        // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸・牽制悪送球）は打席結果ではないため、打者としてはカウントしない
+        // （batter_id には走者が入る）。暴投・捕逸・牽制死・牽制悪送球は盗塁・盗塁死にも数えず、生還しても打点は付かない
         case "stolen_base":
         case "caught_stealing":
         case "picked_off":
         case "wild_pitch":
         case "passed_ball":
+        case "pickoff_error":
         case "wild_pitch_advance":
           break;
         // 相手投手交代は特殊プレー（打席結果ではない）
@@ -280,9 +282,14 @@ export function calculatePitchingStats(
     }
 
     // 失点（rbis には「+1点」操作で紐づけた相手の得点が入る）。
-    // エラーで出塁した打席・失策が記録された打席・捕逸（捕手の記録上の失策に当たる）で入った得点は
-    // 自責点に含めない（簡易判定）。暴投で入った得点は自責点に含める
-    if (!play.error_by && play.play_result !== "error" && play.play_result !== "passed_ball") {
+    // エラーで出塁した打席・失策が記録された打席・捕逸（捕手の記録上の失策に当たる）・
+    // 牽制悪送球（失策）で入った得点は自責点に含めない（簡易判定）。暴投で入った得点は自責点に含める
+    if (
+      !play.error_by &&
+      play.play_result !== "error" &&
+      play.play_result !== "passed_ball" &&
+      play.play_result !== "pickoff_error"
+    ) {
       earned_runs += play.rbis;
     }
 
@@ -332,24 +339,6 @@ function getFieldingNumber(
 }
 
 /**
- * fielding_sequence から各選手の刺殺・補殺を解析する
- * 例: "6-4-3" → 補殺:6,4, 刺殺:3
- * 例: "3" → 刺殺:3
- */
-function parseFieldingSequence(
-  sequence: string
-): { putout: number; assists: number[] } {
-  const parts = sequence.split("-").map((s) => parseInt(s.trim(), 10));
-  const valid = parts.filter((n) => !isNaN(n));
-  if (valid.length === 0) return { putout: 0, assists: [] };
-
-  return {
-    putout: valid[valid.length - 1],
-    assists: valid.slice(0, -1),
-  };
-}
-
-/**
  * 守備別の守備統計を集計する
  */
 export function calculateFieldingStats(
@@ -369,14 +358,19 @@ export function calculateFieldingStats(
     // 同じ守備番号の自チーム選手に刺殺・補殺が付かないようにする
     if (!play.is_opponent_play) continue;
 
-    // 失策
-    if (play.error_by === playerId) {
+    // 守備経過の解析（"6-4-3" → 補殺 6・4、刺殺 3。"4-3E" → 補殺 4、失策 3。"1E-3" → 失策 1）
+    const parsed = play.fielding_sequence ? parseFieldingSequence(play.fielding_sequence) : null;
+    const isErrorInSequence =
+      parsed !== null && fieldingNumber !== null && parsed.errors.includes(fieldingNumber);
+
+    // 失策（error_by の選手、または守備経過で E の付いた守備位置の選手。同じプレーで両方に当たっても1つ）
+    if (play.error_by === playerId || isErrorInSequence) {
       errors += 1;
     }
 
-    // 刺殺・補殺（fielding_sequence から判定。打席結果のほか、相手走者の牽制死の守備経過も含む）
-    if (play.fielding_sequence && fieldingNumber !== null) {
-      const parsed = parseFieldingSequence(play.fielding_sequence);
+    // 刺殺・補殺（打席結果のほか、相手走者の牽制死の守備経過も含む）。
+    // 牽制悪送球はアウトが成立していないため、守備経過は失策だけに使い、刺殺・補殺は付けない
+    if (parsed !== null && fieldingNumber !== null && play.play_result !== "pickoff_error") {
       if (parsed.putout === fieldingNumber) {
         putouts += 1;
       }

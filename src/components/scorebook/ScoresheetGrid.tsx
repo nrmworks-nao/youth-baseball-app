@@ -1,8 +1,8 @@
 "use client";
 
-import DiamondCell from "./DiamondCell";
+import DiamondCell, { type PickoffErrorMark } from "./DiamondCell";
 import type { GameLineup } from "@/types";
-import type { PlayByPlay, Substitution } from "@/types/scorebook";
+import type { PlayByPlay, RunnerState, Substitution } from "@/types/scorebook";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
 import { isAtBatContinuingResult, isWildPitchResult } from "@/lib/scorebook/play-kinds";
 
@@ -155,20 +155,48 @@ function isWalkResult(result: string): result is WalkResult {
   return (WALK_RESULTS as readonly string[]).includes(result);
 }
 
-/** 出塁した打席のマスに添える走者のプレー（暴投・捕逸による進塁の回数と牽制死） */
+/** 出塁した打席のマスに添える走者のプレー（暴投・捕逸による進塁の回数、牽制悪送球による進塁、牽制死） */
 interface RunnerMarks {
   wildPitches: number;
   passedBalls: number;
+  /** 牽制悪送球による進塁（進塁した塁と守備経過。プレー順） */
+  pickoffErrors: PickoffErrorMark[];
   /** 牽制死（守備経過と、そのイニングの何アウト目か）。なければ null */
   pickedOff: { fieldingSequence?: string; outNumber: number } | null;
 }
 
-/** 走者のプレーの読み上げ用の補足（「 暴投で進塁1回 捕逸で進塁1回 牽制死」） */
+/** 進塁先の読み上げ用の名前 */
+const ADVANCE_BASE_NAMES: Record<2 | 3 | 4, string> = { 2: "2塁", 3: "3塁", 4: "本塁" };
+
+/**
+ * 走者のプレーで走者が進んだ塁（2・3、本塁に生還なら 4）
+ * プレー前に塁にいなかった（走者状況が記録されていない）場合は null
+ */
+function findAdvanceBase(
+  runnerId: string,
+  before: RunnerState,
+  after: RunnerState
+): 2 | 3 | 4 | null {
+  const wasOnBase =
+    before.first === runnerId || before.second === runnerId || before.third === runnerId;
+  if (!wasOnBase) return null;
+  if (after.third === runnerId) return 3;
+  if (after.second === runnerId) return 2;
+  if (after.first === runnerId) return null; // 進塁していない（通常は記録されない）
+  return 4;
+}
+
+/** 走者のプレーの読み上げ用の補足（「 暴投で進塁1回 捕逸で進塁1回 牽制悪送球で3塁へ（1E-3） 牽制死」） */
 function describeRunnerMarks(marks: RunnerMarks | undefined): string {
   if (!marks) return "";
   const parts: string[] = [];
   if (marks.wildPitches > 0) parts.push(`暴投で進塁${marks.wildPitches}回`);
   if (marks.passedBalls > 0) parts.push(`捕逸で進塁${marks.passedBalls}回`);
+  for (const ke of marks.pickoffErrors) {
+    const where =
+      ke.toBase === null ? "牽制悪送球で進塁" : ke.toBase === 4 ? "牽制悪送球で生還" : `牽制悪送球で${ADVANCE_BASE_NAMES[ke.toBase]}へ`;
+    parts.push(`${where}${ke.fieldingSequence ? `（${ke.fieldingSequence}）` : ""}`);
+  }
   if (marks.pickedOff) {
     const seq = marks.pickedOff.fieldingSequence;
     const out = marks.pickedOff.outNumber;
@@ -253,7 +281,7 @@ export default function ScoresheetGrid({
     }
   }
 
-  // 暴投（WP）・捕逸（PB）による進塁と牽制死（batter_id は走者）を、その走者が出塁した打席のマスに添える
+  // 暴投（WP）・捕逸（PB）・牽制悪送球（KE）による進塁と牽制死（batter_id は走者）を、その走者が出塁した打席のマスに添える
   // （早稲田式の記号）。出塁した打席 = 同じイニングで、そのプレーより前（play_number が小さい）の直近の打席。
   // 打者一巡で同じイニングに2打席ある場合も、そのプレーより前の最後の打席に付く。
   // 打席のない走者（代走など）は表示しない。盗塁・盗塁死は従来どおり表示しない
@@ -263,7 +291,8 @@ export default function ScoresheetGrid({
     const isWildPitch = isWildPitchResult(play.play_result);
     const isPassedBall = play.play_result === "passed_ball";
     const isPickedOff = play.play_result === "picked_off";
-    if (!isWildPitch && !isPassedBall && !isPickedOff) continue;
+    const isPickoffError = play.play_result === "pickoff_error";
+    if (!isWildPitch && !isPassedBall && !isPickedOff && !isPickoffError) continue;
     const atBats = playMap.get(play.batter_id)?.get(play.inning);
     if (!atBats) continue;
     let reachedAtBat: PlayByPlay | undefined;
@@ -274,10 +303,17 @@ export default function ScoresheetGrid({
     const marks = runnerMarksByPlay.get(reachedAtBat) ?? {
       wildPitches: 0,
       passedBalls: 0,
+      pickoffErrors: [],
       pickedOff: null,
     };
     if (isWildPitch) marks.wildPitches += 1;
     if (isPassedBall) marks.passedBalls += 1;
+    if (isPickoffError) {
+      marks.pickoffErrors.push({
+        toBase: findAdvanceBase(play.batter_id, play.runners_before, play.runners_after),
+        fieldingSequence: play.fielding_sequence,
+      });
+    }
     if (isPickedOff) {
       marks.pickedOff = {
         fieldingSequence: play.fielding_sequence,
@@ -457,6 +493,7 @@ export default function ScoresheetGrid({
                         isWalk={isWalk}
                         wildPitchAdvances={marks?.wildPitches ?? 0}
                         passedBallAdvances={marks?.passedBalls ?? 0}
+                        pickoffErrors={marks?.pickoffErrors}
                         pickedOff={marks?.pickedOff ?? undefined}
                         size={cellSize}
                       />

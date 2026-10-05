@@ -26,8 +26,10 @@ import {
   recordAtBatResult,
   recordStolenBases,
   recordPitchAdvances,
+  recordPickoffErrorAdvances,
   recordPickoff,
   recordOpponentRunnerPlay,
+  isOpponentRunnerPlayWithFielding,
   recordOpponentPitcherChange,
   deriveOpponentPitcher,
   recordSubstitution,
@@ -47,7 +49,14 @@ import type {
   PitchAdvanceKind,
   PitchAdvanceSelection,
   OpponentRunnerPlayResult,
+  RunnerAdvanceKind,
+  RunnerAdvanceRecord,
 } from "@/lib/scorebook/game-engine";
+import {
+  formatFieldingSequence,
+  isValidErrorFieldingSequence,
+  type FieldingToken,
+} from "@/lib/scorebook/fielding-sequence";
 import { PitchAdvanceForm } from "@/components/features/scorebook/pitch-advance-form";
 import { PickoffForm } from "@/components/features/scorebook/pickoff-form";
 import {
@@ -112,6 +121,7 @@ const PLAY_RESULT_LABEL: Record<PlayResult, string> = {
   wild_pitch: "暴投",
   passed_ball: "捕逸",
   picked_off: "牽制死",
+  pickoff_error: "牽制悪送球",
   wild_pitch_advance: "暴投進塁",
   opponent_pitcher_change: "相手投手交代",
 };
@@ -539,19 +549,43 @@ function RunnerAdvanceModal({
 // FieldingDetailModal
 // ============================================================
 
+/**
+ * 失策（E）の入力
+ * - required: 失策した野手に E を付けた守備経過が必須（スキップ不可。牽制悪送球）
+ * - skippable: 入力するなら E が必要。わからなければスキップできる（相手打席の「エラー」）
+ */
+type FieldingErrorMode = "required" | "skippable";
+
 interface FieldingDetailModalProps {
   result: PlayResult;
+  /** 指定すると「E」ボタンを出し、失策した野手の入力を求める（未指定は E なしの従来の入力） */
+  errorMode?: FieldingErrorMode;
   onConfirm: (fieldingSeq: string) => void;
   onCancel: () => void;
 }
 
-function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModalProps) {
-  const [sequence, setSequence] = useState<number[]>([]);
+function FieldingDetailModal({ result, errorMode, onConfirm, onCancel }: FieldingDetailModalProps) {
+  const [sequence, setSequence] = useState<FieldingToken[]>([]);
 
   const resultLabel = PLAY_RESULT_LABEL[result];
+  const seqStr = formatFieldingSequence(sequence);
+  // 失策の入力が必要な場合は、E の付いた野手が1人以上いる正しい形式でなければ確定できない
+  const errorMissing =
+    errorMode !== undefined && sequence.length > 0 && !isValidErrorFieldingSequence(seqStr);
+  const canConfirm = sequence.length > 0 && !errorMissing;
+  const canSkip = errorMode !== "required";
 
   const handlePositionClick = (num: number) => {
-    setSequence((prev) => [...prev, num]);
+    setSequence((prev) => [...prev, { position: num, isError: false }]);
+  };
+
+  // 直前に選んだ野手に E を付ける（もう一度押すと外す）
+  const handleToggleError = () => {
+    setSequence((prev) =>
+      prev.length === 0
+        ? prev
+        : [...prev.slice(0, -1), { ...prev[prev.length - 1], isError: !prev[prev.length - 1].isError }]
+    );
   };
 
   const handleUndo = () => {
@@ -559,7 +593,7 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
   };
 
   const handleConfirm = () => {
-    const seqStr = sequence.join("-");
+    if (!canConfirm) return;
     onConfirm(seqStr);
   };
 
@@ -570,7 +604,10 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
           <div>
             <h3 className="text-base font-bold text-gray-900">守備経過: {resultLabel}</h3>
             <p className="mt-1 text-xs text-gray-500">
-              ボールを触った野手を順番にタップしてください。わからなければ「スキップ」できます。
+              ボールを触った野手を順番にタップしてください。
+              {errorMode !== undefined &&
+                "失策した野手は、その番号の直後に「E」を押してください（例: 投手の悪送球は 1 → E → 3、一塁手の捕球ミスは 1 → 3 → E）。"}
+              {canSkip && "わからなければ「スキップ」できます。"}
             </p>
           </div>
           <button onClick={onCancel} className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-gray-500" aria-label="閉じる">
@@ -581,7 +618,9 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
         {/* 入力済みシーケンス表示 */}
         <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-center">
           <span className="text-lg font-bold text-gray-900">
-            {sequence.length > 0 ? sequence.join(" → ") : "守備番号を選択してください"}
+            {sequence.length > 0
+              ? sequence.map((t) => `${t.position}${t.isError ? "E" : ""}`).join(" → ")
+              : "守備番号を選択してください"}
           </span>
           {sequence.length > 0 && (
             <button
@@ -609,19 +648,45 @@ function FieldingDetailModal({ result, onConfirm, onCancel }: FieldingDetailModa
           ))}
         </div>
 
-        {/* スキップは守備経過なし（空文字）で確定する */}
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        {/* 失策（E）: 直前に選んだ野手に付ける */}
+        {errorMode !== undefined && (
+          <>
+            <button
+              type="button"
+              onClick={handleToggleError}
+              disabled={sequence.length === 0}
+              aria-pressed={sequence.length > 0 && sequence[sequence.length - 1].isError}
+              className={`mt-2 min-h-[44px] w-full rounded-lg text-sm font-bold transition-colors disabled:opacity-50 ${
+                sequence.length > 0 && sequence[sequence.length - 1].isError
+                  ? "bg-red-600 text-white"
+                  : "bg-red-50 text-red-700"
+              }`}
+            >
+              E（直前の野手の失策）
+            </button>
+            {errorMissing && (
+              <p role="alert" className="mt-2 text-xs text-red-600">
+                失策した野手の番号の直後に「E」を押してください
+              </p>
+            )}
+          </>
+        )}
+
+        {/* スキップは守備経過なし（空文字）で確定する（失策の入力が必須の場合は出さない） */}
+        <div className={`mt-4 grid gap-2 ${canSkip ? "grid-cols-3" : "grid-cols-2"}`}>
           <Button variant="outline" onClick={onCancel}>キャンセル</Button>
-          <Button
-            variant="outline"
-            onClick={() => onConfirm("")}
-            className="text-gray-500"
-          >
-            スキップ
-          </Button>
+          {canSkip && (
+            <Button
+              variant="outline"
+              onClick={() => onConfirm("")}
+              className="text-gray-500"
+            >
+              スキップ
+            </Button>
+          )}
           <Button
             onClick={handleConfirm}
-            disabled={sequence.length === 0}
+            disabled={!canConfirm}
             className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
           >
             確認
@@ -868,19 +933,20 @@ function SubstitutionModal({
 }
 
 // ============================================================
-// RunningPlayModal（自チーム攻撃時の走塁: 盗塁・盗塁死、暴投・捕逸による進塁、牽制死を記録する）
+// RunningPlayModal（自チーム攻撃時の走塁: 盗塁・盗塁死、暴投・捕逸・牽制悪送球による進塁、牽制死を記録する）
 // ============================================================
 
 type StolenBaseChoice = "stolen" | "caught" | "stay";
 
-/** 走塁モーダルで記録する種類（盗塁・盗塁死 / 暴投・捕逸による進塁 / 牽制死） */
-type RunningPlayMode = "steal" | PitchAdvanceKind | "picked_off";
+/** 走塁モーダルで記録する種類（盗塁・盗塁死 / 暴投・捕逸・牽制悪送球による進塁 / 牽制死） */
+type RunningPlayMode = "steal" | RunnerAdvanceKind | "picked_off";
 
 const RUNNING_PLAY_MODES: Array<{ value: RunningPlayMode; label: string }> = [
   { value: "steal", label: "盗塁・盗塁死" },
   { value: "wild_pitch", label: "暴投" },
   { value: "passed_ball", label: "捕逸" },
   { value: "picked_off", label: "牽制死" },
+  { value: "pickoff_error", label: "牽制悪送球" },
 ];
 
 interface RunningPlayModalProps {
@@ -888,6 +954,8 @@ interface RunningPlayModalProps {
   getRunnerName: (id: string | null) => string;
   onConfirmSteal: (selections: StolenBaseSelection[]) => void;
   onConfirmPitchAdvance: (kind: PitchAdvanceKind, selections: PitchAdvanceSelection[]) => void;
+  /** 牽制悪送球で進塁した走者を選んだとき（守備経過の入力に進む） */
+  onSelectPickoffError: (selections: PitchAdvanceSelection[]) => void;
   /** 牽制死の走者を選んだとき（守備経過の入力に進む） */
   onSelectPickoff: (runnerId: string) => void;
   onCancel: () => void;
@@ -898,6 +966,7 @@ function RunningPlayModal({
   getRunnerName,
   onConfirmSteal,
   onConfirmPitchAdvance,
+  onSelectPickoffError,
   onSelectPickoff,
   onCancel,
 }: RunningPlayModalProps) {
@@ -966,14 +1035,18 @@ function RunningPlayModal({
             </button>
           ))}
         </div>
-        {mode === "wild_pitch" || mode === "passed_ball" ? (
+        {mode === "wild_pitch" || mode === "passed_ball" || mode === "pickoff_error" ? (
           <PitchAdvanceForm
-            // 暴投 ⇔ 捕逸の切り替えで選択中の進塁先を持ち越さない
+            // 暴投 ⇔ 捕逸 ⇔ 牽制悪送球の切り替えで選択中の進塁先を持ち越さない
             key={mode}
             kind={mode}
             runners={runners}
             getRunnerName={getRunnerName}
-            onConfirm={(selections) => onConfirmPitchAdvance(mode, selections)}
+            onConfirm={(selections) =>
+              mode === "pickoff_error"
+                ? onSelectPickoffError(selections)
+                : onConfirmPitchAdvance(mode, selections)
+            }
             onCancel={onCancel}
           />
         ) : mode === "picked_off" ? (
@@ -1098,7 +1171,7 @@ function OpponentPitcherModal({ currentName, onConfirm, onCancel }: OpponentPitc
 }
 
 // ============================================================
-// OpponentRunnerPlayModal（自チーム守備時: 相手走者の盗塁・盗塁阻止・暴投・捕逸・牽制死）
+// OpponentRunnerPlayModal（自チーム守備時: 相手走者の盗塁・盗塁阻止・暴投・捕逸・牽制死・牽制悪送球）
 // ============================================================
 
 /** 相手走者のプレーの選択肢（ラベルと選択時の色） */
@@ -1112,12 +1185,13 @@ const OPPONENT_RUNNER_PLAY_OPTIONS: Array<{
   { value: "wild_pitch", label: "暴投で進塁", activeClass: "bg-yellow-500 text-white" },
   { value: "passed_ball", label: "捕逸で進塁", activeClass: "bg-yellow-500 text-white" },
   { value: "picked_off", label: "牽制死（アウト）", activeClass: "bg-red-600 text-white" },
+  { value: "pickoff_error", label: "牽制悪送球で進塁", activeClass: "bg-yellow-500 text-white" },
 ];
 
 interface OpponentRunnerPlayModalProps {
   /** 開いたときに選択しておくプレー */
   initialResult: OpponentRunnerPlayResult;
-  /** 走者のいた塁と結果を選んで「記録する」（牽制死は「次へ」で守備経過の入力に進む） */
+  /** 走者のいた塁と結果を選んで「記録する」（牽制死・牽制悪送球は「次へ」で守備経過の入力に進む） */
   onConfirm: (base: 1 | 2 | 3, result: OpponentRunnerPlayResult) => void;
   onCancel: () => void;
 }
@@ -1131,7 +1205,9 @@ function OpponentRunnerPlayModal({
   const [result, setResult] = useState<OpponentRunnerPlayResult>(initialResult);
 
   const bases: Array<1 | 2 | 3> = [1, 2, 3];
-  const isPitchAdvance = result === "wild_pitch" || result === "passed_ball";
+  // 生還すると相手の得点になるプレー（暴投・捕逸・牽制悪送球）
+  const canScore =
+    result === "wild_pitch" || result === "passed_ball" || result === "pickoff_error";
 
   return (
     <div
@@ -1181,7 +1257,7 @@ function OpponentRunnerPlayModal({
             </button>
           ))}
         </div>
-        {isPitchAdvance && (
+        {canScore && (
           <p className="mt-2 text-[11px] text-gray-500">
             本塁に生還した場合は、記録した後に「+1点」で相手の得点を入れてください
           </p>
@@ -1196,7 +1272,7 @@ function OpponentRunnerPlayModal({
             onClick={() => base !== null && onConfirm(base, result)}
             disabled={base === null}
           >
-            {result === "picked_off" ? "次へ（守備経過）" : "記録する"}
+            {isOpponentRunnerPlayWithFielding(result) ? "次へ（守備経過）" : "記録する"}
           </Button>
         </div>
       </div>
@@ -1426,15 +1502,20 @@ export default function LiveScoreBookPage() {
   const [showRunningModal, setShowRunningModal] = useState(false);
   // 自チームの走者の牽制死で守備経過の入力待ちになっている走者（null なら未表示）
   const [pendingPickoffRunnerId, setPendingPickoffRunnerId] = useState<string | null>(null);
+  // 自チームの走者の牽制悪送球で守備経過（必須）の入力待ちになっている進塁（null なら未表示）
+  const [pendingPickoffErrorSelections, setPendingPickoffErrorSelections] = useState<
+    PitchAdvanceSelection[] | null
+  >(null);
   const [showOpponentPitcherModal, setShowOpponentPitcherModal] = useState(false);
   // 守備時の相手の走塁モーダル（押したボタンのプレーを初期選択にする）
   const [opponentRunnerPlay, setOpponentRunnerPlay] = useState<{
     initialResult: OpponentRunnerPlayResult;
   } | null>(null);
-  // 相手走者の牽制死で守備経過の入力待ちになっている塁（null なら未表示）
-  const [pendingOpponentPickoffBase, setPendingOpponentPickoffBase] = useState<1 | 2 | 3 | null>(
-    null
-  );
+  // 相手走者の牽制死・牽制悪送球で守備経過の入力待ちになっている塁とプレー（null なら未表示）
+  const [pendingOpponentFielding, setPendingOpponentFielding] = useState<{
+    base: 1 | 2 | 3;
+    result: Extract<OpponentRunnerPlayResult, "picked_off" | "pickoff_error">;
+  } | null>(null);
   // コールド終了の確認ダイアログ
   const [showCalledGameConfirm, setShowCalledGameConfirm] = useState(false);
   const [showMenuModal, setShowMenuModal] = useState(false);
@@ -1916,8 +1997,9 @@ export default function LiveScoreBookPage() {
     [commitOpponentPlay]
   );
 
-  // ---- 守備時: 相手走者のプレー（盗塁・盗塁阻止・暴投・捕逸・牽制死。塁と結果だけを記録） ----
-  // 盗塁阻止・牽制死はアウト +1。牽制死は守備経過（任意）を入力してから記録する（守備成績の刺殺・補殺に反映）
+  // ---- 守備時: 相手走者のプレー（盗塁・盗塁阻止・暴投・捕逸・牽制死・牽制悪送球。塁と結果だけを記録） ----
+  // 盗塁阻止・牽制死はアウト +1。牽制死は守備経過（任意）を入力してから記録する（守備成績の刺殺・補殺に反映）。
+  // 牽制悪送球は守備経過（必須。失策した野手に E）を入力してから記録する（E の野手に失策）
   const commitOpponentRunnerPlay = useCallback(
     async (base: 1 | 2 | 3, result: OpponentRunnerPlayResult, fieldingSequence?: string) => {
       if (!gameState || isSaving || gameState.outs >= 3) return;
@@ -1935,8 +2017,8 @@ export default function LiveScoreBookPage() {
   const handleOpponentRunnerPlay = useCallback(
     async (base: 1 | 2 | 3, result: OpponentRunnerPlayResult) => {
       setOpponentRunnerPlay(null);
-      if (result === "picked_off") {
-        setPendingOpponentPickoffBase(base);
+      if (result === "picked_off" || result === "pickoff_error") {
+        setPendingOpponentFielding({ base, result });
         return;
       }
       await commitOpponentRunnerPlay(base, result);
@@ -1944,15 +2026,18 @@ export default function LiveScoreBookPage() {
     [commitOpponentRunnerPlay]
   );
 
-  // ---- 守備時: 相手走者の牽制死の守備経過の確定（スキップは空文字 → 守備経過なしで記録） ----
-  const handleOpponentPickoffFieldingConfirm = useCallback(
+  // ---- 守備時: 相手走者の牽制死・牽制悪送球の守備経過の確定 ----
+  // 牽制死はスキップ（空文字）なら守備経過なしで記録する。牽制悪送球は E を含む守備経過がなければ記録しない
+  // （入力画面でスキップできないようにしている）
+  const handleOpponentRunnerFieldingConfirm = useCallback(
     async (fieldingSeq: string) => {
-      const base = pendingOpponentPickoffBase;
-      setPendingOpponentPickoffBase(null);
-      if (base === null) return;
-      await commitOpponentRunnerPlay(base, "picked_off", fieldingSeq || undefined);
+      const pending = pendingOpponentFielding;
+      setPendingOpponentFielding(null);
+      if (pending === null) return;
+      if (pending.result === "pickoff_error" && !isValidErrorFieldingSequence(fieldingSeq)) return;
+      await commitOpponentRunnerPlay(pending.base, pending.result, fieldingSeq || undefined);
     },
-    [pendingOpponentPickoffBase, commitOpponentRunnerPlay]
+    [pendingOpponentFielding, commitOpponentRunnerPlay]
   );
 
   // ---- 守備時: 投球カウント（4ボール → 四球、3ストライク → 三振 を自動確定） ----
@@ -1997,7 +2082,8 @@ export default function LiveScoreBookPage() {
 
   // ---- 守備時: 相手打席結果ボタン ----
   // ゴロ・フライなど野手が処理するアウトは守備経過モーダルを挟む（守備成績の刺殺・補殺に反映する）。
-  // 三振は捕手の刺殺として自動記録、出塁系はそのまま記録
+  // エラーも守備経過（失策した野手に E。"4-3E" など）を入力できるようにする（E の野手に失策。スキップ可）。
+  // 三振は捕手の刺殺として自動記録、その他の出塁系はそのまま記録
   const handleDefenseResult = useCallback(
     async (result: PlayResult) => {
       if (!gameState || isSaving || gameState.outs >= 3) return;
@@ -2005,7 +2091,8 @@ export default function LiveScoreBookPage() {
         result === "groundout" ||
         result === "flyout" ||
         result === "lineout" ||
-        result === "popout"
+        result === "popout" ||
+        result === "error"
       ) {
         setPendingDefenseResult(result);
         return;
@@ -2278,15 +2365,12 @@ export default function LiveScoreBookPage() {
     [gameState, allPlays, isSaving, handleGameEnd, persistLineScore]
   );
 
-  // ---- 暴投・捕逸による進塁（モーダルで選んだ走者だけを記録。先の塁の走者から順に1人1行で保存する） ----
+  // ---- 暴投・捕逸・牽制悪送球による進塁の保存（モーダルで選んだ走者だけ。先の塁の走者から順に1人1行で保存する） ----
   // 走者ごとのプレーはエンジンが直前の走者を適用した後の状態から作るため、play_number・走者状況・得点が連続する。
   // カウントは変えない（暴投・捕逸になった投球は投球ボタンで記録する）
-  const handlePitchAdvanceConfirm = useCallback(
-    async (kind: PitchAdvanceKind, selections: PitchAdvanceSelection[]) => {
-      setShowRunningModal(false);
-      if (!gameState || isSaving || selections.length === 0) return;
-      const { newState, steps } = recordPitchAdvances(gameState, kind, selections);
-      if (steps.length === 0) return;
+  const commitRunnerAdvances = useCallback(
+    async ({ newState, steps }: RunnerAdvanceRecord) => {
+      if (!gameState || steps.length === 0) return;
 
       setIsSaving(true);
       const savedPlays: PlayByPlay[] = [];
@@ -2317,7 +2401,29 @@ export default function LiveScoreBookPage() {
         setIsSaving(false);
       }
     },
-    [gameState, allPlays, isSaving, persistLineScore]
+    [gameState, allPlays, persistLineScore]
+  );
+
+  // ---- 暴投・捕逸による進塁 ----
+  const handlePitchAdvanceConfirm = useCallback(
+    async (kind: PitchAdvanceKind, selections: PitchAdvanceSelection[]) => {
+      setShowRunningModal(false);
+      if (!gameState || isSaving || selections.length === 0) return;
+      await commitRunnerAdvances(recordPitchAdvances(gameState, kind, selections));
+    },
+    [gameState, isSaving, commitRunnerAdvances]
+  );
+
+  // ---- 牽制悪送球による進塁（走者と進塁先を選び、守備経過〔必須。失策した野手に E〕の入力後に記録する） ----
+  // アウトは増えず、生還は得点 +1（打点なし）。守備経過が E を含む正しい形式でなければエンジンが記録しない
+  const handlePickoffErrorFieldingConfirm = useCallback(
+    async (fieldingSeq: string) => {
+      const selections = pendingPickoffErrorSelections;
+      setPendingPickoffErrorSelections(null);
+      if (!selections || selections.length === 0 || !gameState || isSaving) return;
+      await commitRunnerAdvances(recordPickoffErrorAdvances(gameState, selections, fieldingSeq));
+    },
+    [pendingPickoffErrorSelections, gameState, isSaving, commitRunnerAdvances]
   );
 
   // ---- 自チームの走者の牽制死（走者を選び、守備経過〔任意〕の入力後に記録する。アウト +1） ----
@@ -2747,7 +2853,8 @@ export default function LiveScoreBookPage() {
             </div>
           </div>
 
-          {/* 相手の走塁（相手走者は追跡しないため、塁と結果だけを記録する。盗塁阻止・牽制死はアウト +1） */}
+          {/* 相手の走塁（相手走者は追跡しないため、塁と結果だけを記録する。盗塁阻止・牽制死はアウト +1。
+              牽制悪送球は守備経過〔必須〕の E の野手に失策） */}
           <div>
             <p className="mb-1.5 text-xs font-medium text-gray-500">相手の走塁</p>
             <div className="grid grid-cols-2 gap-1.5">
@@ -2768,7 +2875,7 @@ export default function LiveScoreBookPage() {
                 盗塁阻止
               </button>
             </div>
-            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => setOpponentRunnerPlay({ initialResult: "wild_pitch" })}
@@ -2792,6 +2899,14 @@ export default function LiveScoreBookPage() {
                 className="min-h-[44px] rounded-lg bg-red-50 text-sm font-medium text-red-700 disabled:opacity-50 active:bg-red-100"
               >
                 牽制死
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpponentRunnerPlay({ initialResult: "pickoff_error" })}
+                disabled={inputLocked || gameState.outs >= 3}
+                className="min-h-[44px] rounded-lg bg-yellow-100 text-sm font-medium text-yellow-800 disabled:opacity-50 active:bg-yellow-200"
+              >
+                牽制悪送球
               </button>
             </div>
           </div>
@@ -3103,10 +3218,12 @@ export default function LiveScoreBookPage() {
         />
       )}
 
-      {/* 守備時のアウト（ゴロ・フライなど）の守備経過。走者処理は相手打席にはない */}
+      {/* 守備時のアウト（ゴロ・フライなど）・エラーの守備経過。走者処理は相手打席にはない。
+          エラーは失策した野手に E を付ける（わからなければスキップ可） */}
       {pendingDefenseResult && (
         <FieldingDetailModal
           result={pendingDefenseResult}
+          errorMode={pendingDefenseResult === "error" ? "skippable" : undefined}
           onConfirm={(seq) => void handleDefenseFieldingConfirm(seq)}
           onCancel={() => setPendingDefenseResult(null)}
         />
@@ -3135,6 +3252,10 @@ export default function LiveScoreBookPage() {
           onConfirmPitchAdvance={(kind, selections) =>
             void handlePitchAdvanceConfirm(kind, selections)
           }
+          onSelectPickoffError={(selections) => {
+            setShowRunningModal(false);
+            setPendingPickoffErrorSelections(selections);
+          }}
           onSelectPickoff={(runnerId) => {
             setShowRunningModal(false);
             setPendingPickoffRunnerId(runnerId);
@@ -3149,6 +3270,16 @@ export default function LiveScoreBookPage() {
           result="picked_off"
           onConfirm={(seq) => void handlePickoffFieldingConfirm(seq)}
           onCancel={() => setPendingPickoffRunnerId(null)}
+        />
+      )}
+
+      {/* 自チームの走者の牽制悪送球の守備経過（相手野手。失策した野手に E。必須） */}
+      {pendingPickoffErrorSelections && (
+        <FieldingDetailModal
+          result="pickoff_error"
+          errorMode="required"
+          onConfirm={(seq) => void handlePickoffErrorFieldingConfirm(seq)}
+          onCancel={() => setPendingPickoffErrorSelections(null)}
         />
       )}
 
@@ -3168,12 +3299,15 @@ export default function LiveScoreBookPage() {
         />
       )}
 
-      {/* 相手走者の牽制死の守備経過（自チーム野手。刺殺・補殺に反映。スキップ可） */}
-      {pendingOpponentPickoffBase !== null && (
+      {/* 相手走者の牽制死・牽制悪送球の守備経過（自チーム野手。牽制死は刺殺・補殺に反映しスキップ可、牽制悪送球は E の野手に失策で必須） */}
+      {pendingOpponentFielding !== null && (
         <FieldingDetailModal
-          result="picked_off"
-          onConfirm={(seq) => void handleOpponentPickoffFieldingConfirm(seq)}
-          onCancel={() => setPendingOpponentPickoffBase(null)}
+          // 牽制悪送球に切り替わったときに入力途中の守備経過を持ち越さない
+          key={pendingOpponentFielding.result}
+          result={pendingOpponentFielding.result}
+          errorMode={pendingOpponentFielding.result === "pickoff_error" ? "required" : undefined}
+          onConfirm={(seq) => void handleOpponentRunnerFieldingConfirm(seq)}
+          onCancel={() => setPendingOpponentFielding(null)}
         />
       )}
 

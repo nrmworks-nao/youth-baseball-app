@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-05（プレー種別に捕逸 `passed_ball`・暴投 `wild_pitch`・牽制死 `picked_off` を追加。分類を `src/lib/scorebook/play-kinds.ts` に集約し、エンジンに `recordPitchAdvances`・`recordPickoff`・`recordOpponentRunnerPlay` を追加。DB 変更なし、ADR-0086）
+> 最終更新: 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
+> 2026-10-05（プレー種別に捕逸 `passed_ball`・暴投 `wild_pitch`・牽制死 `picked_off` を追加。分類を `src/lib/scorebook/play-kinds.ts` に集約し、エンジンに `recordPitchAdvances`・`recordPickoff`・`recordOpponentRunnerPlay` を追加。DB 変更なし、ADR-0086）
 > 2026-10-05 第4弾（体力測定にソフトボール投げ `player_fitness_records.softball_throw` を追加し、既存の遠投の値を移行〔`20261005000005`、ADR-0085〕。ランキングの体力測定の指標にソフトボール投げを追加）
 > 2026-10-05 第3弾（連絡・イベントの追加／修正後の「LINEで共有」ダイアログ〔LINE の URL スキーム。`src/lib/line/share.ts`・`src/components/features/share/line-share-dialog.tsx`、ADR-0084〕、単体テストの仕組み〔Vitest・`npm test`〕を追加、イベント編集で場所・メモを空にできない問題を修正）
 
@@ -86,7 +87,7 @@ youth-baseball-app/
 │   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
 │   │   │   ├── image-lightbox.tsx # 画像の拡大表示（ピンチ/ホイール/ダブルタップのズーム・パン対応、ADR-0042。表示中は背面スクロール停止・フォーカスをダイアログ内に保持。選手の顔写真の全画面表示でも使用、ADR-0063）
 │   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
-│   │   └── features/            # 機能別コンポーネント（scorebook/: BSO インジケータ・暴投／捕逸による進塁の入力フォーム pitch-advance-form.tsx・牽制死の走者選択 pickoff-form.tsx、home/: ライブスコアボード、share/: 「LINEで共有」ダイアログ line-share-dialog.tsx 等）
+│   │   └── features/            # 機能別コンポーネント（scorebook/: BSO インジケータ・暴投／捕逸／牽制悪送球による進塁の入力フォーム pitch-advance-form.tsx・牽制死の走者選択 pickoff-form.tsx、home/: ライブスコアボード、share/: 「LINEで共有」ダイアログ line-share-dialog.tsx 等）
 │   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・場所名・集合場所名の地図リンク（map-name-link.tsx〔MapNameLink。ホーム「直近の予定」とカレンダーのリストで共用、第10弾・第11弾〕）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
 │   │       ├── charts/          # グラフコンポーネント
@@ -140,9 +141,10 @@ youth-baseball-app/
 │   │   ├── constants/           # 定数（baseball.ts〔守備位置〕、game-labels.ts〔試合種別・勝敗の表示ラベル〕、public-page.ts〔公開ページ3画面の共通コンテナ PUBLIC_PAGE_CONTAINER_CLASS。max-w-2xl〕、team-search.ts〔チーム検索の1回の件数 TEAM_SEARCH_PAGE_SIZE〔50〕・検索語の上限・basic-info の1回の件数 TEAM_BASIC_INFO_MAX_IDS〔200〕・表示文言 TEAM_NAME_UNAVAILABLE_LABEL、ADR-0083〕）
 │   │   ├── scorebook/           # スコアブックゲームエンジン（F-SCR-004）
 │   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数。暴投・捕逸による進塁 recordPitchAdvances、牽制死 recordPickoff、相手走者のプレー recordOpponentRunnerPlay、カウント復元 restoreLiveCount を含む）
-│   │   │   ├── play-kinds.ts    # プレー結果コードの分類（走者のプレー・打席継続中のプレー・暴投／捕逸。成績・スコアシート・復元・速報で共用、ADR-0086）
+│   │   │   ├── play-kinds.ts    # プレー結果コードの分類（走者のプレー・打席継続中のプレー・暴投／捕逸・盗塁以外の進塁〔暴投／捕逸／牽制悪送球〕。成績・スコアシート・復元・速報で共用、ADR-0086・ADR-0087）
+│   │   │   ├── fielding-sequence.ts # 守備経過（"6-4-3"・失策は "1E-3" / "4-3E"）の解析（刺殺・補殺・失策）と形式の検証（ADR-0087）
 │   │   │   ├── live-scoreboard.ts # ホームのライブスコアボードの表示内容（buildLiveScoreboard。打順・カウント・直近のプレー）
-│   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
+│   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計（守備経過の E を失策として集計、ADR-0087）
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ（share.ts: 「LINEで共有」の本文・URL の組み立てと、イベント修正時の変更判定 getEventShareChanges。ADR-0084）
 │   │   ├── notifications/       # 通知送信ユーティリティ
 │   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
@@ -677,9 +679,10 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   │    → createInitialState / recordPitch / recordAtBatResult / recordStolenBases
   │    → recordPitchAdvances（暴投 wild_pitch・捕逸 passed_ball による進塁。走者1人1行・先の塁から順に、打席継続中。ADR-0086）
   │    → recordPickoff（牽制死 picked_off。走者を除きアウト +1、守備経過は任意、打席継続中）
+  │    → recordPickoffErrorAdvances（牽制悪送球 pickoff_error。走者1人1行・アウトなし、守備経過〔E 付き〕必須。ADR-0087）
   │    → recordSubstitution / advanceInning / undoLastPlay / isGameOver
        ※ recordSubstitution は入った選手を退いた選手の直後に同じ打順で挿入する（出場中の並びの位置が打順。2026-10-04 第5弾、ADR-0079）
-       ※ undoLastPlay は本盗・暴投・捕逸の生還を走者の生還から1点戻し、相手打席の取消では自チームの得点を変えない
+       ※ undoLastPlay は本盗・暴投・捕逸・牽制悪送球の生還を走者の生還から1点戻し、相手打席の取消では自チームの得点を変えない
   │  → src/lib/supabase/queries/scorebook-live.ts
   │    → savePlayByPlay:   game_play_by_play へプレー記録
   │    → saveSubstitution: game_substitutions へ交代記録（列名は Row 型でマッピング、ADR-0044）
@@ -687,8 +690,10 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   │
   └─ 相手チームの攻撃（打席入力の代わりに得点の +/− と「攻守交代」）
      → recordOpponentRun / advanceInning（最終回は isGameOver 判定 → 確認ダイアログ）
-     → recordOpponentRunnerPlay（相手走者の盗塁・盗塁阻止・暴投・捕逸・牽制死を塁と結果だけで記録。is_opponent_play、
-       盗塁阻止・牽制死はアウト +1、牽制死の守備経過は刺殺・補殺に反映。ADR-0086）
+     → recordOpponentRunnerPlay（相手走者の盗塁・盗塁阻止・暴投・捕逸・牽制死・牽制悪送球を塁と結果だけで記録。is_opponent_play、
+       盗塁阻止・牽制死はアウト +1、牽制死の守備経過は刺殺・補殺に反映。ADR-0086。
+       牽制悪送球は守備経過〔E 付き〕必須で E の野手に失策、失点は自責点に含めない。ADR-0087）
+     → recordOpponentAtBat の「エラー」も守備経過〔E 付き。スキップ可〕を入力でき、E の野手に失策（ADR-0087）
      → toInningScoreTable（累積スナップショットの差分。先攻・後攻に依存しない）
      → updateGame: games.inning_scores / score_team / score_opponent を都度保存
 

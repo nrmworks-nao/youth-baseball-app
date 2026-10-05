@@ -18,6 +18,15 @@ export const PITCH_ADVANCE_RESULTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * 盗塁以外での走者の進塁（暴投・捕逸・牽制悪送球）
+ * 走者ごとに進塁先を選んで記録する。アウトにならず、生還しても打点は付かない。盗塁にも数えない
+ */
+export const RUNNER_ADVANCE_RESULTS: ReadonlySet<string> = new Set([
+  ...PITCH_ADVANCE_RESULTS,
+  "pickoff_error",
+]);
+
+/**
  * 走者のプレー（打席の途中のプレー。自チームの攻撃中は batter_id に走者が入る）
  * 打席結果ではないため、打数・打席・安打などの打撃成績には含めない
  */
@@ -25,7 +34,7 @@ export const RUNNER_PLAY_RESULTS: ReadonlySet<string> = new Set([
   "stolen_base",
   "caught_stealing",
   "picked_off",
-  ...PITCH_ADVANCE_RESULTS,
+  ...RUNNER_ADVANCE_RESULTS,
 ]);
 
 /**
@@ -42,12 +51,17 @@ export function isPitchAdvanceResult(result: string): boolean {
   return PITCH_ADVANCE_RESULTS.has(result);
 }
 
+/** 盗塁以外での走者の進塁（暴投・捕逸・牽制悪送球。旧形式の wild_pitch_advance を含む）か */
+export function isRunnerAdvanceResult(result: string): boolean {
+  return RUNNER_ADVANCE_RESULTS.has(result);
+}
+
 /** 暴投か（旧形式の wild_pitch_advance を含む） */
 export function isWildPitchResult(result: string): boolean {
   return result === "wild_pitch" || result === "wild_pitch_advance";
 }
 
-/** 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸）か */
+/** 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸・牽制悪送球）か */
 export function isRunnerPlayResult(result: string): boolean {
   return RUNNER_PLAY_RESULTS.has(result);
 }

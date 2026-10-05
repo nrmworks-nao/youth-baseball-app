@@ -4,23 +4,25 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   isValidPitchAdvance,
-  type PitchAdvanceKind,
   type PitchAdvanceSelection,
   type PitchAdvanceTargetBase,
+  type RunnerAdvanceKind,
 } from "@/lib/scorebook/game-engine";
 import type { RunnerState } from "@/types/scorebook";
 
 // ============================================================
-// 暴投・捕逸による進塁の入力（ライブ入力の「走塁」モーダル内。自チームの攻撃中のみ）
-// 塁にいる走者ごとに進塁先（そのまま / 次の塁 / 2つ先の塁 / 本塁）を選ぶ
+// 暴投・捕逸・牽制悪送球による進塁の入力（ライブ入力の「走塁」モーダル内。自チームの攻撃中のみ）
+// 塁にいる走者ごとに進塁先（そのまま / 次の塁 / 2つ先の塁 / 本塁）を選ぶ。
+// 牽制悪送球は「次へ」で守備経過（必須。失策した野手に E）の入力に進む
 // ============================================================
 
 const BASE_NAMES: Record<number, string> = { 1: "1塁", 2: "2塁", 3: "3塁", 4: "本塁" };
 
-/** 種類ごとの表示名（案内文に使う） */
-const KIND_LABELS: Record<PitchAdvanceKind, string> = {
-  wild_pitch: "暴投",
-  passed_ball: "捕逸",
+/** 種類ごとの案内文（何を別に記録するか） */
+const KIND_NOTES: Record<RunnerAdvanceKind, string> = {
+  wild_pitch: "暴投になった投球（ボールなど）は、投球ボタンで記録してください。",
+  passed_ball: "捕逸になった投球（ボールなど）は、投球ボタンで記録してください。",
+  pickoff_error: "牽制の送球の失策で進塁した走者を選んでください。次の画面で守備経過（失策した野手に E）を入力します。",
 };
 
 interface TargetOption {
@@ -46,8 +48,8 @@ function toTargetBase(value: number | undefined): PitchAdvanceTargetBase | null 
 }
 
 interface PitchAdvanceFormProps {
-  /** 暴投（wild_pitch）/ 捕逸（passed_ball） */
-  kind: PitchAdvanceKind;
+  /** 暴投（wild_pitch）/ 捕逸（passed_ball）/ 牽制悪送球（pickoff_error） */
+  kind: RunnerAdvanceKind;
   runners: RunnerState;
   getRunnerName: (id: string | null) => string;
   onConfirm: (selections: PitchAdvanceSelection[]) => void;
@@ -94,7 +96,7 @@ export function PitchAdvanceForm({
         走者ごとに進塁先を選んでください（他の走者と重なる・追い越す進塁先は選べません）
       </p>
       <p className="mb-3 text-[11px] text-gray-500">
-        {KIND_LABELS[kind]}になった投球（ボールなど）は、投球ボタンで記録してください。
+        {KIND_NOTES[kind]}
         本塁に生還すると得点になります（打点は付きません）
       </p>
       <div className="space-y-3">
@@ -164,7 +166,7 @@ export function PitchAdvanceForm({
           disabled={!canConfirm}
           className="bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
         >
-          記録する
+          {kind === "pickoff_error" ? "次へ（守備経過）" : "記録する"}
         </Button>
       </div>
     </>

@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（プレー種別に牽制悪送球を追加、守備経過の失策〔E〕を集計）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（`game_play_by_play.result` に CHECK 制約がないことは本番で確認済み）。ADR-0087。
+
+### Added
+
+- **プレー種別 `pickoff_error`（牽制悪送球）**（F-SCR-004、`src/types/scorebook.ts`、`src/lib/constants/baseball.ts`）: 牽制の送球の失策で走者が進塁したことを記録する。暴投・捕逸と同じ打席途中の走者のプレー。表示ラベル（`PLAY_RESULTS`: 牽制悪送球 KE、速報「牽制悪送球で進塁」「牽制悪送球で生還」、ライブ入力の `PLAY_RESULT_LABEL`）
+- **守備経過の解析を `src/lib/scorebook/fielding-sequence.ts` に集約**: 失策した野手の番号の後ろに E を付ける形式（"1E-3"・"1-3E"・"4-3E"）の解析（刺殺・補殺・失策）と形式の検証（`isValidFieldingSequence` / `isValidErrorFieldingSequence`）
+- **分類**（`src/lib/scorebook/play-kinds.ts`）: 盗塁以外での走者の進塁（暴投・捕逸・牽制悪送球。`RUNNER_ADVANCE_RESULTS` / `isRunnerAdvanceResult`）を追加し、走者のプレー・打席継続中のプレーに牽制悪送球を含める
+- **ゲームエンジン**（`src/lib/scorebook/game-engine.ts`）: `recordPickoffErrorAdvances(state, selections, fieldingSequence)`（自チームの走者の牽制悪送球。走者1人1行、守備経過が E を含む正しい形式でなければ記録しない）。`recordOpponentRunnerPlay` が `pickoff_error`（守備経過あり・アウトなし）を受け付ける。生還の判定（`isRunnerScoredOnPlay`）・取消時の得点の戻しも牽制悪送球に対応
+- **ライブ入力: 自チームの攻撃中**: 「走塁」モーダルに「牽制悪送球」を追加。走者ごとに進塁先（得点を含む）を選び、「次へ（守備経過）」で守備経過（必須。スキップ不可）を入力して記録する
+- **ライブ入力: 相手の攻撃中**: 「相手の走塁」に「牽制悪送球」ボタンを追加。走者のいた塁を選び、守備経過（必須）を入力して記録する。生還した場合は記録後に「+1点」の案内を出す
+- **守備経過モーダルの「E」ボタン**: 直前に選んだ野手に E を付ける（もう一度押すと外す）。E の付いた野手がいなければ「確認」できず、案内を出す
+- **スコアシート（早稲田式）**（`DiamondCell.tsx` / `ScoresheetGrid.tsx` / `ScoresheetLegend.tsx`）: 走者が出塁した打席のマスの、進塁した塁の位置に「KE＋守備経過」を表示（読み上げ用ラベル・凡例にも追加）。公開結果ページも走者状況を渡して同じ表示にする
+- **テスト**（`src/lib/scorebook/runner-plays.test.ts`、13件追加）: 牽制悪送球の記録・取消・分類・ラベル、守備経過の解析・検証、成績での扱い、打席結果の失策 "6-3E" の集計
+
+### Changed
+
+- **成績集計**（`src/lib/scorebook/stats-calculator.ts`）: 牽制悪送球は打数・打席・安打・打点・盗塁・盗塁死に数えない。相手の攻撃中の牽制悪送球に紐づいた失点は自責点に含めない。守備成績は守備経過で E の付いた野手に失策を1つ付け（`error_by` と同じ選手なら1つ）、牽制悪送球では刺殺・補殺を付けない
+- **相手の打席の「エラー」でも守備経過を入力できるように**（`src/app/(main)/games/[gameId]/live/page.tsx`）: 失策した野手に E を付ける（スキップ可）。E の野手に失策が付く
+- DB から読み戻すとき、`result_detail` の E 付きの守備経過（"1E-3" など）を補足ではなく守備経過として扱う（`src/lib/supabase/queries/scorebook-live.ts`）
+- 実況中継（`live-scoreboard.ts`）・公開ライブ速報（`live-game-content.tsx`）の直近のプレーで、牽制悪送球を「{走者名} 牽制悪送球で進塁」の形で表示
+
+### Fixed
+
+- **ライブ入力で記録した試合で失策が誰にも付かなかった**: 守備成績の失策は `error_by` だけで数えていたが、ライブ入力に `error_by` を入れる画面がなく、相手の打席の「エラー」は守備経過も入力しなかった。守備経過の E で失策を付けるようにした（過去の試合データは変わらない）
+- **守備経過 "4-3E" の失策した野手に刺殺が付く解析**: 旧解析は `parseInt("3E")` で 3 と読み、一塁手の刺殺にしていた。E のある守備経過では刺殺を付けないようにした（これまで E を入力する経路がなかったため、実データへの影響はない）
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test`（50件）が通ることを確認
+- エンジンの関数と `savePlayByPlay`（Supabase クライアントをモック）を呼び、相手の攻撃中の牽制悪送球（1E-3 で生還＋「+1点」、1-3E）と打席結果の失策（4-3E）で保存される行・成績を確認
+- スコアシートのマス（`DiamondCell`）を SSR で描画し headless Chrome で、2塁・3塁・本塁の KE 表示と WP・PB・牽制死との重なりを確認（ライブ入力画面の操作は実画面・実機で確認していない）
+
+---
+
 ## [Unreleased] - 2026-10-05（試合一覧に開始時間を表示）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（既存の `games.start_time` を使用）。
