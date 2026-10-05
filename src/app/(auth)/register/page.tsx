@@ -86,7 +86,6 @@ function RegisterForm() {
         body: JSON.stringify({
           access_token: data.session.access_token,
           refresh_token: data.session.refresh_token,
-          userId: data.user?.id,
           isSignUp: true,
         }),
       });

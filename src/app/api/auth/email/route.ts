@@ -1,16 +1,40 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { getLoginDestination } from "@/lib/supabase/login-destination";
+import { ensureUserProfile } from "@/lib/supabase/ensure-user-profile";
+
+/** リクエストボディ（ユーザーの識別には使わない。本人は access_token から特定する） */
+interface EmailAuthRequestBody {
+  access_token: string | null;
+  refresh_token: string | null;
+  isSignUp: boolean;
+}
+
+function parseRequestBody(body: unknown): EmailAuthRequestBody {
+  if (typeof body !== "object" || body === null) {
+    return { access_token: null, refresh_token: null, isSignUp: false };
+  }
+  const record = body as Record<string, unknown>;
+  return {
+    access_token:
+      typeof record.access_token === "string" ? record.access_token : null,
+    refresh_token:
+      typeof record.refresh_token === "string" ? record.refresh_token : null,
+    isSignUp: record.isSignUp === true,
+  };
+}
 
 /**
  * メール認証後のCookie設定・遷移先判定API
  *
- * クライアント側でsignInWithPassword/signUp後に呼ばれ、
- * セッションCookieを設定し、チーム所属に応じた遷移先を返す
+ * クライアント側でsignInWithPassword/signUp後（およびログイン画面の既存セッション復帰時）に呼ばれ、
+ * public.users の行が無ければ作り、セッションCookieを設定し、チーム所属に応じた遷移先を返す
  */
 export async function POST(req: Request) {
   try {
-    const { access_token, refresh_token, userId, isSignUp } = await req.json();
+    const { access_token, refresh_token, isSignUp } = parseRequestBody(
+      await req.json()
+    );
 
     if (!access_token || !refresh_token) {
       return NextResponse.json(
@@ -36,23 +60,21 @@ export async function POST(req: Request) {
       );
     }
 
-    // 新規登録時はusersテーブルにINSERT（signUp経由の場合）
-    if (isSignUp && userId) {
-      const metadata = user.user_metadata || {};
-      const { error: insertError } = await supabaseAdmin.from("users").upsert(
-        {
-          id: user.id,
-          display_name: metadata.display_name || "ユーザー",
-          email: user.email,
-          phone: metadata.phone || null,
-        },
-        { onConflict: "id" }
+    // public.users の行が無ければ作る（新規登録・ログインの区別なく。既存の行は変更しない）。
+    // 「Confirm email」が有効だった期間の登録者は signUp でセッションが返らず行が無いまま
+    // ログインしてくるため、ここで作らないとチーム参加・作成が外部キーで失敗する。
+    // 作れないまま進めても同じ外部キーで後から失敗するだけなので、ログインを失敗として返す
+    // （LINE ログインの利用者が既存セッションでここを通っても、既存の行は上書きされない）
+    const profileError = await ensureUserProfile(supabaseAdmin, user);
+    if (profileError) {
+      console.error("usersテーブル作成エラー:", profileError);
+      return NextResponse.json(
+        { error: "ユーザー情報の登録に失敗しました。再度お試しください。" },
+        { status: 500 }
       );
+    }
 
-      if (insertError) {
-        console.error("usersテーブル挿入エラー:", insertError.message);
-      }
-
+    if (isSignUp) {
       // メール自己登録ユーザーは signUp 時に本人がパスワードを設定しているため、
       // password_set_at を app_metadata に刻印する（クライアントの signUp では
       // app_metadata を書けないため、サーバーサイドの本APIで admin API により刻印。
