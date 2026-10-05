@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **イベント編集で場所を空にして保存しても元の場所が残っていた**（F-CAL-001、`src/app/(main)/calendar/[eventId]/page.tsx`）: 編集モーダルが空欄の場所を `undefined` で送っていたため、`update` の対象から列が外れて DB の値が変わらなかった。空欄（空白のみを含む）は `null` を送るようにした（`updateEvent` の `location` の型も `string | null` に）。共有ダイアログでは「場所：変更前 → なし」と表示される
-  - 既知の課題: 同じ編集モーダルの「メモ」（`description`）も空欄を `undefined` で送っており、メモを消して保存しても元の内容が残る（今回は修正していない）
+- **イベント編集でメモを空にして保存しても元のメモが残っていた**（F-CAL-001、同ファイル）: 場所と同じ原因（空欄を `undefined` で送っていた）。空欄（空白のみを含む）は `null` を送るようにした（`updateEvent` の `description` の型も `string | null` に）。同じ編集モーダルで空欄を `undefined` で送る項目はほかに無い
 
 ### 確認
 

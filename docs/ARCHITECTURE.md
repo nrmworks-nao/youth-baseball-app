@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-05 第3弾（連絡・イベントの追加／修正後の「LINEで共有」ダイアログ〔LINE の URL スキーム。`src/lib/line/share.ts`・`src/components/features/share/line-share-dialog.tsx`、ADR-0084〕、単体テストの仕組み〔Vitest・`npm test`〕を追加、イベント編集で場所を空にできない問題を修正）
+> 最終更新: 2026-10-05 第3弾（連絡・イベントの追加／修正後の「LINEで共有」ダイアログ〔LINE の URL スキーム。`src/lib/line/share.ts`・`src/components/features/share/line-share-dialog.tsx`、ADR-0084〕、単体テストの仕組み〔Vitest・`npm test`〕を追加、イベント編集で場所・メモを空にできない問題を修正）
 
 ---
 
