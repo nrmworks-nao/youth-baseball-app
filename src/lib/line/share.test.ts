@@ -302,3 +302,39 @@ describe("場所を空にした場合の変更判定と共有本文", () => {
     ).toEqual([]);
   });
 });
+
+describe("formatPostShareText（修正時）", () => {
+  it("【連絡（更新）】・更新者で並べ、本文は100文字で切り詰める", () => {
+    expect(
+      formatPostShareText({
+        mode: "update",
+        teamName: "テストチーム",
+        title: "練習時間の変更",
+        body: "え".repeat(101),
+        authorName: "佐藤",
+        postId: "post-1",
+        origin: ORIGIN,
+      })
+    ).toBe(
+      [
+        "テストチーム",
+        "【連絡（更新）】練習時間の変更",
+        "え".repeat(100) + "…",
+        "更新者：佐藤",
+        "https://example.com/posts/post-1",
+      ].join("\n")
+    );
+  });
+
+  it("mode を省略すると追加時の形式（【連絡】・投稿者）のまま", () => {
+    const text = formatPostShareText({
+      teamName: "T",
+      title: "t",
+      body: "b",
+      authorName: "A",
+      postId: "p",
+      origin: ORIGIN,
+    });
+    expect(text).toBe(["T", "【連絡】t", "b", "投稿者：A", "https://example.com/posts/p"].join("\n"));
+  });
+});

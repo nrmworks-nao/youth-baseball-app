@@ -12,6 +12,9 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getPost, updatePost } from "@/lib/supabase/queries/posts";
+import { getProfile } from "@/lib/supabase/queries/users";
+import { formatPostShareText } from "@/lib/line/share";
+import { LineShareDialog } from "@/components/features/share/line-share-dialog";
 import { sendPushNotification } from "@/lib/notifications/push";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { stripExif } from "@/lib/utils/image-resize";
@@ -49,6 +52,8 @@ export default function EditPostPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // 更新完了後の LINE 共有本文（null = ダイアログ非表示。閉じたら投稿詳細へ移動する）
+  const [shareText, setShareText] = useState<string | null>(null);
 
   // 投稿データの読み込み
   useEffect(() => {
@@ -136,7 +141,7 @@ export default function EditPostPage() {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      await updatePost(postId, {
+      const updated = await updatePost(postId, {
         title: title.trim(),
         body: body.trim(),
         priority,
@@ -156,7 +161,27 @@ export default function EditPostPage() {
         });
       }
 
-      router.push(`/posts/${postId}`);
+      // 更新者名は表示名（取得に失敗しても共有ダイアログは出す。
+      // getProfile が失敗した場合は認証情報の表示名で代用する）
+      let editorName = "";
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        editorName = user?.user_metadata?.display_name ?? "";
+        if (user) editorName = (await getProfile(user.id)).display_name || editorName;
+      } catch {
+        // 取得できた範囲の表示名のまま共有する
+      }
+
+      setShareText(
+        formatPostShareText({
+          mode: "update",
+          teamName: currentTeam?.name ?? "",
+          title: updated.title,
+          body: updated.body,
+          authorName: editorName,
+          postId,
+        })
+      );
     } catch (err) {
       setSubmitError(getErrorMessage(err));
       setIsSubmitting(false);
@@ -299,6 +324,14 @@ export default function EditPostPage() {
           <p className="text-sm text-red-600">{submitError}</p>
         )}
       </div>
+
+      {shareText && (
+        <LineShareDialog
+          title="連絡を更新しました"
+          text={shareText}
+          onClose={() => router.push(`/posts/${postId}`)}
+        />
+      )}
     </div>
   );
 }

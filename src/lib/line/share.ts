@@ -38,22 +38,28 @@ function truncateText(text: string, max: number): string {
   return `${chars.slice(0, max).join("")}…`;
 }
 
-/** 連絡（投稿）の共有本文 */
+/** 連絡（投稿）の共有本文（追加時: 【連絡】・投稿者 / 修正時: 【連絡（更新）】・更新者） */
 export function formatPostShareText(params: {
+  /** 省略時は追加時の形式 */
+  mode?: "create" | "update";
   teamName: string;
   title: string;
   body: string;
+  /** 追加時は投稿者名、修正時は更新者名 */
   authorName: string;
   postId: string;
   /** 省略時は window.location.origin */
   origin?: string;
 }): string {
+  const isUpdate = params.mode === "update";
   const lines = [
     params.teamName,
-    `【連絡】${params.title}`,
+    `${isUpdate ? "【連絡（更新）】" : "【連絡】"}${params.title}`,
     truncateText(params.body.trim(), POST_SHARE_BODY_MAX_LENGTH),
   ];
-  if (params.authorName.trim()) lines.push(`投稿者：${params.authorName.trim()}`);
+  if (params.authorName.trim()) {
+    lines.push(`${isUpdate ? "更新者" : "投稿者"}：${params.authorName.trim()}`);
+  }
   lines.push(buildDetailUrl(`/posts/${params.postId}`, params.origin));
   return lines.join("\n");
 }
