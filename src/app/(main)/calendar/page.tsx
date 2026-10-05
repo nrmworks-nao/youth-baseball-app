@@ -590,6 +590,7 @@ function CalendarPageInner() {
       {showCreateModal && currentTeam && (
         <CreateEventModal
           teamId={currentTeam.id}
+          teamName={currentTeam.name}
           initialDate={createInitialDate}
           onClose={() => setShowCreateModal(false)}
           onCreated={handleEventCreated}

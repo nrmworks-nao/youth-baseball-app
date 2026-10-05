@@ -13,6 +13,9 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { createPost } from "@/lib/supabase/queries/posts";
+import { getProfile } from "@/lib/supabase/queries/users";
+import { formatPostShareText } from "@/lib/line/share";
+import { LineShareDialog } from "@/components/features/share/line-share-dialog";
 import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
 import { sendNotification } from "@/lib/notifications/send";
@@ -47,6 +50,8 @@ export default function CreatePostPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  // 投稿完了後の LINE 共有本文（null = ダイアログ非表示。閉じたら一覧へ移動する）
+  const [shareText, setShareText] = useState<string | null>(null);
 
   // 権限がない場合はリダイレクト
   useEffect(() => {
@@ -131,7 +136,23 @@ export default function CreatePostPage() {
         notificationType: "post",
       });
 
-      router.push("/posts");
+      // 投稿者名は表示名（取得に失敗しても共有ダイアログは出す）
+      let authorName = user.user_metadata?.display_name ?? "";
+      try {
+        authorName = (await getProfile(user.id)).display_name || authorName;
+      } catch {
+        // 認証情報の表示名で代用する
+      }
+
+      setShareText(
+        formatPostShareText({
+          teamName: currentTeam.name,
+          title: post.title,
+          body: post.body,
+          authorName,
+          postId: post.id,
+        })
+      );
     } catch (err) {
       setSubmitError(getErrorMessage(err));
       setIsSubmitting(false);
@@ -278,6 +299,14 @@ export default function CreatePostPage() {
           <p className="text-sm text-red-600">{submitError}</p>
         )}
       </div>
+
+      {shareText && (
+        <LineShareDialog
+          title="連絡を投稿しました"
+          text={shareText}
+          onClose={() => router.push("/posts")}
+        />
+      )}
     </div>
   );
 }

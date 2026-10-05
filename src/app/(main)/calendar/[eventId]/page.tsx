@@ -54,6 +54,8 @@ import { EventTypeBadge } from "@/components/features/calendar/event-type-badge"
 import { MapLinkIcon } from "@/components/features/calendar/map-link-icon";
 import { MapUrlField } from "@/components/features/calendar/map-url-field";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { LineShareDialog } from "@/components/features/share/line-share-dialog";
+import { formatEventShareText, getEventShareChanges } from "@/lib/line/share";
 import type { Event, EventAttachment, EventType } from "@/types";
 
 function formatDateOnly(dateStr: string) {
@@ -80,12 +82,15 @@ function formatRRuleLabel(rruleStr: string): string {
 
 function EditEventModal({
   event,
+  teamName,
   attachments,
   onAttachmentsChange,
   onClose,
   onUpdated,
 }: {
   event: Event;
+  /** LINE 共有本文の先頭に載せるチーム名 */
+  teamName: string;
   /** 添付画像一覧（親の state。追加・削除は即時反映する） */
   attachments: EventAttachment[];
   onAttachmentsChange: (attachments: EventAttachment[]) => void;
@@ -147,6 +152,8 @@ function EditEventModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // 更新完了後の LINE 共有本文（null = 非表示。閉じたら onUpdated を呼ぶ）
+  const [shareText, setShareText] = useState<string | null>(null);
 
   // 添付画像（選択したらすぐアップロードし、削除も即時反映する）
   const [isUploading, setIsUploading] = useState(false);
@@ -288,7 +295,7 @@ function EditEventModal({
         recurrenceUntil,
       });
 
-      await updateEvent(event.id, {
+      const updated = await updateEvent(event.id, {
         title: title.trim(),
         event_type: eventType,
         description: description.trim() || undefined,
@@ -327,6 +334,21 @@ function EditEventModal({
         tag: `event-${event.id}`,
         notificationType: "event",
       });
+
+      // 日時・集合時間・場所が変わった場合のみ LINE 共有を案内する（閉じたら従来どおり完了扱い）
+      const changes = getEventShareChanges(event, updated);
+      if (changes.length > 0) {
+        setShareText(
+          formatEventShareText({
+            mode: "update",
+            teamName,
+            eventId: event.id,
+            title: updated.title,
+            changes,
+          })
+        );
+        return;
+      }
 
       onUpdated();
     } catch (err) {
@@ -730,6 +752,14 @@ function EditEventModal({
           </div>
         </div>
       </div>
+
+      {shareText && (
+        <LineShareDialog
+          title="イベントを更新しました"
+          text={shareText}
+          onClose={onUpdated}
+        />
+      )}
     </div>
   );
 }
@@ -738,7 +768,7 @@ export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
   const eventId = params.eventId as string;
-  const { currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canCreateEvents } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [event, setEvent] = useState<Event | null>(null);
@@ -1120,6 +1150,7 @@ export default function EventDetailPage() {
       {showEditModal && event && (
         <EditEventModal
           event={event}
+          teamName={currentTeam?.name ?? ""}
           attachments={attachments}
           onAttachmentsChange={setAttachments}
           onClose={() => setShowEditModal(false)}
@@ -1140,6 +1171,7 @@ export default function EventDetailPage() {
       {showDuplicateModal && event && (
         <CreateEventModal
           teamId={event.team_id}
+          teamName={currentTeam?.name ?? ""}
           duplicateFrom={event}
           onClose={() => setShowDuplicateModal(false)}
           onCreated={handleEventDuplicated}

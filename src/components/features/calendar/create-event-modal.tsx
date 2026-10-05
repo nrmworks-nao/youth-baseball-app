@@ -30,6 +30,8 @@ import {
 import { validateEventMapUrls } from "@/lib/utils/map-link";
 import { MapUrlField } from "@/components/features/calendar/map-url-field";
 import { PendingAttachmentPicker } from "@/components/features/calendar/pending-attachment-picker";
+import { LineShareDialog } from "@/components/features/share/line-share-dialog";
+import { formatEventShareText } from "@/lib/line/share";
 import type { Event, EventType, PendingEventImage } from "@/types";
 
 /** 複製時の既定日付: 複製元の翌週同曜日（JST） */
@@ -53,12 +55,15 @@ function nextWeekSameDay(startAt: string): string {
  */
 export function CreateEventModal({
   teamId,
+  teamName,
   initialDate = "",
   duplicateFrom,
   onClose,
   onCreated,
 }: {
   teamId: string;
+  /** LINE 共有本文の先頭に載せるチーム名 */
+  teamName: string;
   /** カレンダーの日付セルから開いた場合の初期日付（YYYY-MM-DD） */
   initialDate?: string;
   /** 複製元イベント。指定時は内容をプリセットする */
@@ -133,6 +138,8 @@ export function CreateEventModal({
     failed: number;
     total: number;
   } | null>(null);
+  // 作成完了後の LINE 共有（null = 非表示）。閉じたら従来の作成完了時の動作を行う
+  const [share, setShare] = useState<{ text: string; createdDate: string } | null>(null);
 
   // プレビュー用 objectURL の解放漏れを防ぐため、作成済みの URL を控えておき、
   // 取り消し時に個別に、モーダルを閉じた（アンマウントした）時に残りをまとめて解放する
@@ -167,6 +174,14 @@ export function CreateEventModal({
       }
       return prev.filter((item) => item.id !== id);
     });
+  };
+
+  // 共有ダイアログを閉じた時: 画像の失敗表示があればそれに戻し、なければ作成完了として扱う
+  const handleShareClose = () => {
+    if (!share) return;
+    const { createdDate } = share;
+    setShare(null);
+    if (!uploadFailure) onCreated(createdDate);
   };
 
   // 作成済み（画像のアップロード失敗を表示中）なら、閉じる操作でも作成完了として扱う
@@ -330,14 +345,24 @@ export function CreateEventModal({
         notificationType: "event",
       });
 
+      const shareText = formatEventShareText({
+        mode: "create",
+        teamName,
+        eventId: created.id,
+        title: created.title,
+        event: created,
+      });
+
       if (failedCount > 0) {
         // 作成は完了しているため、失敗を表示してから「閉じる」で onCreated を呼ぶ
+        // （共有ダイアログを先に重ねて表示し、閉じると失敗の表示に戻る）
         setUploadFailure({ createdDate: date, failed: failedCount, total: imagesToUpload.length });
+        setShare({ text: shareText, createdDate: date });
         setIsSubmitting(false);
         return;
       }
 
-      onCreated(date);
+      setShare({ text: shareText, createdDate: date });
     } catch (err) {
       setSubmitError(getErrorMessage(err));
       setIsUploadingImages(false);
@@ -698,6 +723,14 @@ export function CreateEventModal({
           )}
         </div>
       </div>
+
+      {share && (
+        <LineShareDialog
+          title="イベントを作成しました"
+          text={share.text}
+          onClose={handleShareClose}
+        />
+      )}
     </div>
   );
 }
