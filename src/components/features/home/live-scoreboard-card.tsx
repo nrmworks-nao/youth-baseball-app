@@ -120,11 +120,9 @@ export interface LiveScoreboardCardProps {
   /** プレー記録から組み立てた表示内容。取得に失敗した場合は null（スコアのみ表示する） */
   board: LiveScoreboard | null;
   teamName: string;
-  /** ライブ入力を続けられる（スコアブック管理権限あり）。なければ試合詳細へ案内する */
-  canContinue: boolean;
 }
 
-export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveScoreboardCardProps) {
+export function LiveScoreboardCard({ game, board, teamName }: LiveScoreboardCardProps) {
   const scoreTeam = board?.scoreTeam ?? game.score_team ?? 0;
   const scoreOpponent = board?.scoreOpponent ?? game.score_opponent ?? 0;
   // 表の進行中は後攻（is_home なら自チーム）の裏がまだ始まっていないので、そのセルは空欄にする
@@ -265,15 +263,12 @@ export function LiveScoreboardCard({ game, board, teamName, canContinue }: LiveS
             </>
           )}
 
+          {/* ライブ入力（試合を続ける）は試合一覧 → 試合詳細から行う。ホームでは試合詳細へ案内する */}
           <Link
-            href={canContinue ? `/games/${game.id}/live` : `/games/${game.id}`}
-            className={`mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-bold transition-colors ${
-              canContinue
-                ? "bg-green-600 text-white hover:bg-green-700"
-                : "border border-green-600 bg-white text-green-700 hover:bg-green-50"
-            }`}
+            href={`/games/${game.id}`}
+            className="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg border border-green-600 bg-white text-sm font-bold text-green-700 transition-colors hover:bg-green-50"
           >
-            {canContinue ? "試合を続ける" : "試合詳細を見る"}
+            試合詳細を見る
           </Link>
           <p className="mt-2 text-center text-[10px] text-gray-400">30秒ごとに自動更新</p>
         </div>

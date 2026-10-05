@@ -6,7 +6,6 @@ import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { usePermission } from "@/hooks/usePermission";
 import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import {
@@ -134,11 +133,7 @@ function SkeletonRows({ count = 2 }: { count?: number }) {
 }
 
 export default function HomePage() {
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canManageScorebook } = usePermission(
-    currentMembership?.permission_group ?? null,
-    currentMembership?.is_admin ?? false
-  );
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
   const [latestPosts, setLatestPosts] = useState<LatestPost[]>([]);
   const [inProgressGames, setInProgressGames] = useState<LiveGameEntry[]>([]);
   const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
@@ -212,8 +207,6 @@ export default function HomePage() {
           game={entry.game}
           board={entry.board}
           teamName={currentTeam?.name ?? "自チーム"}
-          // ライブ入力はスコアブック管理権限が必要なため、権限がなければ試合詳細へ案内する
-          canContinue={canManageScorebook()}
         />
       ))}
 

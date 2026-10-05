@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第3弾（ホームの試合中カードから「試合を続ける」ボタンを外す）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（RLS の変更もなし）。
+
+### Changed
+
+- **ホームの試合中カード（実況中継）のボタン**（`src/components/features/home/live-scoreboard-card.tsx`）: スコアブック管理権限（監督・コーチ・チーム管理者）があるときに出していた「試合を続ける」（→ `/games/{id}/live`）を表示しないようにした。ボタンは権限に関係なく全員「試合詳細を見る」（→ `/games/{id}`。従来、権限がない人に出していたものと同じ見た目）
+  - 使われなくなった `canContinue` prop を削除。ホーム（`src/app/(main)/home/page.tsx`）からこの prop を渡すのをやめ、そのためだけに使っていた `usePermission` の import・呼び出しと `currentMembership` の受け取りも削除（`canManageScorebook` 自体はライブ入力画面などで使っているため残す）
+  - スコア・イニング別スコア・BSO・打者／投手・直近のプレー・30秒ごとの自動更新の表示は変更なし
+
+### 補足
+
+- ライブ入力を続ける導線は、試合一覧 → 試合詳細（`src/app/(main)/games/[gameId]/page.tsx` のアクションボタン）の「試合を続ける」（→ `/games/{id}/live`）として残っている。表示条件は `game.status === "in_progress"` かつ `canEditGame`（director / coach、チーム管理者〔is_admin〕は常に可）で、ホームで使っていた `canManageScorebook` と同じ範囲
+- 監督・コーチ・チーム管理者がホームのカードのボタンを押したときの遷移先は、ライブ入力画面から試合詳細に変わる。それ以外の人の遷移は変更なし
+
+---
+
 ## [Unreleased] - 2026-10-06 第2弾（体力測定カードでソフトボール投げを得点化）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。ADR-0088（ADR-0085 の決定4を置き換え）。

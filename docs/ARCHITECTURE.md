@@ -793,7 +793,8 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → getRecentCompletedGames(teamId, 3)  : status = 'completed'、game_date 降順 → created_at 降順
     どちらも GAME_SUMMARY_COLUMNS（= GameSummary 型と対）で必要列のみ取得
   → 「試合中」カード（該当時のみグリッド全幅）
-    → canManageScorebook() で遷移先を分岐: /games/{id}/live（続行）or /games/{id}（閲覧）
+    → ボタンは全員「試合詳細を見る」→ /games/{id}（2026-10-06 第3弾で権限による /live への分岐を廃止）
+    → ライブ入力の再開は /games/{id} の「試合を続ける」（in_progress かつ director / coach / is_admin）
   → 「最新の試合結果」カード → 各行 Link で /games/{id}
   → 試合中カードのライブスコアボード（30秒ごとに再取得）
     → getInProgressGames（LIVE_GAME_COLUMNS: live_inning / live_half / live_balls / live_strikes を含む）
