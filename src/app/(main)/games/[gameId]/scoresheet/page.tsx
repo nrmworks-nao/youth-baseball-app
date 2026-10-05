@@ -13,6 +13,7 @@ import InningScoreBoard from "@/components/scorebook/InningScoreBoard";
 import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
 import ScoresheetLegend from "@/components/scorebook/ScoresheetLegend";
+import { isAtBatContinuingResult } from "@/lib/scorebook/play-kinds";
 import type { Game, GameLineup, PlayerGameStats } from "@/types";
 import type { Substitution, PlayByPlay, PlayResult } from "@/types/scorebook";
 
@@ -83,13 +84,9 @@ function accumulateBatting(
   }
 
   for (const play of plays) {
-    // 走者のプレー（盗塁・盗塁死・暴投による進塁）と特殊プレー（相手投手交代）は打席ではない
-    if (
-      play.play_result === "stolen_base" ||
-      play.play_result === "caught_stealing" ||
-      play.play_result === "wild_pitch_advance" ||
-      play.play_result === "opponent_pitcher_change"
-    ) {
+    // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸）と特殊プレー（相手投手交代）は打席ではない
+    // （打数・安打・打点に含めない。暴投・捕逸の生還は得点だが打点ではない）
+    if (isAtBatContinuingResult(play.play_result)) {
       continue;
     }
 

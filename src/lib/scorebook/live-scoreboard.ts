@@ -20,10 +20,8 @@ import {
   toInningScoreTable,
   type LiveGameSource,
 } from "@/lib/scorebook/game-engine";
-import {
-  getPlayResultDisplayLabel,
-  WILD_PITCH_RUN_DISPLAY_LABEL,
-} from "@/lib/constants/baseball";
+import { getRunnerPlayDisplayLabel } from "@/lib/constants/baseball";
+import { isPitchAdvanceResult } from "@/lib/scorebook/play-kinds";
 
 /** 「直近のプレー」に表示する件数 */
 export const LIVE_RECENT_PLAYS_LIMIT = 3;
@@ -53,7 +51,8 @@ export interface LiveScoreboardPlay {
   /** 結果の表示ラベル */
   label: string;
   /**
-   * 走者のプレー（暴投による進塁）。打者名と結果を「→」でつながず「{走者名} 暴投で進塁」の形で表示する
+   * 走者のプレー（暴投・捕逸による進塁、牽制死）。打者名と結果を「→」でつながず
+   * 「{走者名} 暴投で進塁」「{走者名} 牽制死」の形で表示する
    */
   isRunnerAdvance: boolean;
   rbis: number;
@@ -119,12 +118,11 @@ function toRecentPlay(play: PlayByPlay, lineups: GameLineup[]): LiveScoreboardPl
   // 打順はプレー記録の値（控えから出た選手でも打席時の打順が入る）を優先し、無ければ出場登録の打順
   const battingOrder =
     play.batting_order > 0 ? play.batting_order : (lineupEntry?.batting_order ?? null);
-  // 暴投による進塁は batter_id が走者。生還した場合は「暴投で生還」と表示する
-  const isRunnerAdvance = play.play_result === "wild_pitch_advance";
-  const label =
-    isRunnerAdvance && isRunnerScoredOnPlay(play)
-      ? WILD_PITCH_RUN_DISPLAY_LABEL
-      : getPlayResultDisplayLabel(play.play_result);
+  // 暴投・捕逸による進塁と牽制死は batter_id が走者。暴投・捕逸で生還した場合は「暴投で生還」「捕逸で生還」と表示する
+  // （盗塁・盗塁死は従来どおり「→ 盗塁」の形）
+  const isRunnerAdvance =
+    isPitchAdvanceResult(play.play_result) || play.play_result === "picked_off";
+  const label = getRunnerPlayDisplayLabel(play.play_result, isRunnerScoredOnPlay(play));
   return {
     ...base,
     batterName,

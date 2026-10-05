@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（プレー種別に捕逸・暴投・牽制死を追加）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（`game_play_by_play.result` に CHECK 制約がないことを本番・リポジトリのマイグレーションの両方で確認）。ADR-0086。
+
+### Added
+
+- **プレー種別 `passed_ball`（捕逸）・`wild_pitch`（暴投）・`picked_off`（牽制死）**（F-SCR-004、`src/types/scorebook.ts`、`src/lib/constants/baseball.ts`）: 盗塁・盗塁死と同じ打席途中の走者のプレーとして扱う。表示ラベル（`PLAY_RESULTS`: 暴投 WP / 捕逸 PB / 牽制死 牽、速報表示「暴投で進塁」「捕逸で進塁」「牽制死」、生還時「暴投で生還」「捕逸で生還」〔`getRunnerPlayDisplayLabel`〕）とライブ入力のラベルにも追加
+- **プレー結果コードの分類を `src/lib/scorebook/play-kinds.ts` に集約**: 走者のプレー（`RUNNER_PLAY_RESULTS`）・打席継続中のプレー（`AT_BAT_CONTINUING_RESULTS`。`public-game-view.ts` からも再エクスポート）・投球による進塁（`PITCH_ADVANCE_RESULTS`）。エンジン（`isAtBatContinuing` / `isRunnerScoredOnPlay` / `undoLastPlay` / 再開時の打順復元）・スコアシート・公開ライブ速報・実況中継で共用
+- **ライブ入力: 自チームの攻撃中**（`src/app/(main)/games/[gameId]/live/page.tsx`）: 「走塁」モーダルの切り替えを「盗塁・盗塁死」「暴投」「捕逸」「牽制死」に。暴投・捕逸は走者ごとに進塁先（そのまま／次の塁／2つ先の塁／本塁）を選ぶ（`src/components/features/scorebook/pitch-advance-form.tsx`。旧 `wild-pitch-advance-form.tsx` を種別対応にして改名）。牽制死は走者を1人選び（`pickoff-form.tsx`）、「次へ」で守備経過（任意・スキップ可）を入力して記録する。3アウトになれば攻守交代・試合終了判定を行う
+- **ライブ入力: 相手の攻撃中**: 「相手の盗塁」を「相手の走塁」に改め、「暴投」「捕逸」「牽制死」のボタンを追加。モーダル（`OpponentRunnerPlayModal`）で走者のいた塁と結果を選ぶ。牽制死は守備経過の入力を挟む。暴投・捕逸を選ぶと「生還した場合は記録後に『+1点』」の案内を出す
+- **ゲームエンジン**（`src/lib/scorebook/game-engine.ts`）: `recordPitchAdvances(state, kind, selections)`（`recordWildPitchAdvances` を種別対応にして置き換え。`isValidWildPitchAdvance` → `isValidPitchAdvance`）、`recordPickoff`（走者を除いてアウト +1、守備経過は任意）、`recordOpponentRunnerPlay`（相手走者の盗塁・盗塁阻止・暴投・捕逸・牽制死。盗塁阻止・牽制死はアウト +1、牽制死の守備経過を `fielding_sequence` に残す）。`recordOpponentStolenBase` は `recordOpponentRunnerPlay` の呼び出しとして残し挙動は同じ
+- **スコアシート（早稲田式）**（`ScoresheetGrid.tsx` / `DiamondCell.tsx` / `ScoresheetLegend.tsx`）: 走者が出塁した打席のマスに、左上の「WP」「PB」（1行ずつ。2回以上は「WP×2」）、右上の「牽＋守備経過」とその下のアウトカウント（Ⅰ・Ⅱ・Ⅲ）を表示。読み上げ用ラベル・凡例にも追加。公開結果ページでもアウトカウントを出すため、公開 API のプレー行に `outs_after` を含めた（`src/types/index.ts` の `PublicPlayRow`、`src/lib/supabase/public-game.ts`、`src/app/public/games/[gameId]/page.tsx`）
+- **テスト** `src/lib/scorebook/runner-plays.test.ts`（16件）: 記録・取消・分類・ラベルと、打撃・投手・守備成績での扱い（盗塁・盗塁阻止の従来どおりの挙動を含む）
+
+### Changed
+
+- **成績集計での扱い**（`src/lib/scorebook/stats-calculator.ts`）: 打撃成績は3種別とも打数・打席・安打・打点・盗塁に数えない。投手成績は相手走者の牽制死をアウト数に含め、捕逸のプレーに紐づいた失点は自責点に含めない（暴投は含める）。守備成績は相手走者の牽制死の守備経過を刺殺・補殺に反映（自チームの攻撃中の牽制死の守備経過は相手野手のため含めない）。スコアシート画面の打撃成績の簡易集計（`scoresheet/page.tsx`）も走者のプレーを打席から除く
+- **暴投の新しい記録は `wild_pitch`**: 旧形式の `wild_pitch_advance`（2026-10-05 以前の記録）は型・ラベルに残し、成績・スコアシート・速報・取消・再開で `wild_pitch` と同じ扱いで読む（既存データは書き換えない）
+- 実況中継（`live-scoreboard.ts`）・公開ライブ速報（`live-game-content.tsx`）の直近のプレーで、暴投・捕逸・牽制死を「{走者名} 捕逸で進塁」の形（「→」でつながない）で表示。盗塁・盗塁死の表示は従来どおり
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test`（37件）が通ることを確認
+- スコアシートのマス（`DiamondCell`）を SSR で描画し headless Chrome で、WP・PB・牽制死が重なったときに記号が重ならないことを確認（ライブ入力画面の操作は実画面・実機で確認していない）
+
+---
+
 ## [Unreleased] - 2026-10-05（詳細画面の「LINEで共有」ボタンをタイトルの行へ移動）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。

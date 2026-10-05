@@ -4,6 +4,7 @@ import DiamondCell from "./DiamondCell";
 import type { GameLineup } from "@/types";
 import type { PlayByPlay, Substitution } from "@/types/scorebook";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
+import { isAtBatContinuingResult, isWildPitchResult } from "@/lib/scorebook/play-kinds";
 
 /**
  * スコアシートが使う出場登録の列（GameLineup の一部）
@@ -154,6 +155,30 @@ function isWalkResult(result: string): result is WalkResult {
   return (WALK_RESULTS as readonly string[]).includes(result);
 }
 
+/** 出塁した打席のマスに添える走者のプレー（暴投・捕逸による進塁の回数と牽制死） */
+interface RunnerMarks {
+  wildPitches: number;
+  passedBalls: number;
+  /** 牽制死（守備経過と、そのイニングの何アウト目か）。なければ null */
+  pickedOff: { fieldingSequence?: string; outNumber: number } | null;
+}
+
+/** 走者のプレーの読み上げ用の補足（「 暴投で進塁1回 捕逸で進塁1回 牽制死」） */
+function describeRunnerMarks(marks: RunnerMarks | undefined): string {
+  if (!marks) return "";
+  const parts: string[] = [];
+  if (marks.wildPitches > 0) parts.push(`暴投で進塁${marks.wildPitches}回`);
+  if (marks.passedBalls > 0) parts.push(`捕逸で進塁${marks.passedBalls}回`);
+  if (marks.pickedOff) {
+    const seq = marks.pickedOff.fieldingSequence;
+    const out = marks.pickedOff.outNumber;
+    parts.push(
+      `牽制死${seq ? `（${seq}）` : ""}${out >= 1 && out <= 3 ? ` ${out}アウト目` : ""}`
+    );
+  }
+  return parts.map((p) => ` ${p}`).join("");
+}
+
 /** 同一イニングに複数打席がある場合の副列ラベル（①②③…。20を超えたら数字） */
 function atBatIndexLabel(index: number): string {
   return index < 20 ? String.fromCodePoint(0x2460 + index) : String(index + 1);
@@ -205,17 +230,12 @@ export default function ScoresheetGrid({
 
   // plays をインデックス化: batter_id → inning → PlayByPlay[]（そのイニングの全打席を時系列で保持）
   // 打順が一巡して同じイニングに2打席目が回った場合も表示するため、最初の打席だけに絞らない。
-  // stolen_base / caught_stealing / wild_pitch_advance（走者のプレー）・opponent_pitcher_change（特殊プレー）・
+  // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸）・opponent_pitcher_change（特殊プレー）・
   // 相手の打席はスキップ（走者のプレーを打者の打席欄に描くと、走者の打席として誤って表示されるため）
   const playMap = new Map<string, Map<number, PlayByPlay[]>>();
 
   for (const play of plays) {
-    if (
-      play.play_result === "stolen_base" ||
-      play.play_result === "caught_stealing" ||
-      play.play_result === "wild_pitch_advance" ||
-      play.play_result === "opponent_pitcher_change"
-    ) {
+    if (isAtBatContinuingResult(play.play_result)) {
       continue;
     }
     // 相手チームの打席（batter_id は自チーム投手のプレースホルダ）は除外
@@ -233,13 +253,17 @@ export default function ScoresheetGrid({
     }
   }
 
-  // 暴投による進塁（wild_pitch_advance。batter_id は走者）を、その走者が出塁した打席に数える。
-  // 出塁した打席 = 同じイニングで、その暴投より前（play_number が小さい）の直近の打席。
-  // 打者一巡で同じイニングに2打席ある場合も、暴投より前の最後の打席に付く。
-  // 打席のない走者（代走など）は数えない
-  const wildPitchCountByPlay = new Map<PlayByPlay, number>();
+  // 暴投（WP）・捕逸（PB）による進塁と牽制死（batter_id は走者）を、その走者が出塁した打席のマスに添える
+  // （早稲田式の記号）。出塁した打席 = 同じイニングで、そのプレーより前（play_number が小さい）の直近の打席。
+  // 打者一巡で同じイニングに2打席ある場合も、そのプレーより前の最後の打席に付く。
+  // 打席のない走者（代走など）は表示しない。盗塁・盗塁死は従来どおり表示しない
+  const runnerMarksByPlay = new Map<PlayByPlay, RunnerMarks>();
   for (const play of plays) {
-    if (play.play_result !== "wild_pitch_advance" || play.is_opponent_play) continue;
+    if (play.is_opponent_play) continue;
+    const isWildPitch = isWildPitchResult(play.play_result);
+    const isPassedBall = play.play_result === "passed_ball";
+    const isPickedOff = play.play_result === "picked_off";
+    if (!isWildPitch && !isPassedBall && !isPickedOff) continue;
     const atBats = playMap.get(play.batter_id)?.get(play.inning);
     if (!atBats) continue;
     let reachedAtBat: PlayByPlay | undefined;
@@ -247,7 +271,20 @@ export default function ScoresheetGrid({
       if (atBat.play_number < play.play_number) reachedAtBat = atBat;
     }
     if (!reachedAtBat) continue;
-    wildPitchCountByPlay.set(reachedAtBat, (wildPitchCountByPlay.get(reachedAtBat) ?? 0) + 1);
+    const marks = runnerMarksByPlay.get(reachedAtBat) ?? {
+      wildPitches: 0,
+      passedBalls: 0,
+      pickedOff: null,
+    };
+    if (isWildPitch) marks.wildPitches += 1;
+    if (isPassedBall) marks.passedBalls += 1;
+    if (isPickedOff) {
+      marks.pickedOff = {
+        fieldingSequence: play.fielding_sequence,
+        outNumber: play.outs_after,
+      };
+    }
+    runnerMarksByPlay.set(reachedAtBat, marks);
   }
 
   // 各イニングの最大打席数（打順表の選手のうち、そのイニングで最も多く打席に立った回数。最低 1）
@@ -400,15 +437,13 @@ export default function ScoresheetGrid({
                   const isWalk = isWalkResult(play.play_result);
                   const isError =
                     play.play_result === "error" || play.error_by != null;
-                  const wildPitchAdvances = wildPitchCountByPlay.get(play) ?? 0;
+                  const marks = runnerMarksByPlay.get(play);
 
                   return (
                     <td
                       key={columnKey}
                       className="diamond-cell border border-gray-200 p-0.5"
-                      aria-label={`${columnLabel} ${resultInfo?.label ?? play.play_result}${
-                        wildPitchAdvances > 0 ? ` 暴投で進塁${wildPitchAdvances}回` : ""
-                      }`}
+                      aria-label={`${columnLabel} ${resultInfo?.label ?? play.play_result}${describeRunnerMarks(marks)}`}
                     >
                       <DiamondCell
                         result={play.play_result}
@@ -420,7 +455,9 @@ export default function ScoresheetGrid({
                         strikes={play.strikes_before}
                         isError={isError}
                         isWalk={isWalk}
-                        wildPitchAdvances={wildPitchAdvances}
+                        wildPitchAdvances={marks?.wildPitches ?? 0}
+                        passedBallAdvances={marks?.passedBalls ?? 0}
+                        pickedOff={marks?.pickedOff ?? undefined}
                         size={cellSize}
                       />
                     </td>

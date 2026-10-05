@@ -16,6 +16,11 @@ import type {
 } from "@/types/scorebook";
 import type { PlayResult, PitchResult } from "@/types/scorebook";
 import type { Game, GameLineup, InningScore } from "@/types/index";
+import {
+  isAtBatContinuingResult,
+  isPitchAdvanceResult,
+  isRunnerPlayResult,
+} from "@/lib/scorebook/play-kinds";
 
 // ============================================================
 // ヘルパー
@@ -134,26 +139,21 @@ function findActiveIndexOfSlot(order: LineupEntry[], playerId: string): number {
 
 /**
  * 打席が継続するプレー（打者が変わらない）かどうか
- * 盗塁・盗塁死・暴投による進塁は走者のプレー、相手投手交代は打席途中の特殊プレーで、いずれも打順を進めない
+ * 盗塁・盗塁死・牽制死・暴投・捕逸は走者のプレー、相手投手交代は打席途中の特殊プレーで、いずれも打順を進めない
  */
 export function isAtBatContinuing(result: PlayResult): boolean {
-  return (
-    result === "stolen_base" ||
-    result === "caught_stealing" ||
-    result === "wild_pitch_advance" ||
-    result === "opponent_pitcher_change"
-  );
+  return isAtBatContinuingResult(result);
 }
 
 /**
- * 走者のプレー（batter_id に走者が入る盗塁・暴投による進塁）で、その走者が本塁に生還したか
- * （アウトにならないプレーで、プレー後の走者状況にいなければ生還）
+ * 走者のプレー（batter_id に走者が入る盗塁・暴投・捕逸）で、その走者が本塁に生還したか
+ * （アウトにならないプレーで、プレー後の走者状況にいなければ生還。盗塁死・牽制死は常に false）
  */
 export function isRunnerScoredOnPlay(
   // play_result は公開 API の行（文字列のまま）でも使えるよう string で受ける
   play: Pick<PlayByPlay, "batter_id" | "runners_after"> & { play_result: string }
 ): boolean {
-  if (play.play_result !== "stolen_base" && play.play_result !== "wild_pitch_advance") {
+  if (play.play_result !== "stolen_base" && !isPitchAdvanceResult(play.play_result)) {
     return false;
   }
   const after = play.runners_after;
@@ -496,6 +496,7 @@ function calcOutsAdded(result: PlayResult, advances: RunnerAdvance[]): number {
     case "strikeout_swinging":
     case "strikeout_looking":
     case "caught_stealing":
+    case "picked_off":
     case "sacrifice_bunt":
     case "sacrifice_fly":
     case "fielders_choice":
@@ -826,16 +827,19 @@ export function recordStolenBases(
 }
 
 // ============================================================
-// recordWildPitchAdvances
+// recordPitchAdvances（暴投・捕逸による進塁）
 // ============================================================
 
-/** 暴投による進塁の進塁先（2・3 は塁、4 は本塁＝生還） */
-export type WildPitchTargetBase = 2 | 3 | 4;
+/** 投球による進塁の種類（暴投 / 捕逸） */
+export type PitchAdvanceKind = "wild_pitch" | "passed_ball";
 
-/** 暴投進塁モーダルでの走者ごとの進塁先（そのままの走者は含めない） */
-export interface WildPitchAdvanceSelection {
+/** 暴投・捕逸による進塁の進塁先（2・3 は塁、4 は本塁＝生還） */
+export type PitchAdvanceTargetBase = 2 | 3 | 4;
+
+/** 暴投・捕逸モーダルでの走者ごとの進塁先（そのままの走者は含めない） */
+export interface PitchAdvanceSelection {
   runnerId: string;
-  toBase: WildPitchTargetBase;
+  toBase: PitchAdvanceTargetBase;
 }
 
 /** 塁にいる走者を先の塁から順に返す（3塁 → 2塁 → 1塁） */
@@ -849,14 +853,14 @@ function runnersLeadFirst(runners: RunnerState): Array<{ base: 1 | 2 | 3; runner
 }
 
 /**
- * 暴投による進塁先の組み合わせが成り立つかを判定する
+ * 暴投・捕逸による進塁先の組み合わせが成り立つかを判定する
  *
  * targets: 走者 ID → 進塁先の塁（1〜3、4 は本塁）。含まれない走者はそのまま。
  * - 戻る（現在の塁より手前）は不可
  * - 塁上で他の走者と重なる・前の走者を追い越すのは不可（本塁に生還した走者の後ろは本塁まで進める）
  * - 塁上にいない走者の指定は不可
  */
-export function isValidWildPitchAdvance(
+export function isValidPitchAdvance(
   runners: RunnerState,
   targets: Readonly<Record<string, number>>
 ): boolean {
@@ -876,19 +880,21 @@ export function isValidWildPitchAdvance(
 }
 
 /**
- * 暴投による進塁をまとめて記録し、新しい状態と DB 保存用のプレー（走者ごと）を返す
+ * 暴投・捕逸による進塁をまとめて記録し、新しい状態と DB 保存用のプレー（走者ごと）を返す
  *
- * - 自チームの攻撃中のみ（守備時は相手の走者を追跡していないため対象外。何も記録しない）
+ * - 自チームの攻撃中のみ（守備時は相手の走者を追跡していないため対象外。recordOpponentRunnerPlay を使う）
+ * - kind: wild_pitch（暴投）/ passed_ball（捕逸）。プレーの play_result になる
  * - 先の塁の走者から順に（3塁 → 2塁 → 1塁）1人ずつ適用し、各プレーは直前の走者を適用した後の状態から作る
  *   （runners_before / runners_after・得点・play_number が走者ごとに連続する）
  * - プレーの batter_id には進塁した走者を入れる（盗塁と同じ）。打席は継続中なので打者・打順・カウントは変えない
- * - 本塁に生還した走者は自チームの得点 +1（打点は付かない）
+ * - 本塁に生還した走者は自チームの得点 +1（打点は付かない）。盗塁にも数えない
  * - steps[i].stateAfter は i 番目のプレーまで適用した状態（途中で保存に失敗した場合の巻き戻し先）
- * - 組み合わせが成り立たない（isValidWildPitchAdvance が false）場合は何も記録しない
+ * - 組み合わせが成り立たない（isValidPitchAdvance が false）場合は何も記録しない
  */
-export function recordWildPitchAdvances(
+export function recordPitchAdvances(
   state: LiveGameState,
-  selections: WildPitchAdvanceSelection[]
+  kind: PitchAdvanceKind,
+  selections: PitchAdvanceSelection[]
 ): {
   newState: LiveGameState;
   steps: Array<{ play: Omit<PlayByPlay, "id" | "created_at">; stateAfter: LiveGameState }>;
@@ -898,7 +904,7 @@ export function recordWildPitchAdvances(
 
   const targets: Record<string, number> = {};
   for (const sel of selections) targets[sel.runnerId] = sel.toBase;
-  if (!isValidWildPitchAdvance(state.runners, targets)) return empty;
+  if (!isValidPitchAdvance(state.runners, targets)) return empty;
 
   const moving = runnersLeadFirst(state.runners).filter(
     (r) => targets[r.runnerId] !== undefined && targets[r.runnerId] > r.base
@@ -938,7 +944,7 @@ export function recordWildPitchAdvances(
         batter_id: r.runnerId,
         pitcher_id: current.currentPitcherId,
         batting_order: runnerEntry?.batting_order ?? 0,
-        play_result: "wild_pitch_advance",
+        play_result: kind,
         balls_before: current.balls,
         strikes_before: current.strikes,
         outs_before: current.outs,
@@ -958,19 +964,87 @@ export function recordWildPitchAdvances(
   return { newState: current, steps };
 }
 
+// ============================================================
+// recordPickoff（牽制死）
+// ============================================================
+
 /**
- * 相手走者の盗塁・盗塁死を記録する（自チーム守備時）
+ * 自チームの走者の牽制死を記録する（自チームの攻撃中のみ）
  *
- * 相手の走者は追跡していない（runners は守備時は常に空）ため、塁と結果だけを
- * is_opponent_play のプレーとして残す（result_detail に "N塁"）。
- * 盗塁阻止はアウト +1 として投手成績のアウト数に含める。打席は継続中なのでカウント・投球数は維持する
+ * - 走者を塁から除き、アウト +1。得点・打点は動かない
+ * - プレーの batter_id には走者を入れる（盗塁死と同じ）。打席は継続中なので打者・打順・カウントは変えない
+ * - fieldingSequence: 相手野手の守備経過（"1-3" など。任意）。スコアシートの表示に使い、守備成績には含めない
+ *   （自チーム攻撃時の守備経過は相手野手の守備番号のため）
+ * - 守備時・走者が塁にいない場合は null（何も記録しない）
  */
-export function recordOpponentStolenBase(
+export function recordPickoff(
+  state: LiveGameState,
+  runnerId: string,
+  fieldingSequence?: string
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } | null {
+  if (!isTeamBatting(state.currentHalf, state.isHome)) return null;
+  const onBase = runnersLeadFirst(state.runners).find((r) => r.runnerId === runnerId);
+  if (!onBase) return null;
+
+  const runners: RunnerState = { ...state.runners, [baseToKey(onBase.base)]: null };
+  const newOuts = state.outs + 1;
+  const runnerEntry = state.currentBattingOrder.find((e) => e.player_id === runnerId);
+  const play: Omit<PlayByPlay, "id" | "created_at"> = {
+    game_id: state.gameId,
+    team_id: state.teamId,
+    inning: state.currentInning,
+    inning_half: state.currentHalf,
+    play_number: state.playNumber,
+    batter_id: runnerId,
+    pitcher_id: state.currentPitcherId,
+    batting_order: runnerEntry?.batting_order ?? 0,
+    play_result: "picked_off",
+    balls_before: state.balls,
+    strikes_before: state.strikes,
+    outs_before: state.outs,
+    runners_before: { ...state.runners },
+    runners_after: { ...runners },
+    outs_after: newOuts,
+    score_team_after: state.scoreTeam,
+    score_opponent_after: state.scoreOpponent,
+    rbis: 0,
+    pitch_count: 0,
+    fielding_sequence: fieldingSequence || undefined,
+  };
+  const newState: LiveGameState = {
+    ...state,
+    runners,
+    outs: newOuts,
+    playNumber: state.playNumber + 1,
+  };
+  return { newState, play };
+}
+
+/** 守備時に簡易記録する相手走者のプレー */
+export type OpponentRunnerPlayResult = Extract<
+  PlayResult,
+  "stolen_base" | "caught_stealing" | "wild_pitch" | "passed_ball" | "picked_off"
+>;
+
+/**
+ * 相手走者のプレー（盗塁・盗塁阻止・暴投・捕逸・牽制死）を記録する（自チーム守備時）
+ *
+ * 相手の走者は追跡していない（runners は守備時は常に空）ため、走者のいた塁と結果だけを
+ * is_opponent_play のプレーとして残す（result_detail に "N塁"）。
+ * - 盗塁阻止（caught_stealing）・牽制死（picked_off）はアウト +1 として投手成績のアウト数に含める
+ * - 暴投・捕逸で生還した相手の得点は「+1点」操作で別途記録する（直前の相手打席＝このプレーに紐づく）
+ * - fieldingSequence: 牽制死の守備経過（"1-3" など。任意）。守備成績（刺殺・補殺）に反映する。
+ *   牽制死以外では使わない
+ * - 打席は継続中なのでカウント・投球数は維持する
+ */
+export function recordOpponentRunnerPlay(
   state: LiveGameState,
   base: 1 | 2 | 3,
-  success: boolean
+  result: OpponentRunnerPlayResult,
+  fieldingSequence?: string
 ): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
-  const newOuts = success ? state.outs : state.outs + 1;
+  const isOut = result === "caught_stealing" || result === "picked_off";
+  const newOuts = isOut ? state.outs + 1 : state.outs;
   const play: Omit<PlayByPlay, "id" | "created_at"> = {
     game_id: state.gameId,
     team_id: state.teamId,
@@ -981,7 +1055,7 @@ export function recordOpponentStolenBase(
     batter_id: state.currentPitcherId,
     pitcher_id: state.currentPitcherId,
     batting_order: 0,
-    play_result: success ? "stolen_base" : "caught_stealing",
+    play_result: result,
     balls_before: state.balls,
     strikes_before: state.strikes,
     outs_before: state.outs,
@@ -992,6 +1066,9 @@ export function recordOpponentStolenBase(
     score_opponent_after: state.scoreOpponent,
     rbis: 0,
     pitch_count: 0,
+    ...(result === "picked_off" && fieldingSequence
+      ? { fielding_sequence: fieldingSequence }
+      : {}),
     notes: `${base}塁`,
     is_opponent_play: true,
   };
@@ -1001,6 +1078,18 @@ export function recordOpponentStolenBase(
     playNumber: state.playNumber + 1,
   };
   return { newState, play };
+}
+
+/**
+ * 相手走者の盗塁・盗塁死を記録する（自チーム守備時）
+ * 盗塁阻止はアウト +1 として投手成績のアウト数に含める（recordOpponentRunnerPlay を参照）
+ */
+export function recordOpponentStolenBase(
+  state: LiveGameState,
+  base: 1 | 2 | 3,
+  success: boolean
+): { newState: LiveGameState; play: Omit<PlayByPlay, "id" | "created_at"> } {
+  return recordOpponentRunnerPlay(state, base, success ? "stolen_base" : "caught_stealing");
 }
 
 // ============================================================
@@ -1333,7 +1422,7 @@ export function undoLastPlay(
 ): LiveGameState {
   const active = getActiveLineup(state);
 
-  // 取り消すプレーの打者に戻す（盗塁系・暴投進塁・相手投手交代は打席継続中なので打者は変わらない。
+  // 取り消すプレーの打者に戻す（走者のプレー〔盗塁・盗塁死・牽制死・暴投・捕逸〕・相手投手交代は打席継続中なので打者は変わらない。
   // 相手打席の取り消しでは自チームの打順は動かない）
   const atBatContinues = isAtBatContinuing(lastPlay.play_result);
   let prevBatterIndex = state.currentBatterIndex;
@@ -1355,11 +1444,12 @@ export function undoLastPlay(
 
   // 自チームの得点のうち取り消す分
   // - 相手打席（is_opponent_play）では自チームの得点は動かない。rbis は相手の得点なので使わない
-  // - 走者のプレー（本盗・暴投による進塁）で生還した得点は打点（rbis = 0）ではないため、走者の生還から求める
+  // - 走者のプレー（本盗・暴投・捕逸による生還）の得点は打点（rbis = 0）ではないため、走者の生還から求める
+  //   （盗塁死・牽制死は得点しない）
   // - 打席結果は打点（rbis。recordAtBatResult も打点分を得点に加えている）
   const runsToUndo = lastPlay.is_opponent_play
     ? 0
-    : lastPlay.play_result === "stolen_base" || lastPlay.play_result === "wild_pitch_advance"
+    : isRunnerPlayResult(lastPlay.play_result)
       ? isRunnerScoredOnPlay(lastPlay)
         ? 1
         : 0
@@ -1392,7 +1482,7 @@ export function undoLastPlay(
     opponentPitchCount: lastPlay.is_opponent_play
       ? state.opponentPitchCount
       : Math.max(0, state.opponentPitchCount - lastPlay.pitch_count),
-    // 打席継続中のプレー（盗塁・暴投進塁・相手投手交代）の取り消しでは同じ打席に戻るため、記録中の投球数を維持する。
+    // 打席継続中のプレー（走者のプレー・相手投手交代）の取り消しでは同じ打席に戻るため、記録中の投球数を維持する。
     // 打席結果の取り消しでは、結果となった最後の1球を除いた投球数（pitch_count - 1）に戻す
     pitchesThisAtBat: atBatContinues
       ? state.pitchesThisAtBat
@@ -1591,7 +1681,7 @@ export function rebuildStateFromPlays(
   );
 
   // 打者インデックス: 最後に打席を完了した自チーム打者の次。
-  // 盗塁系・暴投進塁（batter_id は走者）・相手投手交代は打席継続中のプレーなので判定に使わない。
+  // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸。batter_id は走者）・相手投手交代は打席継続中のプレーなので判定に使わない。
   // 相手打席（batter_id は自チーム投手のプレースホルダ）も打順の判定に使わない
   const active = state.currentBattingOrder.filter((e) => e.is_active);
   let currentBatterIndex = state.currentBatterIndex;

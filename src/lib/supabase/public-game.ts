@@ -85,6 +85,7 @@ function toPlayRow(p: PublicPlayRow): PublicPlayRow {
     result_detail: p.result_detail ?? null,
     balls: p.balls ?? null,
     strikes: p.strikes ?? null,
+    outs_after: p.outs_after ?? null,
     is_opponent_play: p.is_opponent_play ?? null,
     runners_before: p.runners_before ?? null,
     runners_after: p.runners_after ?? null,

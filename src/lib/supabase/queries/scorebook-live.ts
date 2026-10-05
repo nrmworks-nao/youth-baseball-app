@@ -56,7 +56,7 @@ function looksLikeFieldingSequence(value: string | null): value is string {
 }
 
 function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
-  // result_detail は旧行では fielding_sequence の複製、特殊プレー（相手投手交代・相手の盗塁）では補足文字列
+  // result_detail は旧行では fielding_sequence の複製、特殊プレー（相手投手交代・相手走者のプレー）では補足文字列
   const fieldingDetail = looksLikeFieldingSequence(row.result_detail) ? row.result_detail : null;
   const notes =
     row.result_detail != null && !looksLikeFieldingSequence(row.result_detail)
@@ -94,6 +94,8 @@ function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
 }
 
 // 打席結果から DB-only な派生フィールドを算出する。
+// 走者のプレーのうち stolen_bases / caught_stealing に数えるのは盗塁・盗塁死のみ
+// （暴投・捕逸による進塁と牽制死は数えない。bases_reached も 0）。
 function derivedFromResult(result: PlayResult, rbis: number) {
   const info = PLAY_RESULTS[result];
   const bases = info?.bases ?? 0;
@@ -126,7 +128,8 @@ function playByPlayToRow(
     pitcher_id: play.pitcher_id,
     batting_order: play.batting_order,
     result: play.play_result,
-    // 補足（相手投手名・相手の盗塁の塁）があればそれを、なければ守備経過を result_detail に残す
+    // 補足（相手投手名・相手走者のいた塁）があればそれを、なければ守備経過を result_detail に残す
+    // （相手走者の牽制死は補足と守備経過の両方を持つ。守備経過は fielding_sequence 列から読み戻す）
     result_detail: play.notes ?? play.fielding_sequence ?? null,
     bases_reached: derived.bases_reached,
     rbi: play.rbis,

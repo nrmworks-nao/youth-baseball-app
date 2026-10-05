@@ -187,10 +187,13 @@ export function calculateBattingStats(
           sacrifice_flies += 1;
           rbis += play.rbis;
           break;
-        // 盗塁・盗塁死・暴投による進塁は打者としてはカウントしない（batter_id には走者が入る）。
-        // 暴投による進塁は盗塁にも数えない
+        // 走者のプレー（盗塁・盗塁死・牽制死・暴投・捕逸）は打席結果ではないため、打者としてはカウントしない
+        // （batter_id には走者が入る）。暴投・捕逸・牽制死は盗塁・盗塁死にも数えず、生還しても打点は付かない
         case "stolen_base":
         case "caught_stealing":
+        case "picked_off":
+        case "wild_pitch":
+        case "passed_ball":
         case "wild_pitch_advance":
           break;
         // 相手投手交代は特殊プレー（打席結果ではない）
@@ -258,7 +261,8 @@ export function calculatePitchingStats(
     // 投球数
     pitches_thrown += play.pitch_count;
 
-    // アウト数（outs_after - outs_before ただし3アウト目のイニング跨ぎは除く）
+    // アウト数（outs_after - outs_before ただし3アウト目のイニング跨ぎは除く）。
+    // 相手走者の盗塁阻止・牽制死（アウト +1 のプレー）もここで数える
     const outsBefore = play.outs_before;
     const outsAfter = play.outs_after;
     if (outsBefore < 3) {
@@ -276,8 +280,9 @@ export function calculatePitchingStats(
     }
 
     // 失点（rbis には「+1点」操作で紐づけた相手の得点が入る）。
-    // エラーで出塁した打席・失策が記録された打席の得点は自責点に含めない（簡易判定）
-    if (!play.error_by && play.play_result !== "error") {
+    // エラーで出塁した打席・失策が記録された打席・捕逸（捕手の記録上の失策に当たる）で入った得点は
+    // 自責点に含めない（簡易判定）。暴投で入った得点は自責点に含める
+    if (!play.error_by && play.play_result !== "error" && play.play_result !== "passed_ball") {
       earned_runs += play.rbis;
     }
 
@@ -369,7 +374,7 @@ export function calculateFieldingStats(
       errors += 1;
     }
 
-    // 刺殺・補殺（fielding_sequence から判定）
+    // 刺殺・補殺（fielding_sequence から判定。打席結果のほか、相手走者の牽制死の守備経過も含む）
     if (play.fielding_sequence && fieldingNumber !== null) {
       const parsed = parseFieldingSequence(play.fielding_sequence);
       if (parsed.putout === fieldingNumber) {

@@ -44,6 +44,11 @@ export const PLAY_RESULTS = {
   dropped_third: { label: "振り逃げ", short: "VK", category: "out" as const, bases: 1 },
   stolen_base: { label: "盗塁", short: "SB", category: "other" as const, bases: 0 },
   caught_stealing: { label: "盗塁死", short: "CS", category: "out" as const, bases: 0 },
+  // 走者のプレー（打席の途中。打撃成績には含めない）。スコアシートでは早稲田式の記号（WP・PB・牽）で出塁した打席のマスに添える
+  wild_pitch: { label: "暴投", short: "WP", category: "other" as const, bases: 0 },
+  passed_ball: { label: "捕逸", short: "PB", category: "other" as const, bases: 0 },
+  picked_off: { label: "牽制死", short: "牽", category: "out" as const, bases: 0 },
+  // 旧形式の暴投（2026-10-05 以前の記録。新しい記録は wild_pitch）
   wild_pitch_advance: { label: "暴投進塁", short: "WP", category: "other" as const, bases: 0 },
   // 打席結果ではない特殊プレー（ライブ入力の復元用。成績・スコアシートでは除外する）
   opponent_pitcher_change: { label: "相手投手交代", short: "P交", category: "other" as const, bases: 0 },
@@ -77,16 +82,32 @@ export const PLAY_RESULT_DISPLAY_LABELS: Record<PlayResultKey, string> = {
   dropped_third: "振り逃げ",
   stolen_base: "盗塁",
   caught_stealing: "盗塁死",
+  wild_pitch: "暴投で進塁",
+  passed_ball: "捕逸で進塁",
+  picked_off: "牽制死",
   wild_pitch_advance: "暴投で進塁",
   opponent_pitcher_change: "相手投手交代",
 };
 
-/** 暴投による進塁で走者が本塁に生還したときの速報表示用ラベル */
-export const WILD_PITCH_RUN_DISPLAY_LABEL = "暴投で生還";
+/** 暴投・捕逸による進塁で走者が本塁に生還したときの速報表示用ラベル（旧形式の暴投を含む） */
+const PITCH_ADVANCE_RUN_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  wild_pitch: "暴投で生還",
+  wild_pitch_advance: "暴投で生還",
+  passed_ball: "捕逸で生還",
+};
 
 /** 打席結果コードを速報表示用ラベルにする（未知のコードはそのまま返す） */
 export function getPlayResultDisplayLabel(result: string): string {
   return (PLAY_RESULT_DISPLAY_LABELS as Record<string, string | undefined>)[result] ?? result;
+}
+
+/**
+ * 走者のプレーの速報表示用ラベル
+ * 暴投・捕逸で本塁に生還した場合は「暴投で生還」「捕逸で生還」、それ以外は getPlayResultDisplayLabel と同じ
+ */
+export function getRunnerPlayDisplayLabel(result: string, scored: boolean): string {
+  const runLabel = scored ? PITCH_ADVANCE_RUN_DISPLAY_LABELS[result] : undefined;
+  return runLabel ?? getPlayResultDisplayLabel(result);
 }
 
 // 投球ボタン定義

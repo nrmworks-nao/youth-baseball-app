@@ -3,18 +3,25 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  isValidWildPitchAdvance,
-  type WildPitchAdvanceSelection,
-  type WildPitchTargetBase,
+  isValidPitchAdvance,
+  type PitchAdvanceKind,
+  type PitchAdvanceSelection,
+  type PitchAdvanceTargetBase,
 } from "@/lib/scorebook/game-engine";
 import type { RunnerState } from "@/types/scorebook";
 
 // ============================================================
-// 暴投による進塁の入力（ライブ入力の「走塁」モーダル内。自チームの攻撃中のみ）
+// 暴投・捕逸による進塁の入力（ライブ入力の「走塁」モーダル内。自チームの攻撃中のみ）
 // 塁にいる走者ごとに進塁先（そのまま / 次の塁 / 2つ先の塁 / 本塁）を選ぶ
 // ============================================================
 
 const BASE_NAMES: Record<number, string> = { 1: "1塁", 2: "2塁", 3: "3塁", 4: "本塁" };
+
+/** 種類ごとの表示名（案内文に使う） */
+const KIND_LABELS: Record<PitchAdvanceKind, string> = {
+  wild_pitch: "暴投",
+  passed_ball: "捕逸",
+};
 
 interface TargetOption {
   /** 進塁先の塁（そのままなら現在の塁。4 は本塁） */
@@ -34,23 +41,26 @@ function getTargetOptions(base: 1 | 2 | 3): TargetOption[] {
 }
 
 /** 進塁先の値を記録用の型に絞る（2・3塁と本塁のみ。1塁は進塁先になりえない） */
-function toTargetBase(value: number | undefined): WildPitchTargetBase | null {
+function toTargetBase(value: number | undefined): PitchAdvanceTargetBase | null {
   return value === 2 || value === 3 || value === 4 ? value : null;
 }
 
-interface WildPitchAdvanceFormProps {
+interface PitchAdvanceFormProps {
+  /** 暴投（wild_pitch）/ 捕逸（passed_ball） */
+  kind: PitchAdvanceKind;
   runners: RunnerState;
   getRunnerName: (id: string | null) => string;
-  onConfirm: (selections: WildPitchAdvanceSelection[]) => void;
+  onConfirm: (selections: PitchAdvanceSelection[]) => void;
   onCancel: () => void;
 }
 
-export function WildPitchAdvanceForm({
+export function PitchAdvanceForm({
+  kind,
   runners,
   getRunnerName,
   onConfirm,
   onCancel,
-}: WildPitchAdvanceFormProps) {
+}: PitchAdvanceFormProps) {
   // 先頭走者（3塁）から順に並べる
   const entries = (
     [
@@ -69,14 +79,14 @@ export function WildPitchAdvanceForm({
 
   // 他の走者の現在の選択と組み合わせて成り立つ（重ならない・追い越さない）進塁先だけを選べるようにする
   const isSelectable = (runnerId: string, target: number) =>
-    isValidWildPitchAdvance(runners, { ...targets, [runnerId]: target });
+    isValidPitchAdvance(runners, { ...targets, [runnerId]: target });
 
   // 進塁する走者だけを記録する（そのままの走者は含めない）
-  const selections: WildPitchAdvanceSelection[] = entries.flatMap((e) => {
+  const selections: PitchAdvanceSelection[] = entries.flatMap((e) => {
     const toBase = toTargetBase(targets[e.runnerId]);
     return toBase !== null && toBase > e.base ? [{ runnerId: e.runnerId, toBase }] : [];
   });
-  const canConfirm = selections.length > 0 && isValidWildPitchAdvance(runners, targets);
+  const canConfirm = selections.length > 0 && isValidPitchAdvance(runners, targets);
 
   return (
     <>
@@ -84,7 +94,8 @@ export function WildPitchAdvanceForm({
         走者ごとに進塁先を選んでください（他の走者と重なる・追い越す進塁先は選べません）
       </p>
       <p className="mb-3 text-[11px] text-gray-500">
-        暴投になった投球（ボールなど）は、投球ボタンで記録してください
+        {KIND_LABELS[kind]}になった投球（ボールなど）は、投球ボタンで記録してください。
+        本塁に生還すると得点になります（打点は付きません）
       </p>
       <div className="space-y-3">
         {entries.map((e) => {

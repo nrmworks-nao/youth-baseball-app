@@ -556,6 +556,8 @@ export interface PublicPlayRow {
   result_detail: string | null;
   balls: number | null;
   strikes: number | null;
+  /** プレー後のアウト数（スコアシートで牽制死の何アウト目かを表示する。取得していない行では undefined） */
+  outs_after?: number | null;
   /** 相手チームの打席（守備時の記録）。列が未適用の環境では undefined */
   is_opponent_play?: boolean | null;
   runners_before: { first: string | null; second: string | null; third: string | null } | null;

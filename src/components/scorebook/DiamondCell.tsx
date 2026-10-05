@@ -13,7 +13,22 @@ interface DiamondCellProps {
   isWalk?: boolean;
   /** この打席で出塁した後、暴投で進塁した回数（生還を含む） */
   wildPitchAdvances?: number;
+  /** この打席で出塁した後、捕逸で進塁した回数（生還を含む） */
+  passedBallAdvances?: number;
+  /**
+   * この打席で出塁した後の牽制死（守備経過と、そのイニングの何アウト目か。outNumber が 1〜3 以外なら表示しない）
+   */
+  pickedOff?: { fieldingSequence?: string; outNumber: number };
   size?: number;
+}
+
+/** 早稲田式のアウトカウント表記（Ⅰ・Ⅱ・Ⅲ）。範囲外は空文字 */
+const OUT_NUMERALS: Record<number, string> = { 1: "Ⅰ", 2: "Ⅱ", 3: "Ⅲ" };
+
+/** 進塁の記号（「WP」、2回以上は「WP×2」） */
+function advanceMark(symbol: string, count: number): string {
+  if (count <= 0) return "";
+  return count > 1 ? `${symbol}×${count}` : symbol;
 }
 
 export default function DiamondCell({
@@ -27,6 +42,8 @@ export default function DiamondCell({
   isError = false,
   isWalk = false,
   wildPitchAdvances = 0,
+  passedBallAdvances = 0,
+  pickedOff,
   size = 52,
 }: DiamondCellProps) {
   const h = size * 1.2;
@@ -51,6 +68,15 @@ export default function DiamondCell({
       lineColor = "#DC2626"; // 赤
     }
   }
+
+  // 出塁した後の暴投・捕逸による進塁（左上に「WP」「PB」を1行ずつ。右上の牽制死と重ならないよう横に並べない）
+  const advanceLines = [
+    advanceMark("WP", wildPitchAdvances),
+    advanceMark("PB", passedBallAdvances),
+  ].filter(Boolean);
+  // 出塁した後の牽制死（右上に「牽」＋守備経過、その下にアウトカウント）
+  const pickedOffText = pickedOff ? `牽${pickedOff.fieldingSequence ?? ""}` : "";
+  const pickedOffOut = pickedOff ? (OUT_NUMERALS[pickedOff.outNumber] ?? "") : "";
 
   // ダイヤモンド外枠の fill
   const diamondFill = scored ? "#FEE2E2" : "transparent";
@@ -166,17 +192,45 @@ export default function DiamondCell({
         </text>
       )}
 
-      {/* 暴投による進塁（左上。2回以上は「WP×2」） */}
-      {wildPitchAdvances > 0 && (
+      {/* 暴投・捕逸による進塁（左上。2回以上は「WP×2」、両方あれば WP の下に PB） */}
+      {advanceLines.map((line, i) => (
         <text
+          key={line}
           x={2}
-          y={8}
+          y={8 + i * 8}
           textAnchor="start"
           fontSize={7}
           fill="#DC2626"
           fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
         >
-          {wildPitchAdvances > 1 ? `WP×${wildPitchAdvances}` : "WP"}
+          {line}
+        </text>
+      ))}
+
+      {/* 牽制死（右上に「牽」＋守備経過、その下にアウトカウント Ⅰ・Ⅱ・Ⅲ） */}
+      {pickedOffText && (
+        <text
+          x={size - 2}
+          y={8}
+          textAnchor="end"
+          fontSize={7}
+          fill="#1F2937"
+          fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
+        >
+          {pickedOffText}
+        </text>
+      )}
+      {pickedOffOut && (
+        <text
+          x={size - 2}
+          y={16}
+          textAnchor="end"
+          fontSize={7}
+          fontWeight="bold"
+          fill="#1F2937"
+          fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
+        >
+          {pickedOffOut}
         </text>
       )}
 

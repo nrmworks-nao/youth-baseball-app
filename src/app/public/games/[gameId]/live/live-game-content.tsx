@@ -8,11 +8,9 @@ import {
   getUnplayedFinalHalf,
   isUnplayedCell,
 } from "@/lib/utils/inning-scores";
-import {
-  getPlayResultDisplayLabel,
-  WILD_PITCH_RUN_DISPLAY_LABEL,
-} from "@/lib/constants/baseball";
+import { getRunnerPlayDisplayLabel } from "@/lib/constants/baseball";
 import { isRunnerScoredOnPlay } from "@/lib/scorebook/game-engine";
+import { isPitchAdvanceResult } from "@/lib/scorebook/play-kinds";
 import { formatPublicPlayerName } from "@/lib/utils/public-player";
 import { PUBLIC_PAGE_CONTAINER_CLASS } from "@/lib/constants/public-page";
 import {
@@ -303,12 +301,14 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                   const name = formatPublicPlayerName(
                     lineups.find((l) => l.player_id === play.batter_id)?.players
                   );
-                  // 暴投による進塁は batter_id が走者。「{走者名} 暴投で進塁」（生還時は「暴投で生還」）と表示する
-                  const isWildPitch = play.play_result === "wild_pitch_advance";
-                  const resultLabel =
-                    isWildPitch && isRunnerScoredOnPlay(play)
-                      ? WILD_PITCH_RUN_DISPLAY_LABEL
-                      : getPlayResultDisplayLabel(play.play_result);
+                  // 暴投・捕逸による進塁と牽制死は batter_id が走者。「{走者名} 暴投で進塁」
+                  // （生還時は「暴投で生還」「捕逸で生還」）、「{走者名} 牽制死」と表示する
+                  const isRunnerAdvance =
+                    isPitchAdvanceResult(play.play_result) || play.play_result === "picked_off";
+                  const resultLabel = getRunnerPlayDisplayLabel(
+                    play.play_result,
+                    isRunnerScoredOnPlay(play)
+                  );
                   const halfLabel = INNING_HALF_LABEL[play.inning_half] ?? play.inning_half;
 
                   return (
@@ -317,7 +317,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
                         {play.inning}回{halfLabel}
                       </span>
                       <span className="text-gray-700">
-                        {isWildPitch ? `${name} ${resultLabel}` : `${name} → ${resultLabel}`}
+                        {isRunnerAdvance ? `${name} ${resultLabel}` : `${name} → ${resultLabel}`}
                         {play.rbis > 0 && (
                           <span className="ml-1 text-green-600">({play.rbis}点)</span>
                         )}

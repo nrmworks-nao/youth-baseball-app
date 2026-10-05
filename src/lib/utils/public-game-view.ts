@@ -6,14 +6,13 @@
  */
 
 import type { PublicGameSummary, PublicPlayRow } from "@/types";
+import { AT_BAT_CONTINUING_RESULTS } from "@/lib/scorebook/play-kinds";
 
-/** 打席が継続するプレー（盗塁・盗塁死・暴投進塁は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
-export const AT_BAT_CONTINUING_RESULTS: ReadonlySet<string> = new Set([
-  "stolen_base",
-  "caught_stealing",
-  "wild_pitch_advance",
-  "opponent_pitcher_change",
-]);
+/**
+ * 打席が継続するプレー（盗塁・盗塁死・牽制死・暴投・捕逸は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない
+ * （分類は src/lib/scorebook/play-kinds.ts に集約）
+ */
+export { AT_BAT_CONTINUING_RESULTS };
 
 /** ライブ速報ページの「直近のプレー」に出す件数 */
 export const LIVE_RECENT_PLAYS_COUNT = 5;

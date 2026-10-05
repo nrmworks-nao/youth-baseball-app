@@ -160,7 +160,8 @@ export default async function PublicGameResultPage({
     outs_before: 0,
     runners_before: { first: null, second: null, third: null },
     runners_after: { first: null, second: null, third: null },
-    outs_after: 0,
+    // スコアシートの牽制死のアウトカウント（Ⅰ・Ⅱ・Ⅲ）に使う。取得できなければ 0（表示しない）
+    outs_after: p.outs_after ?? 0,
     score_team_after: 0,
     score_opponent_after: 0,
     rbis: p.rbi ?? 0,
