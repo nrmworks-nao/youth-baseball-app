@@ -8,6 +8,7 @@ import type {
 } from "@/types/scorebook";
 import type { InningScore, PlayerGameStats, GameResult } from "@/types";
 import { PLAY_RESULTS } from "@/lib/constants/baseball";
+import type { StatOrderPlay } from "@/lib/utils/game-stat-order";
 
 // game_play_by_play テーブルの実カラム名（DB スキーマ）。
 // TypeScript 型 PlayByPlay のフィールド名とは異なる（result vs play_result 等）ため
@@ -182,6 +183,23 @@ export async function getPlayByPlays(gameId: string): Promise<PlayByPlay[]> {
     .order("play_number", { ascending: true });
   if (error) throw error;
   return (data as PlayByPlayRow[]).map(rowToPlayByPlay);
+}
+
+/**
+ * 登板順の決定に使う相手打席の行（投手・イニング・プレー番号のみ）を取得する
+ * （試合詳細の投手成績を登板した順に並べるため。src/lib/utils/game-stat-order.ts の buildPitchingOrder に渡す）
+ */
+export async function getOpponentPlayPitchers(gameId: string): Promise<StatOrderPlay[]> {
+  const { data, error } = await supabase
+    .from("game_play_by_play")
+    .select("inning, play_number, pitcher_id, is_opponent_play, created_at")
+    .eq("game_id", gameId)
+    .eq("is_opponent_play", true)
+    .order("inning", { ascending: true })
+    .order("play_number", { ascending: true })
+    .overrideTypes<StatOrderPlay[], { merge: false }>();
+  if (error) throw error;
+  return data ?? [];
 }
 
 /**

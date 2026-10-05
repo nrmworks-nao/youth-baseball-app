@@ -12,6 +12,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getGame, getGameLineups, getGameStats, deleteGame } from "@/lib/supabase/queries/games";
+import { getOpponentPlayPitchers, getSubstitutions } from "@/lib/supabase/queries/scorebook-live";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import {
   calcBattingAverage,
@@ -24,11 +25,18 @@ import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball
 import { formatTimeHm } from "@/lib/utils/datetime";
 import { getUnplayedFinalHalf, isUnplayedCell } from "@/lib/utils/inning-scores";
 import {
+  buildBattingOrder,
+  buildPitchingOrder,
+  sortByPlayerOrder,
+  type StatOrderPlay,
+} from "@/lib/utils/game-stat-order";
+import {
   getGameTypeLabel,
   getGameTypeVariant,
   GAME_RESULT_CONFIG,
 } from "@/lib/constants/game-labels";
 import type { Game, GameLineup, PlayerGameStats, InningScore } from "@/types";
+import type { Substitution } from "@/types/scorebook";
 
 export default function GameDetailPage() {
   const params = useParams();
@@ -39,6 +47,9 @@ export default function GameDetailPage() {
   const [game, setGame] = useState<Game | null>(null);
   const [lineups, setLineups] = useState<GameLineup[]>([]);
   const [stats, setStats] = useState<PlayerGameStats[]>([]);
+  // 成績表の並び順（打順・途中出場・登板順）の決定に使う選手交代とプレーの記録
+  const [substitutions, setSubstitutions] = useState<Substitution[]>([]);
+  const [opponentPlays, setOpponentPlays] = useState<StatOrderPlay[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // 試合削除の2段階確認: 0 = 初期状態、1 = 第1確認表示中、2 = 第2確認（最終）表示中
@@ -65,15 +76,23 @@ export default function GameDetailPage() {
 
   useEffect(() => {
     const load = async () => {
+      // 成績表の並び順のための記録は取得できなくても画面は表示する（取得できなければ今までの並び順のまま）
+      const orderDataPromise = Promise.all([
+        getSubstitutions(gameId),
+        getOpponentPlayPitchers(gameId),
+      ]).catch((): [Substitution[], StatOrderPlay[]] => [[], []]);
       try {
-        const [gameData, lineupData, statsData] = await Promise.all([
+        const [gameData, lineupData, statsData, [subsData, playsData]] = await Promise.all([
           getGame(gameId),
           getGameLineups(gameId),
           getGameStats(gameId),
+          orderDataPromise,
         ]);
         setGame(gameData);
         setLineups(lineupData);
         setStats(statsData);
+        setSubstitutions(subsData);
+        setOpponentPlays(playsData);
       } catch {
         setError("試合データの取得に失敗しました");
       } finally {
@@ -97,8 +116,18 @@ export default function GameDetailPage() {
   const starters = lineups.filter((l) => l.is_starter).sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
   const substitutes = lineups.filter((l) => !l.is_starter);
 
-  // 投手成績のある選手
-  const pitcherStats = stats.filter((s) => s.innings_pitched > 0);
+  // 成績表の並び順: 打撃・守備は打順の順（途中出場の選手は交代した打順の枠で元の選手の下）、
+  // 投手は登板した順。並び順に出てこない選手（手で追加した選手など）は最後に今までの順番のまま
+  const battingOrderedStats = sortByPlayerOrder(stats, buildBattingOrder(lineups, substitutions));
+  const fieldingStats = battingOrderedStats.filter(
+    (s) => s.putouts > 0 || s.assists > 0 || s.errors > 0
+  );
+
+  // 投手成績のある選手（登板した順）
+  const pitcherStats = sortByPlayerOrder(
+    stats.filter((s) => s.innings_pitched > 0),
+    buildPitchingOrder(lineups, opponentPlays)
+  );
 
   // この試合の背番号（game_lineups.game_number があればそちら、なければ登録背番号）
   const gameNumberByPlayer = new Map<string, number>();
@@ -403,7 +432,7 @@ export default function GameDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {stats.map((s) => {
+                    {battingOrderedStats.map((s) => {
                       const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">
@@ -489,7 +518,7 @@ export default function GameDetailPage() {
         )}
 
         {/* 守備成績 */}
-        {stats.some((s) => s.putouts > 0 || s.assists > 0 || s.errors > 0) && (
+        {fieldingStats.length > 0 && (
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">守備成績</CardTitle>
@@ -506,7 +535,7 @@ export default function GameDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {stats.filter((s) => s.putouts > 0 || s.assists > 0 || s.errors > 0).map((s) => {
+                    {fieldingStats.map((s) => {
                       const playerData = s.players;
                       return (
                         <tr key={s.id} className="border-b border-gray-50">

@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06（試合の成績表を打順・登板順に並べる）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（RLS の変更もなし）。表示内容は変更せず、並び順だけを変更。
+
+### Added
+
+- **成績表の並び順の関数**（`src/lib/utils/game-stat-order.ts`、単体テスト `src/lib/utils/game-stat-order.test.ts`）
+  - `buildBattingOrder(lineups, substitutions)`: スタメン（`is_starter` かつ打順あり）を打順の順に並べ、選手交代の記録（`game_substitutions`）をイニング → 表裏 → 記録した時刻の順に追って、入った選手を「退いた選手の打順」の枠の末尾に加える（代打 → さらに代走のような連鎖も同じ枠）。守備位置の入れ替え（`position_swap`）は打順を変えないので飛ばし、再出場した選手は最初の位置のまま。交代の記録に出てこないが打順を持つ登録行（旧データ）はその枠の末尾。スコアシートの途中出場の行（`ScoresheetGrid` の `buildRows`）と同じ規則
+  - `buildPitchingOrder(lineups, plays)`: 相手の打席（`game_play_by_play.is_opponent_play = true`）の `pitcher_id` が初めて出てくる順（イニング → プレー番号 → 記録した時刻）。相手の打席の記録がない試合は、スタメンで守備位置が投手（P）の選手だけを返す
+  - `sortByPlayerOrder(rows, order)`: 並び順にいる選手を先に、いない選手（成績入力画面で手で追加した選手など）を最後に元の順番のまま並べる
+- 試合詳細画面用の軽い取得 `getOpponentPlayPitchers(gameId)`（`src/lib/supabase/queries/scorebook-live.ts`。相手打席の行のイニング・プレー番号・投手・記録時刻だけ）
+- 公開試合のデータ（`PublicGamePayload`）に成績表の並び順 `stat_order`（`PublicStatOrder`: `batting` / `pitching` の選手 ID の並び。`stats` にいる選手だけ。個人成績を表示しない設定では空）
+
+### Changed
+
+- **試合詳細画面**（F-SCR-003、`/games/[gameId]`）: 打撃成績・守備成績を打順の順（途中出場の選手は交代した打順の枠で元の選手のすぐ下）に、投手成績を登板した順に並べる。これまでは `player_game_stats` の取得順（決まった順番なし）だった。選手交代・相手打席の記録が取得できなくても画面は表示する（その場合はスタメンの打順だけで並べ、投手は今までの順番）
+- **スコアシート画面**（F-SCR-004、`/games/[gameId]/scoresheet`）: 投手成績を登板した順に、プレー記録がない試合の打撃成績の表を同じ打順の並びに（これまでは出場登録の打順で、途中出場の選手は最後）
+- **公開の試合結果ページ**（F-SCR-005、`/public/games/[gameId]`）: 打撃成績・投手成績を同じ並び順に。並び順はサーバー側（`getPublicGameData`、service role）で出場登録・選手交代・相手打席の記録から決めて返し、交代・相手打席の記録そのものは返さない。選手交代の記録は個人成績を表示する設定のときだけ取得する
+
+### 補足
+
+- 投手の登板順を選手交代の記録ではなくプレーの記録から決める理由: 投手交代は `pitcher` だけでなく出場中の選手同士の守備位置の入れ替え（`position_swap`）でも記録され、入れ替えの訂正（同じ2人の入れ替えの繰り返し）も記録に残るため、交代の記録からは実際に投げた順を取り出しにくい。相手の打席の行の `pitcher_id` はその打席で投げていた投手（ライブ入力の現在の投手）なので、打者に投げずに訂正された入れ替えは並びに入らない
+- 試合の成績入力画面（`/games/[gameId]/stats`）の「全選手打撃成績一覧」は入力画面のため対象外（出場登録の順のまま）
+
+---
+
 ## [Unreleased] - 2026-10-05（試合を並べるほかの画面も試合日・開始時間の順にそろえる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。表示内容は変更せず、並び順だけを変更。

@@ -736,6 +736,9 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     5. show_player_stats = false なら個人成績を返さない: stats は空、plays は試合中は直近5件＋最後の打席
        （selectLivePlays）、終了後は空、lineups は返す plays に出てくる選手だけ
     6. summary（チーム合計の安打数・失策数）は設定にかかわらず全データから数えて返す
+    7. stat_order（成績表の並び順。打撃は打順、投手は登板順の選手 ID の並び。src/lib/utils/game-stat-order.ts）:
+       show_player_stats = true のときだけ game_substitutions（service role）も取得し、出場登録・選手交代・
+       相手打席の pitcher_id から決める。stats にいる選手だけを返し、交代・相手打席の記録そのものは返さない
     各行は公開ページが使う列だけに絞る（試合のメモ・share_token 等は返さない）
     画面は formatPublicPlayerName で「名前 →『#背番号』→『選手』」の順に表示。
     結果ページはスコアシート・打撃成績・投手成績を show_player_stats がオンのときだけ表示

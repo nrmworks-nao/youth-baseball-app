@@ -573,6 +573,17 @@ export interface PublicGameSummary {
 }
 
 /**
+ * 公開試合の成績表の並び順（選手 ID の並び。src/lib/utils/game-stat-order.ts で決める）
+ * 並び順に出てこない選手は最後に stats の順番のまま並べる。個人成績を表示しない設定ではどちらも空
+ */
+export interface PublicStatOrder {
+  /** 打撃成績の並び（打順の順。途中出場の選手は交代した打順の枠で元の選手の下） */
+  batting: string[];
+  /** 投手成績の並び（登板した順） */
+  pitching: string[];
+}
+
+/**
  * 公開試合のデータ（/api/public/games/[gameId] のレスポンス。src/lib/supabase/public-game.ts が組み立てる）
  *
  * 個人成績を表示しない設定（team.show_player_stats = false）では、個人成績にあたるデータを返さない
@@ -588,6 +599,8 @@ export interface PublicGamePayload {
   stats: PublicStatRow[];
   plays: PublicPlayRow[];
   summary: PublicGameSummary;
+  /** 成績表の並び順（stats にいる選手だけ） */
+  stat_order: PublicStatOrder;
 }
 
 /** チーム公開ページの試合（一般公開で終了した試合。src/lib/supabase/public-team.ts が組み立てる） */

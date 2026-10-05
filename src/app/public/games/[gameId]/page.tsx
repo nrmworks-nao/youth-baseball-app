@@ -21,6 +21,7 @@ import {
 } from "@/lib/utils/inning-scores";
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
 import { formatPublicPlayerName } from "@/lib/utils/public-player";
+import { sortByPlayerOrder } from "@/lib/utils/game-stat-order";
 import { getPublicGameData } from "@/lib/supabase/public-game";
 import { PUBLIC_PAGE_CONTAINER_CLASS } from "@/lib/constants/public-page";
 
@@ -107,7 +108,7 @@ export default async function PublicGameResultPage({
 
   if (!data) notFound();
 
-  const { game, team, lineups, stats, summary } = data;
+  const { game, team, lineups, stats, summary, stat_order: statOrder } = data;
   // 公開 API は自チームの攻撃のプレーだけを返す（相手打席＝守備時の記録は含まない）
   const plays = data.plays;
   const teamName = team.name;
@@ -120,21 +121,25 @@ export default async function PublicGameResultPage({
 
   const resultConfig = game.result ? RESULT_LABEL[game.result] : null;
 
-  // 打撃成績（stats 優先）
+  // 打撃成績（stats 優先）。打順の順（途中出場の選手は交代した打順の枠で元の選手の下）に並べ、
+  // 並び順に出てこない選手は最後に元の順番のまま。打順の欄は出場登録の打順（途中出場の選手は「-」）
   const battingStats = showPlayerStats
-    ? stats
-        .filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0)
-        .map((s) => {
-          const batting_order =
-            lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99;
-          return { ...s, batting_order };
-        })
-        .sort((a, b) => a.batting_order - b.batting_order)
+    ? sortByPlayerOrder(
+        stats.filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0),
+        statOrder.batting
+      ).map((s) => {
+        const batting_order =
+          lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99;
+        return { ...s, batting_order };
+      })
     : [];
 
-  // 投手成績
+  // 投手成績（登板した順）
   const pitcherStats = showPlayerStats
-    ? stats.filter((s) => s.innings_pitched > 0 || s.pitches_thrown > 0)
+    ? sortByPlayerOrder(
+        stats.filter((s) => s.innings_pitched > 0 || s.pitches_thrown > 0),
+        statOrder.pitching
+      )
     : [];
 
   // 安打数・失策数（チーム合計。個人成績の設定にかかわらずサーバー側で数えたもの）

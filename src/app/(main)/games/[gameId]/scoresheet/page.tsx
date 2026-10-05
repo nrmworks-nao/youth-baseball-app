@@ -14,6 +14,11 @@ import ScoresheetGrid from "@/components/scorebook/ScoresheetGrid";
 import PitcherStatsPanel from "@/components/scorebook/PitcherStatsPanel";
 import ScoresheetLegend from "@/components/scorebook/ScoresheetLegend";
 import { isAtBatContinuingResult } from "@/lib/scorebook/play-kinds";
+import {
+  buildBattingOrder,
+  buildPitchingOrder,
+  sortByPlayerOrder,
+} from "@/lib/utils/game-stat-order";
 import type { Game, GameLineup, PlayerGameStats } from "@/types";
 import type { Substitution, PlayByPlay, PlayResult } from "@/types/scorebook";
 
@@ -141,6 +146,8 @@ export default function ScoresheetPage() {
   const [stats, setStats] = useState<PlayerGameStats[]>([]);
   const [plays, setPlays] = useState<PlayByPlay[]>([]);
   const [substitutions, setSubstitutions] = useState<Substitution[]>([]);
+  // 登板した順（投手成績の並び順）。相手打席（守備時の記録）から求めるため、plays を絞る前に決める
+  const [pitchingOrder, setPitchingOrder] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,6 +166,7 @@ export default function ScoresheetPage() {
         setStats(statsData);
         // 途中出場した選手をスコアシートに載せるため交代記録も持つ
         setSubstitutions(subsData);
+        setPitchingOrder(buildPitchingOrder(lineupData, playsData));
         // 相手打席（守備時の記録）は自チームのスコアシートに載せない
         setPlays(playsData.filter((p) => !p.is_opponent_play));
         if (gameData?.team_id) {
@@ -184,9 +192,11 @@ export default function ScoresheetPage() {
 
   const hasStats = stats.length > 0;
 
-  // 打撃成績（stats 優先）
+  // 打撃成績（stats 優先）。打順の順（途中出場の選手は交代した打順の枠で元の選手の下）に並べ、
+  // 並び順に出てこない選手（手で追加した選手など）は最後に元の順番のまま
+  const battingOrder = buildBattingOrder(lineups, substitutions);
   const battingRows: BattingAccum[] = hasStats
-    ? stats
+    ? sortByPlayerOrder(stats, battingOrder)
         .filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0)
         .map((s) => ({
           player_id: s.player_id,
@@ -203,8 +213,7 @@ export default function ScoresheetPage() {
           walks: s.walks,
           strikeouts: s.strikeouts,
         }))
-        .sort((a, b) => a.batting_order - b.batting_order)
-    : accumulateBatting(plays, lineups);
+    : sortByPlayerOrder(accumulateBatting(plays, lineups), battingOrder);
 
   const totalHits = hasStats
     ? stats.reduce((sum, s) => sum + (s.hits ?? 0), 0)
@@ -359,7 +368,10 @@ export default function ScoresheetPage() {
         )}
 
         {/* 投手成績パネル */}
-        <PitcherStatsPanel stats={stats} totalInnings={game.total_innings ?? 7} />
+        <PitcherStatsPanel
+          stats={sortByPlayerOrder(stats, pitchingOrder)}
+          totalInnings={game.total_innings ?? 7}
+        />
 
         {/* 記号の説明（スコアシートがある場合） */}
         {plays.length > 0 && <ScoresheetLegend />}
