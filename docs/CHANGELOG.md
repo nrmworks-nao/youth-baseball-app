@@ -38,7 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] - 2026-10-05（招待コードからのチーム検索・公開ページの修正）
 
-> `main` 直接コミット。修正1（招待コード）・修正2（チーム公開ページ）・修正3（個人成績の設定）・修正4（レイアウト）は別々にコミットする。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261005000001_drop_teams_select_by_invite_code.sql`・`20261005000002_drop_public_game_detail_policies.sql`（コードはどちらのポリシーにも依存しないため、適用と push はどちらが先でも動く。適用するまでは anon で読める状態が残るので、push と同時期に適用すること）。ADR-0080。
+> `main` 直接コミット。修正1（招待コード）・修正2（チーム公開ページ）・修正3（個人成績の設定）・修正4（レイアウト）は別々にコミットする。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261005000001_drop_teams_select_by_invite_code.sql`・`20261005000002_drop_public_game_detail_policies.sql`。ADR-0080。
+> **デプロイ順（実際の順番）**: ① push → ② Vercel のデプロイ完了（READY）を確認 → ③ `20261005000001`・`20261005000002` を本番に適用。どちらも削除系（ポリシーの削除）のため、新しいコードが本番に出てから適用した（2026-10-05 の当初の記載「どちらが先でも動く・push と同時期に適用」を実際の順番に直した。決め方は ADR-0082）。
 
 ### Security
 
