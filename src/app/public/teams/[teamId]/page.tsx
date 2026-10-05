@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
 import { getPublicTeamData } from "@/lib/supabase/public-team";
+import { PUBLIC_PAGE_CONTAINER_CLASS } from "@/lib/constants/public-page";
 import type { PublicTeamPagePayload } from "@/types";
 
 // ============================================================
@@ -95,8 +96,8 @@ export default async function PublicTeamPage({
   return (
     <div className="min-h-screen bg-gray-50">
       {/* ヘッダー */}
-      <div className="bg-white px-4 py-4 shadow-sm">
-        <div className="mx-auto max-w-md">
+      <div className="bg-white py-4 shadow-sm">
+        <div className={PUBLIC_PAGE_CONTAINER_CLASS}>
           <div className="flex items-center gap-3">
             {team.logo_url && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -116,7 +117,7 @@ export default async function PublicTeamPage({
         </div>
       </div>
 
-      <div className="mx-auto max-w-md space-y-4 p-4">
+      <div className={`${PUBLIC_PAGE_CONTAINER_CLASS} space-y-4 py-4`}>
         {/* シーズン戦績 */}
         <Card>
           <CardContent className="p-4">

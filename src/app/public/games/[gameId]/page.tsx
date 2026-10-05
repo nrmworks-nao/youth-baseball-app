@@ -22,6 +22,7 @@ import {
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
 import { formatPublicPlayerName } from "@/lib/utils/public-player";
 import { getPublicGameData } from "@/lib/supabase/public-game";
+import { PUBLIC_PAGE_CONTAINER_CLASS } from "@/lib/constants/public-page";
 
 // ============================================================
 // 型定義
@@ -186,8 +187,8 @@ export default async function PublicGameResultPage({
   return (
     <div className="min-h-screen bg-gray-50">
       {/* ヘッダー */}
-      <div className="bg-white px-4 py-4 shadow-sm">
-        <div className="mx-auto max-w-md">
+      <div className="bg-white py-4 shadow-sm">
+        <div className={PUBLIC_PAGE_CONTAINER_CLASS}>
           <p className="text-xs text-gray-500">{game.game_date}</p>
           <div className="mt-1 flex items-center gap-2">
             <h1 className="text-base font-bold text-gray-900">
@@ -205,7 +206,7 @@ export default async function PublicGameResultPage({
         </div>
       </div>
 
-      <div className="mx-auto max-w-md space-y-4 p-4">
+      <div className={`${PUBLIC_PAGE_CONTAINER_CLASS} space-y-4 py-4`}>
         {/* スコアボード */}
         <Card>
           <CardContent className="p-4">

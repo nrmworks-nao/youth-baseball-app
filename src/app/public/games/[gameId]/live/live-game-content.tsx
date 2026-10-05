@@ -14,6 +14,7 @@ import {
 } from "@/lib/constants/baseball";
 import { isRunnerScoredOnPlay } from "@/lib/scorebook/game-engine";
 import { formatPublicPlayerName } from "@/lib/utils/public-player";
+import { PUBLIC_PAGE_CONTAINER_CLASS } from "@/lib/constants/public-page";
 import {
   AT_BAT_CONTINUING_RESULTS,
   LIVE_RECENT_PLAYS_COUNT,
@@ -193,8 +194,8 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* ヘッダー */}
-      <div className="bg-green-700 px-4 py-4 text-white">
-        <div className="mx-auto max-w-md">
+      <div className="bg-green-700 py-4 text-white">
+        <div className={PUBLIC_PAGE_CONTAINER_CLASS}>
           <p className="text-xs opacity-80">試合速報</p>
           <h1 className="mt-0.5 text-base font-bold">
             {teamName} vs {game.opponent_name}
@@ -216,7 +217,7 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
         </div>
       </div>
 
-      <div className="mx-auto max-w-md space-y-4 p-4">
+      <div className={`${PUBLIC_PAGE_CONTAINER_CLASS} space-y-4 py-4`}>
         {/* イニングスコアボード */}
         {inningScores.length > 0 && (
           <Card>
