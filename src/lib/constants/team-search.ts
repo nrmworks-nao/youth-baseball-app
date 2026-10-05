@@ -19,3 +19,6 @@ export const TEAM_SEARCH_MAX_OFFSET = 10000;
  * これを超える場合、呼び出し側（src/lib/supabase/queries/inter-team.ts）はこの件数ごとに分けて問い合わせる
  */
 export const TEAM_BASIC_INFO_MAX_IDS = 200;
+
+/** 相手チーム名が取れなかったときの表示（メッセージ一覧・練習試合一覧） */
+export const TEAM_NAME_UNAVAILABLE_LABEL = "チーム名を取得できませんでした";

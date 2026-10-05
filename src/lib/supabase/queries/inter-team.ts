@@ -5,6 +5,7 @@ import type {
   TeamBasicInfo,
   TeamSearchPage,
   TeamSearchResult,
+  WithTeamNames,
   InterTeamMessage,
   MatchRequest,
   HeadToHeadRecord,
@@ -96,7 +97,48 @@ function isTeamBasicInfo(value: unknown): value is TeamBasicInfo {
   );
 }
 
-/** メッセージ・練習試合の行に、送り手・受け手のチーム名（from_team / to_team）を付ける */
+/**
+ * 他チームの基本情報を、失敗しても例外にせずに取得する（相手チーム名の表示用）。
+ * 分けて問い合わせたうちの一部だけ失敗した場合は、取れた分を返して failed を true にする
+ */
+async function fetchTeamBasicInfoAllowingFailure(
+  teamIds: string[]
+): Promise<{ teams: Map<string, TeamBasicInfo>; failed: boolean }> {
+  const teams = new Map<string, TeamBasicInfo>();
+  const uniqueIds = Array.from(new Set(teamIds));
+  if (uniqueIds.length === 0) return { teams, failed: false };
+
+  let accessToken: string;
+  try {
+    accessToken = await getAccessToken();
+  } catch {
+    return { teams, failed: true };
+  }
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += TEAM_BASIC_INFO_MAX_IDS) {
+    chunks.push(uniqueIds.slice(i, i + TEAM_BASIC_INFO_MAX_IDS));
+  }
+  const results = await Promise.allSettled(
+    chunks.map((ids) => fetchTeamBasicInfoChunk(ids, accessToken))
+  );
+  let failed = false;
+  for (const result of results) {
+    if (result.status === "rejected") {
+      failed = true;
+      continue;
+    }
+    for (const t of result.value) teams.set(t.id, t);
+  }
+  return { teams, failed };
+}
+
+/**
+ * メッセージ・練習試合の行に、送り手・受け手のチーム名（from_team / to_team）を付ける
+ *
+ * チーム名の取得に失敗しても一覧の表示は止めない（行はそのまま返し、teamNamesFailed を true にする）。
+ * 画面はチーム名だけを再取得できるよう、この関数を取得済みの行に対してもう一度呼ぶ（reloadTeamNames）
+ */
 async function attachTeamNames<
   T extends {
     from_team_id: string;
@@ -104,19 +146,37 @@ async function attachTeamNames<
     from_team?: { name: string };
     to_team?: { name: string };
   }
->(rows: T[]): Promise<T[]> {
-  const teams = await fetchTeamBasicInfo(
+>(rows: T[]): Promise<WithTeamNames<T>> {
+  const { teams, failed } = await fetchTeamBasicInfoAllowingFailure(
     rows.flatMap((r) => [r.from_team_id, r.to_team_id])
   );
-  return rows.map((r) => {
-    const fromTeam = teams.get(r.from_team_id);
-    const toTeam = teams.get(r.to_team_id);
-    return {
-      ...r,
-      from_team: fromTeam ? { name: fromTeam.name } : undefined,
-      to_team: toTeam ? { name: toTeam.name } : undefined,
-    };
-  });
+  return {
+    rows: rows.map((r) => {
+      const fromTeam = teams.get(r.from_team_id);
+      const toTeam = teams.get(r.to_team_id);
+      return {
+        ...r,
+        from_team: fromTeam ? { name: fromTeam.name } : undefined,
+        to_team: toTeam ? { name: toTeam.name } : undefined,
+      };
+    }),
+    teamNamesFailed: failed,
+  };
+}
+
+/**
+ * 取得済みのメッセージ・練習試合の一覧に、チーム名だけを付け直す（「再読み込み」ボタン用）。
+ * 一覧本体は取り直さない
+ */
+export async function reloadTeamNames<
+  T extends {
+    from_team_id: string;
+    to_team_id: string;
+    from_team?: { name: string };
+    to_team?: { name: string };
+  }
+>(rows: T[]): Promise<WithTeamNames<T>> {
+  return attachTeamNames(rows);
 }
 
 // === チームプロフィール ===
@@ -215,8 +275,13 @@ export async function upsertTeamProfile(data: {
 
 // === チーム間メッセージ ===
 
-/** メッセージ一覧取得（自チーム関連） */
-export async function getInterTeamMessages(teamId: string) {
+/**
+ * メッセージ一覧取得（自チーム関連）
+ * 一覧本体の取得に失敗したら例外。相手チーム名の取得に失敗しても一覧は返す（teamNamesFailed）
+ */
+export async function getInterTeamMessages(
+  teamId: string
+): Promise<WithTeamNames<InterTeamMessage>> {
   const { data, error } = await supabase
     .from("inter_team_messages")
     .select("*, users!inter_team_messages_sender_id_fkey(display_name)")
@@ -268,8 +333,13 @@ export async function markMessageAsRead(messageId: string) {
 
 // === 練習試合 ===
 
-/** 練習試合申込一覧 */
-export async function getMatchRequests(teamId: string) {
+/**
+ * 練習試合申込一覧
+ * 一覧本体の取得に失敗したら例外。相手チーム名の取得に失敗しても一覧は返す（teamNamesFailed）
+ */
+export async function getMatchRequests(
+  teamId: string
+): Promise<WithTeamNames<MatchRequest>> {
   const { data, error } = await supabase
     .from("match_requests")
     .select("*, match_request_dates(*)")

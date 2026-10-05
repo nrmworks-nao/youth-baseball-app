@@ -1299,6 +1299,16 @@ export type TeamSearchResult = Pick<
   team: TeamBasicInfo;
 };
 
+/**
+ * 相手チーム名を付けたメッセージ・練習試合の一覧
+ * チーム名（/api/teams/basic-info）の取得に失敗しても一覧は返し、teamNamesFailed を true にする。
+ * 名前が取れなかった行は from_team / to_team が undefined
+ */
+export interface WithTeamNames<T> {
+  rows: T[];
+  teamNamesFailed: boolean;
+}
+
 /** チーム検索の1回分の結果（/api/teams/search のレスポンス） */
 export interface TeamSearchPage {
   teams: TeamSearchResult[];

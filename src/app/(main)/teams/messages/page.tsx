@@ -17,7 +17,10 @@ import {
   sendInterTeamMessage,
   markMessageAsRead,
   searchTeams,
+  reloadTeamNames,
 } from "@/lib/supabase/queries/inter-team";
+import { TeamNamesWarning } from "@/components/features/inter-team/team-names-warning";
+import { TEAM_NAME_UNAVAILABLE_LABEL } from "@/lib/constants/team-search";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { InterTeamMessage, TeamSearchResult } from "@/types";
@@ -47,6 +50,9 @@ function TeamMessagesContent() {
   const { canManageInterTeam } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [threads, setThreads] = useState<InterTeamMessage[]>([]);
+  // 相手チーム名の一部を取得できなかった（一覧は表示し、チーム名だけ再読み込みできる）
+  const [teamNamesFailed, setTeamNamesFailed] = useState(false);
+  const [isReloadingTeamNames, setIsReloadingTeamNames] = useState(false);
   const [selectedThread, setSelectedThread] = useState<InterTeamMessage | null>(null);
   const [threadMessages, setThreadMessages] = useState<InterTeamMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -77,13 +83,35 @@ function TeamMessagesContent() {
     setError(null);
     try {
       const data = await getInterTeamMessages(currentTeam.id);
-      setThreads(data);
+      setThreads(data.rows);
+      setTeamNamesFailed(data.teamNamesFailed);
     } catch (err) {
+      // 一覧本体の取得に失敗したときだけエラー表示にする
       setError(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
   }, [currentTeam]);
+
+  // チーム名だけを再取得する（一覧本体は取り直さない）
+  const handleReloadTeamNames = useCallback(async () => {
+    if (isReloadingTeamNames) return;
+    setIsReloadingTeamNames(true);
+    try {
+      const data = await reloadTeamNames(threads);
+      // 再取得の間に既読などで更新された行を巻き戻さないよう、チーム名だけを反映する
+      const names = new Map(data.rows.map((r) => [r.id, r]));
+      setThreads((prev) =>
+        prev.map((t) => {
+          const named = names.get(t.id);
+          return named ? { ...t, from_team: named.from_team, to_team: named.to_team } : t;
+        })
+      );
+      setTeamNamesFailed(data.teamNamesFailed);
+    } finally {
+      setIsReloadingTeamNames(false);
+    }
+  }, [isReloadingTeamNames, threads]);
 
   useEffect(() => {
     if (!teamLoading && currentTeam) {
@@ -378,13 +406,19 @@ function TeamMessagesContent() {
         )}
 
         {/* スレッド一覧 */}
+        {teamNamesFailed && threads.length > 0 && (
+          <TeamNamesWarning
+            onReload={handleReloadTeamNames}
+            isReloading={isReloadingTeamNames}
+          />
+        )}
         {threads.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">メッセージはありません</p>
         ) : (
           threads.map((thread) => {
             const isIncoming = thread.to_team_id === currentTeam.id;
-            const fromTeamName = (thread as unknown as { from_team?: { name: string } }).from_team?.name ?? "不明";
-            const toTeamName = (thread as unknown as { to_team?: { name: string } }).to_team?.name ?? "不明";
+            const fromTeamName = thread.from_team?.name ?? TEAM_NAME_UNAVAILABLE_LABEL;
+            const toTeamName = thread.to_team?.name ?? TEAM_NAME_UNAVAILABLE_LABEL;
             return (
               <button
                 key={thread.id}

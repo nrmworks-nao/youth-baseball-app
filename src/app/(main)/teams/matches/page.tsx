@@ -10,7 +10,13 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getMatchRequests, updateMatchRequestStatus } from "@/lib/supabase/queries/inter-team";
+import {
+  getMatchRequests,
+  updateMatchRequestStatus,
+  reloadTeamNames,
+} from "@/lib/supabase/queries/inter-team";
+import { TeamNamesWarning } from "@/components/features/inter-team/team-names-warning";
+import { TEAM_NAME_UNAVAILABLE_LABEL } from "@/lib/constants/team-search";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { MatchRequest, MatchRequestDate } from "@/types";
@@ -28,6 +34,9 @@ export default function MatchesPage() {
   const { canManageInterTeam } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
   const [requests, setRequests] = useState<MatchRequest[]>([]);
+  // 相手チーム名の一部を取得できなかった（一覧は表示し、チーム名だけ再読み込みできる）
+  const [teamNamesFailed, setTeamNamesFailed] = useState(false);
+  const [isReloadingTeamNames, setIsReloadingTeamNames] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,13 +46,34 @@ export default function MatchesPage() {
     setError(null);
     try {
       const data = await getMatchRequests(currentTeam.id);
-      setRequests(data);
+      setRequests(data.rows);
+      setTeamNamesFailed(data.teamNamesFailed);
     } catch (err) {
+      // 一覧本体の取得に失敗したときだけエラー表示にする
       setError(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
   }, [currentTeam]);
+
+  // チーム名だけを再取得する（一覧本体は取り直さない）
+  const handleReloadTeamNames = useCallback(async () => {
+    if (isReloadingTeamNames) return;
+    setIsReloadingTeamNames(true);
+    try {
+      const data = await reloadTeamNames(requests);
+      const names = new Map(data.rows.map((r) => [r.id, r]));
+      setRequests((prev) =>
+        prev.map((m) => {
+          const named = names.get(m.id);
+          return named ? { ...m, from_team: named.from_team, to_team: named.to_team } : m;
+        })
+      );
+      setTeamNamesFailed(data.teamNamesFailed);
+    } finally {
+      setIsReloadingTeamNames(false);
+    }
+  }, [isReloadingTeamNames, requests]);
 
   useEffect(() => {
     if (!teamLoading && currentTeam) {
@@ -96,14 +126,20 @@ export default function MatchesPage() {
       </div>
 
       <div className="space-y-2 p-4">
+        {teamNamesFailed && requests.length > 0 && (
+          <TeamNamesWarning
+            onReload={handleReloadTeamNames}
+            isReloading={isReloadingTeamNames}
+          />
+        )}
         {requests.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">練習試合の申し込みはありません</p>
         ) : (
           requests.map((match) => {
             const cfg = STATUS_CONFIG[match.status] ?? STATUS_CONFIG.pending;
             const isOutgoing = match.from_team_id === currentTeam.id;
-            const fromTeamName = (match as unknown as { from_team?: { name: string } }).from_team?.name ?? "不明";
-            const toTeamName = (match as unknown as { to_team?: { name: string } }).to_team?.name ?? "不明";
+            const fromTeamName = match.from_team?.name ?? TEAM_NAME_UNAVAILABLE_LABEL;
+            const toTeamName = match.to_team?.name ?? TEAM_NAME_UNAVAILABLE_LABEL;
             const dates: MatchRequestDate[] = (match as unknown as { match_request_dates?: MatchRequestDate[] }).match_request_dates ?? [];
 
             return (
