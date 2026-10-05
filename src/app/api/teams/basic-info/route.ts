@@ -4,20 +4,25 @@ import {
   jsonError,
   resolveRequester,
 } from "@/lib/supabase/api-auth";
+import { TEAM_BASIC_INFO_MAX_IDS } from "@/lib/constants/team-search";
 import type { TeamBasicInfo } from "@/types";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** 1回で問い合わせられるチーム数の上限（検索結果・メッセージ一覧の件数に十分な値） */
-const MAX_TEAM_IDS = 200;
+/**
+ * 1回で問い合わせられるチーム数の上限。超える場合は呼び出し側が分けて問い合わせる。
+ * チーム検索はこの API を使わず /api/teams/search で絞り込んで取得する
+ */
+const MAX_TEAM_IDS = TEAM_BASIC_INFO_MAX_IDS;
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === "string");
 }
 
 /**
- * 他チームの基本情報（id・チーム名・地域・リーグ・ロゴ）を取得する（チーム検索・チーム間連携の表示用）
+ * 他チームの基本情報（id・チーム名・地域・リーグ・ロゴ）を取得する（チーム間連携の表示用。
+ * メッセージ・練習試合の相手チーム名、お気に入り、チームプロフィール）
  *
  * teams の SELECT ポリシーは所属チームのみのため、他チームの名前などはサーバー側（service role）で読む。
  * 以前は誰でも全チームを読めるポリシー（teams_select_by_invite_code）に頼っていたが、招待コードなど

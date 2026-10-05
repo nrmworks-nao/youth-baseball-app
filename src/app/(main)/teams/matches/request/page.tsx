@@ -12,10 +12,14 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { searchTeams, createMatchRequest } from "@/lib/supabase/queries/inter-team";
+import {
+  searchTeams,
+  getTeamBasicInfo,
+  createMatchRequest,
+} from "@/lib/supabase/queries/inter-team";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import type { TeamProfile } from "@/types";
+import type { TeamBasicInfo } from "@/types";
 
 export default function MatchRequestPage() {
   return (
@@ -32,7 +36,11 @@ function MatchRequestContent() {
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
   const { canManageInterTeam } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
-  const [teams, setTeams] = useState<TeamProfile[]>([]);
+  // 相手チームの候補（公開チーム検索の結果。1回最大50件で、続きは「もっと見る」）
+  const [teams, setTeams] = useState<TeamBasicInfo[]>([]);
+  const [teamsNextOffset, setTeamsNextOffset] = useState<number | null>(null);
+  const [isLoadingMoreTeams, setIsLoadingMoreTeams] = useState(false);
+  const [loadMoreTeamsError, setLoadMoreTeamsError] = useState<string | null>(null);
   const [toTeam, setToTeam] = useState(paramToTeamId ?? "");
   const [format, setFormat] = useState("practice_match");
   const [venue, setVenue] = useState("");
@@ -42,11 +50,25 @@ function MatchRequestContent() {
   const [error, setError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
 
+  const currentTeamId = currentTeam?.id;
+
   useEffect(() => {
     async function loadTeams() {
       try {
-        const data = await searchTeams();
-        setTeams(data);
+        // 自チームはサーバー側で除く（1回の件数に上限があるため、取得後に除くと候補が減る）
+        const page = await searchTeams({ excludeTeamId: currentTeamId });
+        const candidates = page.teams.map((t) => t.team);
+        // 相手チームを指定して開いたとき、そのチームが最初の候補に無ければ個別に取得して先頭に加える
+        if (
+          paramToTeamId &&
+          paramToTeamId !== currentTeamId &&
+          !candidates.some((t) => t.id === paramToTeamId)
+        ) {
+          const target = await getTeamBasicInfo(paramToTeamId);
+          if (target) candidates.unshift(target);
+        }
+        setTeams(candidates);
+        setTeamsNextOffset(page.nextOffset);
       } catch (err) {
         setError(getErrorMessage(err));
       } finally {
@@ -56,7 +78,25 @@ function MatchRequestContent() {
     if (!teamLoading) {
       loadTeams();
     }
-  }, [teamLoading]);
+  }, [teamLoading, currentTeamId, paramToTeamId]);
+
+  const loadMoreTeams = async () => {
+    if (teamsNextOffset === null || isLoadingMoreTeams) return;
+    setIsLoadingMoreTeams(true);
+    setLoadMoreTeamsError(null);
+    try {
+      const page = await searchTeams({ excludeTeamId: currentTeamId, offset: teamsNextOffset });
+      setTeams((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        return [...prev, ...page.teams.map((t) => t.team).filter((t) => !seen.has(t.id))];
+      });
+      setTeamsNextOffset(page.nextOffset);
+    } catch {
+      setLoadMoreTeamsError("続きを読み込めませんでした。もう一度お試しください。");
+    } finally {
+      setIsLoadingMoreTeams(false);
+    }
+  };
 
   const addDate = () => {
     if (dates.length < 5) {
@@ -127,14 +167,28 @@ function MatchRequestContent() {
             <Select label="相手チーム" value={toTeam} onChange={(e) => setToTeam(e.target.value)}>
               <option value="">チームを選択...</option>
               {teams
-                .filter((t) => t.team_id !== currentTeam?.id)
-                .map((t) => {
-                  const team = (t as unknown as { teams?: { name: string } }).teams;
-                  return (
-                    <option key={t.team_id} value={t.team_id}>{team?.name ?? t.team_id}</option>
-                  );
-                })}
+                .filter((t) => t.id !== currentTeam?.id)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
             </Select>
+            {teams.length === 0 && (
+              <p className="text-xs text-gray-500">該当するチームが見つかりませんでした</p>
+            )}
+            {loadMoreTeamsError && (
+              <p role="alert" className="text-xs text-red-600">{loadMoreTeamsError}</p>
+            )}
+            {teamsNextOffset !== null && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={loadMoreTeams}
+                disabled={isLoadingMoreTeams}
+              >
+                {isLoadingMoreTeams ? "読み込み中..." : "相手チームの候補をもっと見る"}
+              </Button>
+            )}
 
             <Select label="形式" value={format} onChange={(e) => setFormat(e.target.value)}>
               <option value="practice_match">練習試合</option>

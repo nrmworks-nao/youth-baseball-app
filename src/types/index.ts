@@ -1288,6 +1288,28 @@ export interface TeamProfile {
   team?: TeamBasicInfo;
 }
 
+/**
+ * チーム検索の結果1件（/api/teams/search のレスポンス）
+ * プロフィールのうち検索結果のカードに使う列と、チームの基本情報だけ（連絡先メールなどは含めない）
+ */
+export type TeamSearchResult = Pick<
+  TeamProfile,
+  "id" | "team_id" | "introduction" | "home_ground" | "practice_schedule" | "member_count"
+> & {
+  team: TeamBasicInfo;
+};
+
+/** チーム検索の1回分の結果（/api/teams/search のレスポンス） */
+export interface TeamSearchPage {
+  teams: TeamSearchResult[];
+  /** 検索条件に当てはまるチームの総数 */
+  total: number;
+  /** 続き（「もっと見る」）があるか */
+  hasMore: boolean;
+  /** 続きを取得するときの開始位置（続きがなければ null） */
+  nextOffset: number | null;
+}
+
 export interface InterTeamMessage {
   id: string;
   from_team_id: string;

@@ -1,7 +1,10 @@
 import { supabase } from "@/lib/supabase/client";
+import { TEAM_BASIC_INFO_MAX_IDS } from "@/lib/constants/team-search";
 import type {
   TeamProfile,
   TeamBasicInfo,
+  TeamSearchPage,
+  TeamSearchResult,
   InterTeamMessage,
   MatchRequest,
   HeadToHeadRecord,
@@ -23,18 +26,52 @@ async function fetchTeamBasicInfo(
   const uniqueIds = Array.from(new Set(teamIds));
   if (uniqueIds.length === 0) return map;
 
+  const accessToken = await getAccessToken();
+
+  // API の上限（TEAM_BASIC_INFO_MAX_IDS 件）を超える場合は分けて問い合わせる
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += TEAM_BASIC_INFO_MAX_IDS) {
+    chunks.push(uniqueIds.slice(i, i + TEAM_BASIC_INFO_MAX_IDS));
+  }
+  const results = await Promise.all(
+    chunks.map((ids) => fetchTeamBasicInfoChunk(ids, accessToken))
+  );
+  for (const teams of results) {
+    for (const t of teams) map.set(t.id, t);
+  }
+  return map;
+}
+
+/**
+ * 他チーム1件の基本情報（練習試合の申し込みで、相手チームを指定して開いたときの表示用）。
+ * 公開プロフィール・やり取りのある相手・所属チームでなければ null
+ */
+export async function getTeamBasicInfo(teamId: string): Promise<TeamBasicInfo | null> {
+  const teams = await fetchTeamBasicInfo([teamId]);
+  return teams.get(teamId) ?? null;
+}
+
+/** ログイン中のアクセストークン（サーバー API の認証に使う） */
+async function getAccessToken(): Promise<string> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error("ログインが必要です");
+  return session.access_token;
+}
 
+/** /api/teams/basic-info を1回呼ぶ（teamIds は TEAM_BASIC_INFO_MAX_IDS 件以下） */
+async function fetchTeamBasicInfoChunk(
+  teamIds: string[],
+  accessToken: string
+): Promise<TeamBasicInfo[]> {
   const res = await fetch("/api/teams/basic-info", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${session.access_token}`,
+      Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ teamIds: uniqueIds }),
+    body: JSON.stringify({ teamIds }),
   });
   if (!res.ok) throw new Error("チーム情報の取得に失敗しました");
   const json: unknown = await res.json();
@@ -43,10 +80,7 @@ async function fetchTeamBasicInfo(
       ? (json as { teams?: unknown }).teams
       : undefined;
   if (!Array.isArray(teams)) throw new Error("チーム情報の取得に失敗しました");
-  for (const t of teams) {
-    if (isTeamBasicInfo(t)) map.set(t.id, t);
-  }
-  return map;
+  return teams.filter(isTeamBasicInfo);
 }
 
 function isTeamBasicInfo(value: unknown): value is TeamBasicInfo {
@@ -87,60 +121,58 @@ async function attachTeamNames<
 
 // === チームプロフィール ===
 
-/** 公開チーム検索（分割クエリパターン） */
+/**
+ * 公開チーム検索（サーバー API /api/teams/search 経由）
+ *
+ * 絞り込み（キーワード・地域・リーグ）と件数の制限はサーバー側で行い、1回に最大 TEAM_SEARCH_PAGE_SIZE 件を返す。
+ * 続きは戻り値の nextOffset を offset に渡して取得する（「もっと見る」）。
+ * 以前は公開チーム全件の ID を /api/teams/basic-info に渡していたため、200件を超えると検索が動かなかった
+ */
 export async function searchTeams(params?: {
   region?: string;
   league?: string;
   keyword?: string;
   excludeTeamId?: string;
-}) {
-  // 1. team_profiles から is_public = true のレコードを取得
-  const { data: profiles, error: profilesError } = await supabase
-    .from("team_profiles")
-    .select("*")
-    .eq("is_public", true);
-  if (profilesError) throw profilesError;
-  if (!profiles || profiles.length === 0) return [];
+  offset?: number;
+}): Promise<TeamSearchPage> {
+  const accessToken = await getAccessToken();
 
-  // 2. team_id リストでチームの基本情報を取得（他チームの teams は RLS で読めないためサーバー API 経由）
-  const teamIds = profiles.map((p) => p.team_id);
-  const teamsMap = await fetchTeamBasicInfo(teamIds);
+  const query = new URLSearchParams();
+  if (params?.keyword) query.set("keyword", params.keyword);
+  if (params?.region) query.set("region", params.region);
+  if (params?.league) query.set("league", params.league);
+  if (params?.excludeTeamId) query.set("excludeTeamId", params.excludeTeamId);
+  if (params?.offset) query.set("offset", String(params.offset));
 
-  // 4. JavaScript でマージ＆フィルタ
-  let results: TeamProfile[] = profiles
-    .map((p) => ({
-      ...p,
-      team: teamsMap.get(p.team_id) ?? undefined,
-    }))
-    .filter((p) => p.team !== undefined) as TeamProfile[];
+  const res = await fetch(`/api/teams/search?${query.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new Error("チームの検索に失敗しました");
+  const json: unknown = await res.json();
+  if (!isTeamSearchPage(json)) throw new Error("チームの検索に失敗しました");
+  return json;
+}
 
-  // 自チーム除外
-  if (params?.excludeTeamId) {
-    results = results.filter((p) => p.team_id !== params.excludeTeamId);
-  }
+function isTeamSearchResult(value: unknown): value is TeamSearchResult {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.team_id === "string" &&
+    isTeamBasicInfo(row.team)
+  );
+}
 
-  // キーワード検索: チーム名・紹介文・ホームグラウンドで部分一致
-  if (params?.keyword) {
-    const kw = params.keyword.toLowerCase();
-    results = results.filter((p) => {
-      const name = p.team?.name?.toLowerCase() ?? "";
-      const intro = p.introduction?.toLowerCase() ?? "";
-      const ground = p.home_ground?.toLowerCase() ?? "";
-      return name.includes(kw) || intro.includes(kw) || ground.includes(kw);
-    });
-  }
-
-  // 地域フィルタ: 前方一致（例: 「栃木県」で「栃木県真岡市」もヒット）
-  if (params?.region) {
-    results = results.filter((p) => p.team?.region?.startsWith(params.region!) ?? false);
-  }
-
-  // リーグフィルタ: 完全一致
-  if (params?.league) {
-    results = results.filter((p) => p.team?.league === params.league);
-  }
-
-  return results;
+function isTeamSearchPage(value: unknown): value is TeamSearchPage {
+  if (typeof value !== "object" || value === null) return false;
+  const page = value as Record<string, unknown>;
+  return (
+    Array.isArray(page.teams) &&
+    page.teams.every(isTeamSearchResult) &&
+    typeof page.total === "number" &&
+    typeof page.hasMore === "boolean" &&
+    (page.nextOffset === null || typeof page.nextOffset === "number")
+  );
 }
 
 /** チームプロフィール取得（分割クエリパターン） */

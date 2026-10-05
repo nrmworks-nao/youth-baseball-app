@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/supabase/queries/inter-team";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import type { InterTeamMessage, TeamProfile } from "@/types";
+import type { InterTeamMessage, TeamSearchResult } from "@/types";
 
 function timeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -63,9 +63,13 @@ function TeamMessagesContent() {
 
   // チーム検索（クエリパラメータがない場合）
   const [teamSearchQuery, setTeamSearchQuery] = useState("");
-  const [teamSearchResults, setTeamSearchResults] = useState<TeamProfile[]>([]);
+  const [teamSearchResults, setTeamSearchResults] = useState<TeamSearchResult[]>([]);
+  const [teamSearchNextOffset, setTeamSearchNextOffset] = useState<number | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [isSearchingMore, setIsSearchingMore] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
+  // 入力のたびに検索するため、古い検索の結果で上書きしないための番号
+  const teamSearchSeqRef = useRef(0);
 
   const fetchThreads = useCallback(async () => {
     if (!currentTeam) return;
@@ -106,29 +110,56 @@ function TeamMessagesContent() {
 
   const handleTeamSearch = useCallback(async (query: string) => {
     setTeamSearchQuery(query);
+    const seq = ++teamSearchSeqRef.current;
     if (query.trim().length < 1) {
       setTeamSearchResults([]);
+      setTeamSearchNextOffset(null);
       setShowSearchResults(false);
+      setIsSearching(false);
       return;
     }
     setIsSearching(true);
     try {
-      const results = await searchTeams({ keyword: query.trim() });
-      setTeamSearchResults(
-        results.filter((t) => t.team_id !== currentTeam?.id)
-      );
+      // 自チームはサーバー側で除く（1回の件数に上限があるため、取得後に除くと表示件数が減る）
+      const page = await searchTeams({ keyword: query.trim(), excludeTeamId: currentTeam?.id });
+      if (seq !== teamSearchSeqRef.current) return;
+      setTeamSearchResults(page.teams);
+      setTeamSearchNextOffset(page.nextOffset);
       setShowSearchResults(true);
     } catch {
       // 検索エラーは無視
     } finally {
-      setIsSearching(false);
+      if (seq === teamSearchSeqRef.current) setIsSearching(false);
     }
   }, [currentTeam]);
 
-  const selectTeam = (teamProfile: TeamProfile) => {
-    const team = (teamProfile as unknown as { teams?: { name: string } }).teams;
-    setToTeamId(teamProfile.team_id);
-    setToTeamName(team?.name ?? teamProfile.team_id);
+  // 宛先候補の続き（「もっと見る」）
+  const handleTeamSearchMore = useCallback(async () => {
+    if (teamSearchNextOffset === null || isSearchingMore) return;
+    const seq = teamSearchSeqRef.current;
+    setIsSearchingMore(true);
+    try {
+      const page = await searchTeams({
+        keyword: teamSearchQuery.trim(),
+        excludeTeamId: currentTeam?.id,
+        offset: teamSearchNextOffset,
+      });
+      if (seq !== teamSearchSeqRef.current) return;
+      setTeamSearchResults((prev) => {
+        const seen = new Set(prev.map((t) => t.team_id));
+        return [...prev, ...page.teams.filter((t) => !seen.has(t.team_id))];
+      });
+      setTeamSearchNextOffset(page.nextOffset);
+    } catch {
+      // 検索エラーは無視（もう一度押せば再取得する）
+    } finally {
+      setIsSearchingMore(false);
+    }
+  }, [teamSearchNextOffset, isSearchingMore, teamSearchQuery, currentTeam]);
+
+  const selectTeam = (result: TeamSearchResult) => {
+    setToTeamId(result.team_id);
+    setToTeamName(result.team.name);
     setTeamSearchQuery("");
     setShowSearchResults(false);
   };
@@ -308,25 +339,32 @@ function TeamMessagesContent() {
                   )}
                   {showSearchResults && teamSearchResults.length > 0 && (
                     <div className="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg">
-                      {teamSearchResults.map((tp) => {
-                        const team = (tp as unknown as { teams?: { name: string; region?: string } }).teams;
-                        return (
-                          <button
-                            key={tp.team_id}
-                            onClick={() => selectTeam(tp)}
-                            className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100"
-                          >
-                            <span className="font-medium text-gray-900">{team?.name ?? tp.team_id}</span>
-                            {team?.region && (
-                              <span className="ml-2 text-xs text-gray-500">{team.region}</span>
-                            )}
-                          </button>
-                        );
-                      })}
+                      {teamSearchResults.map((tp) => (
+                        <button
+                          key={tp.team_id}
+                          onClick={() => selectTeam(tp)}
+                          className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100"
+                        >
+                          <span className="font-medium text-gray-900">{tp.team.name}</span>
+                          {tp.team.region && (
+                            <span className="ml-2 text-xs text-gray-500">{tp.team.region}</span>
+                          )}
+                        </button>
+                      ))}
+                      {teamSearchNextOffset !== null && (
+                        <button
+                          type="button"
+                          onClick={handleTeamSearchMore}
+                          disabled={isSearchingMore}
+                          className="w-full border-t border-gray-100 px-3 py-2 text-center text-xs font-medium text-green-700 hover:bg-gray-50 disabled:opacity-50"
+                        >
+                          {isSearchingMore ? "読み込み中..." : "もっと見る"}
+                        </button>
+                      )}
                     </div>
                   )}
                   {showSearchResults && teamSearchResults.length === 0 && teamSearchQuery.trim() && !isSearching && (
-                    <p className="mt-1 text-xs text-gray-400">該当するチームが見つかりません</p>
+                    <p className="mt-1 text-xs text-gray-400">該当するチームが見つかりませんでした</p>
                   )}
                 </div>
               )}

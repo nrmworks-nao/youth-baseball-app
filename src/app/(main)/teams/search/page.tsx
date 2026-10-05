@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Heart } from "lucide-react";
@@ -22,7 +22,17 @@ import {
 } from "@/lib/supabase/queries/inter-team";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import type { TeamProfile } from "@/types";
+import type { TeamProfile, TeamSearchResult } from "@/types";
+
+/** 検索結果・お気に入りのカードに出すチーム（検索 API の結果か、お気に入りのプロフィール） */
+type TeamCardProfile = TeamSearchResult | TeamProfile;
+
+/** 検索した時点の条件（「もっと見る」は入力欄を書き換えた後でも、この条件で続きを取得する） */
+interface SearchCriteria {
+  keyword?: string;
+  region?: string;
+  league?: string;
+}
 
 const PREFECTURES = [
   '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
@@ -42,15 +52,22 @@ export default function TeamSearchPage() {
   const [keyword, setKeyword] = useState("");
   const [region, setRegion] = useState("");
   const [league, setLeague] = useState("");
-  const [results, setResults] = useState<TeamProfile[]>([]);
+  const [results, setResults] = useState<TeamSearchResult[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [criteria, setCriteria] = useState<SearchCriteria>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  // 連続して検索したとき、古い検索の結果で上書きしないための番号
+  const searchSeqRef = useRef(0);
 
   // お気に入り関連state
   const [userId, setUserId] = useState<string | null>(null);
   const [favoriteTeamIds, setFavoriteTeamIds] = useState<Set<string>>(new Set());
-  const [favoriteProfiles, setFavoriteProfiles] = useState<TeamProfile[]>([]);
+  const [favoriteProfiles, setFavoriteProfiles] = useState<TeamCardProfile[]>([]);
   const [togglingFavorite, setTogglingFavorite] = useState<Set<string>>(new Set());
 
   // ユーザーID取得 & お気に入り初期読み込み
@@ -75,22 +92,54 @@ export default function TeamSearchPage() {
   }, []);
 
   const handleSearch = useCallback(async () => {
+    const seq = ++searchSeqRef.current;
+    const nextCriteria: SearchCriteria = {
+      keyword: keyword.trim() || undefined,
+      region: region || undefined,
+      league: league || undefined,
+    };
     setIsLoading(true);
     setError(null);
+    setLoadMoreError(null);
     try {
-      const data = await searchTeams({
-        keyword: keyword.trim() || undefined,
-        region: region || undefined,
-        league: league || undefined,
-      });
-      setResults(data);
+      const page = await searchTeams(nextCriteria);
+      if (seq !== searchSeqRef.current) return;
+      setCriteria(nextCriteria);
+      setResults(page.teams);
+      setTotal(page.total);
+      setNextOffset(page.nextOffset);
       setHasSearched(true);
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setError(getErrorMessage(err));
     } finally {
-      setIsLoading(false);
+      if (seq === searchSeqRef.current) setIsLoading(false);
     }
   }, [keyword, region, league]);
+
+  // 「もっと見る」: 前回の検索条件で続きを取得して末尾に追加する
+  const handleLoadMore = useCallback(async () => {
+    if (nextOffset === null || isLoadingMore) return;
+    const seq = searchSeqRef.current;
+    setIsLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const page = await searchTeams({ ...criteria, offset: nextOffset });
+      if (seq !== searchSeqRef.current) return;
+      setResults((prev) => {
+        // 取得の合間に公開チームが増減して重なった分は除く
+        const seen = new Set(prev.map((p) => p.team_id));
+        return [...prev, ...page.teams.filter((p) => !seen.has(p.team_id))];
+      });
+      setTotal(page.total);
+      setNextOffset(page.nextOffset);
+    } catch {
+      if (seq !== searchSeqRef.current) return;
+      setLoadMoreError("続きを読み込めませんでした。もう一度お試しください。");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [criteria, nextOffset, isLoadingMore]);
 
   const handleToggleFavorite = useCallback(async (e: React.MouseEvent, teamId: string) => {
     e.preventDefault();
@@ -140,7 +189,7 @@ export default function TeamSearchPage() {
 
   const myTeamId = currentMembership?.team.id;
 
-  const renderTeamCard = (profile: TeamProfile, showFavoriteButton: boolean) => (
+  const renderTeamCard = (profile: TeamCardProfile, showFavoriteButton: boolean) => (
     <Link key={profile.team_id} href={`/teams/${profile.team_id}/profile`}>
       <Card className="p-4 transition-colors hover:bg-gray-50">
         <div className="flex items-start gap-3">
@@ -276,10 +325,33 @@ export default function TeamSearchPage() {
 
       {activeTab === "search" && !isLoading && !error && (
         <div className="space-y-2 p-4">
-          {hasSearched && (
-            <p className="text-xs text-gray-500">{results.length}チームが見つかりました</p>
+          {hasSearched && results.length === 0 && (
+            <p className="py-8 text-center text-sm text-gray-500">
+              該当するチームが見つかりませんでした
+            </p>
+          )}
+          {hasSearched && results.length > 0 && (
+            <p className="text-xs text-gray-500">
+              {total}チームが見つかりました
+              {results.length < total && `（${results.length}チームを表示中）`}
+            </p>
           )}
           {results.map((profile) => renderTeamCard(profile, true))}
+          {loadMoreError && (
+            <p role="alert" className="text-center text-xs text-red-600">
+              {loadMoreError}
+            </p>
+          )}
+          {nextOffset !== null && (
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={handleLoadMore}
+              disabled={isLoadingMore}
+            >
+              {isLoadingMore ? "読み込み中..." : "もっと見る"}
+            </Button>
+          )}
         </div>
       )}
 
