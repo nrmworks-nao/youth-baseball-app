@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（試合一覧・最新の試合結果を開始時間の新しい順に並べる）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。
+
+### Changed
+
+- **試合の並び順**（F-SCR-003、`src/lib/supabase/queries/games.ts`）: 試合一覧画面（`src/app/(main)/games/page.tsx`、`getGames`）とホームの「最新の試合結果」（`src/app/(main)/home/page.tsx`、`getRecentCompletedGames`）を、試合日の降順 → 同じ日の中では開始時間（`games.start_time`）の降順 → 登録日時（`created_at`）の降順で並べる。開始時間が未入力（NULL）の試合は、同じ日の中で開始時間のある試合より下に並ぶ（`nullsFirst: false`）。例: 2026-10-04 は 12:26 の試合が 08:00 の試合より上。これまで試合一覧は試合日だけで並べており、同じ日の試合の順番が決まっていなかった。ホームの「最新」3件（`limit`）もこの順番の先頭から選ぶため、同じ日に複数試合があれば開始時間の遅い試合が優先される
+- 並び順はクエリの order だけで決めている（両画面とも画面側の並べ替えはなく、試合一覧の種別フィルタも順番を保つ）。ベストプレー登録フォームの試合候補（`src/app/(main)/kids/best-plays/page.tsx`）は `getGames` の結果を試合日だけで安定ソートしているため、同じ日の試合はこの変更で開始時間の降順になる
+
+---
+
 ## [Unreleased] - 2026-10-05（プレー種別に牽制悪送球を追加、守備経過の失策〔E〕を集計）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（`game_play_by_play.result` に CHECK 制約がないことは本番で確認済み）。ADR-0087。

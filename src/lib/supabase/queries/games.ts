@@ -17,13 +17,19 @@ function withNormalizedInningScores(game: Game): Game {
   return { ...game, inning_scores: normalizeInningScores(game.inning_scores) };
 }
 
-/** 試合一覧取得 */
+/**
+ * 試合一覧取得
+ * 並び順: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順
+ */
 export async function getGames(teamId: string) {
   const { data, error } = await supabase
     .from("games")
     .select("*")
     .eq("team_id", teamId)
-    .order("game_date", { ascending: false });
+    .order("game_date", { ascending: false })
+    .order("start_time", { ascending: false, nullsFirst: false })
+    // 同じ日時の試合の並びを安定させる
+    .order("created_at", { ascending: false });
   if (error) throw error;
   return (data as Game[]).map(withNormalizedInningScores);
 }
@@ -82,7 +88,11 @@ export async function getInProgressGames(teamId: string): Promise<LiveGameSummar
   }));
 }
 
-/** 最新の完了試合（status = completed）を試合日の降順で取得する（ダッシュボード用） */
+/**
+ * 最新の完了試合（status = completed）を取得する（ダッシュボード用）
+ * 並び順は試合一覧（getGames）と同じ: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順。
+ * limit はこの順番の先頭から適用されるため、同日に複数試合があれば開始時間の遅い試合が「最新」になる。
+ */
 export async function getRecentCompletedGames(
   teamId: string,
   limit = 3
@@ -93,7 +103,8 @@ export async function getRecentCompletedGames(
     .eq("team_id", teamId)
     .eq("status", "completed")
     .order("game_date", { ascending: false })
-    // 同日に複数試合がある場合の並びを安定させる
+    .order("start_time", { ascending: false, nullsFirst: false })
+    // 同じ日時の試合の並びを安定させる
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
