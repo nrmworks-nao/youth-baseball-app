@@ -22,6 +22,7 @@
 - **UI**: shadcn/ui + Tailwind CSS 4
 - **グラフ**: Recharts
 - **LINE連携**: LINE LIFF SDK + Messaging API
+- **テスト**: Vitest（`npm test`）
 - **デプロイ**: Vercel
 
 ## セットアップ
@@ -141,6 +142,7 @@ npm run dev          # 開発サーバー起動
 npm run build        # 本番ビルド
 npm run start        # 本番サーバー起動
 npm run lint         # ESLint 実行
+npm test             # 単体テスト（Vitest）実行
 npm run format       # Prettier でフォーマット
 npm run format:check # フォーマットチェック
 ```

@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（連絡・イベントの LINE 共有ボタン、イベント編集で場所を空にできない問題の修正）
+
+> `main` 直接コミット。LINE 共有ボタン（`61f2d4a`）・場所の不具合修正・連絡の修正時の共有ボタンは別々にコミットする。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。ADR-0084。
+
+### Added
+
+- **連絡・イベントの追加／修正後に「LINEで共有」ダイアログを表示**（F-COM-001・F-CAL-001、`61f2d4a`）: LINE Bot は使わず、LINE の URL スキーム（`https://line.me/R/share?text=`）で投稿者本人の LINE からグループなどへ手動で送る。既存の LINE Bot 通知・アプリ内通知・Web Push は変えていない
+  - 共有ダイアログ（`src/components/features/share/line-share-dialog.tsx`）: 共有する本文のプレビュー、「LINEで共有」（新しいタブ／LINE アプリで開く）、「本文をコピー」（PC で LINE アプリが開かない場合の代わり。コピーしたら「コピーしました」と表示）、「閉じる」。閉じると、これまでの成功時の動作（画面遷移・モーダルを閉じる）を行う
+  - 本文の組み立て（`src/lib/line/share.ts`）: `buildLineShareUrl`（本文を `encodeURIComponent`）、`formatPostShareText`（チーム名・「【連絡】タイトル」・本文の先頭100文字〔超えたら「…」。絵文字を途中で切らない〕・「投稿者：〇〇」・投稿の詳細ページ URL）、`formatEventShareText`（追加時は「【予定】イベント名」・日時・集合時間・場所・詳細ページ URL、修正時は「【予定変更】イベント名」と変わった項目ごとに「項目名：変更前 → 変更後」）。URL は `window.location.origin` を基準にし、日時はイベント詳細ページと同じ表記（JST。終日は「（終日）」、練習なしは日付のみ、終了未定は「09:00〜未定」）
+  - 表示する条件: 連絡は投稿したとき（`posts/create`）。イベントは作成したとき（カレンダーからの作成・詳細ページの「複製」。画像のアップロードに失敗した場合は共有ダイアログを閉じると失敗の表示に戻る）と、編集で `start_at`・`end_at`・`meeting_time`・`location` のいずれかが変わったとき（`getEventShareChanges`）。日時は時刻の値で比べ（`+00:00` と `+09:00` の表記の違いは変更にしない）、場所は前後の空白を除いて比べる。開始・終了の変更は「日時」の1行にまとめ、集合時間は時刻が同じで日付だけ変わった場合に日付を添える。空の値は「なし」
+  - 投稿者名は `users.display_name`（`getProfile`）、取得に失敗したら認証情報の表示名
+  - チーム間の練習試合の承認でサーバー側が自動登録する予定（`/api/inter-team/calendar`）は、操作する画面がないため対象外
+  - **単体テストの仕組みを追加**: Vitest 3（`vitest.config.ts`、`@/` の別名に対応）と `npm test`（`vitest run`）。`src/lib/line/share.test.ts` に本文の切り詰め・変更項目の行・URL エンコード・変更判定のテスト。Vitest 4 / 5 は npm の依存解決のエラー（`@types/node` 20 との peer 依存・`edgesOut`）で入らなかったため 3 にした
+- **連絡の修正時にも「LINEで共有」ダイアログを表示**（F-COM-001、`src/app/(main)/posts/[postId]/edit/page.tsx`）: 更新に成功したら表示し、閉じると投稿詳細へ移動する（従来の遷移先）。本文は「【連絡（更新）】タイトル」・本文の先頭100文字・「更新者：〇〇」・詳細ページ URL（`formatPostShareText` の `mode: "update"`。追加時の形式は変えていない）。更新者名は追加時と同じく `getProfile`、失敗したら認証情報の表示名
+
+### Fixed
+
+- **イベント編集で場所を空にして保存しても元の場所が残っていた**（F-CAL-001、`src/app/(main)/calendar/[eventId]/page.tsx`）: 編集モーダルが空欄の場所を `undefined` で送っていたため、`update` の対象から列が外れて DB の値が変わらなかった。空欄（空白のみを含む）は `null` を送るようにした（`updateEvent` の `location` の型も `string | null` に）。共有ダイアログでは「場所：変更前 → なし」と表示される
+  - 既知の課題: 同じ編集モーダルの「メモ」（`description`）も空欄を `undefined` で送っており、メモを消して保存しても元の内容が残る（今回は修正していない）
+
+### 確認
+
+- `npx tsc --noEmit`・`npm run lint`・`npm run build`・`npm test`（21件）が通ることを確認
+- 実際の通知送信・LINE の共有 URL を開く操作・画面での確認はしていない（ユーザーの指示）
+
+---
+
 ## [Unreleased] - 2026-10-05（実況中継のカウント保存・走塁モーダル・スコアシートの WP 表示）
 
 > `main` 直接コミット。修正1〜3（カウント保存値の丸め・案内文の色・ボタンの文言）と修正4（スコアシートの WP 表示）は別々にコミットする。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。2026-10-04 第4弾の既知の課題（レビューの Suggestion）の解消。
