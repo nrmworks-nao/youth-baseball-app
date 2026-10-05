@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-05（招待コードからのチーム検索・他チームの基本情報・公開ページのデータを service role で取得〔F-AUTH-003 / F-INTER-001〜004 / F-SCR-005〕。2 のディレクトリ構成に `supabase/public-team.ts`・`utils/public-game-view.ts`・`constants/public-page.ts`、3.2 の「招待リンクからの参加・ログイン」に招待コードの API、「試合速報・結果共有」を全件 service role と個人成績の設定で書き換え、「チーム間連携の他チームの基本情報」を追加、4 の `teams`、5 に `20261005000001`・`20261005000002`、7.4・9 を更新。ADR-0080）。前回更新 2026-10-04 第5弾（交代選手の打順・取消時の得点〔F-SCR-004〕と公開ページの選手名〔F-SCR-005〕。2 のディレクトリ構成に `supabase/public-game.ts`・`utils/public-player.ts`、3.2 の「リアルタイムスコアブック入力」に交代の打順・取消の得点・共有と通知、「試合速報・結果共有」をサーバー側の取得（service role）と表示条件に書き換え、4 の `teams` に公開設定3列の既定値、`players` の anon、5 に `20261004000005_public_page_settings_and_player_names.sql`、7.4 を更新。ADR-0079）。前回更新 2026-10-04 第4弾（実況中継の打順・カウント表示と暴投による進塁〔F-SCR-004 / F-SCR-005〕。2 のディレクトリ構成に `components/features/scorebook/wild-pitch-advance-form.tsx`・`scorebook/live-scoreboard.ts`、3.2 の「リアルタイムスコアブック入力」にカウントの保存と暴投進塁、「試合速報・結果共有」に列名の正規化、「ホーム（ダッシュボード）の試合セクション」にライブスコアボード、4 の `games` に `live_balls` / `live_strikes`、5 に `20261004000004_games_live_count.sql` を追記。ADR-0078）。前回更新 2026-10-04 第2弾（選手の課題の編集・削除とサイト管理者の権限〔F-STAT-006〕、成長ダッシュボードの身体測定・体力測定カード〔F-STAT-005〕。2 のディレクトリ構成に `measurements/latest-body-measurement-card.tsx`・`latest-fitness-score-card.tsx`・`utils/fitness-score.ts`、3.2 の課題のフローに編集・削除とサイト管理者、「成長ダッシュボードの測定結果カード」、4 の `players` に `sex` と anon の列単位の権限、`player_tasks` に `updated_at` と編集・削除ポリシー・トリガ、5 に `20261004000002`・`20261004000003`、7.2・7.4 を更新。ADR-0076・ADR-0077）。前回更新 2026-10-04（選手の課題〔F-STAT-006〕。2 のディレクトリ構成に `players/[playerId]/tasks/`・`components/features/player-tasks/`・`queries/player-tasks.ts`・`utils/player-tasks.ts`、3.2 に「選手の課題の閲覧・登録・クリア」、4 に `player_tasks` / `player_task_comments`、5 に `20261004000001_player_tasks.sql`、7.2 に `is_admin` を含めない権限の例外、7.4 に課題の閲覧範囲を追記。ADR-0075）。前回更新 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
+> 最終更新: 2026-10-05 第2弾（公開試合の `games` もサーバー側だけで取得し `games_select_public` を削除、公開ページの幅を `max-w-2xl` に、チーム検索をサーバー側の絞り込み・50件ずつに、チーム名の取得失敗時も一覧を表示〔F-SCR-005 / F-INTER-002〜004〕。2 のディレクトリ構成に `api/teams/search`・`constants/team-search.ts`・`utils/postgrest-filter.ts`・`components/features/inter-team/`、3.2 の「試合速報・結果共有」「チーム間連携の他チームの基本情報」、4 の `games`、5 に `20261005000003`・`20261005000004`、7.4 を更新。ADR-0082・ADR-0083）。前回更新 2026-10-05（招待コードからのチーム検索・他チームの基本情報・公開ページのデータを service role で取得〔F-AUTH-003 / F-INTER-001〜004 / F-SCR-005〕。2 のディレクトリ構成に `supabase/public-team.ts`・`utils/public-game-view.ts`・`constants/public-page.ts`、3.2 の「招待リンクからの参加・ログイン」に招待コードの API、「試合速報・結果共有」を全件 service role と個人成績の設定で書き換え、「チーム間連携の他チームの基本情報」を追加、4 の `teams`、5 に `20261005000001`・`20261005000002`、7.4・9 を更新。ADR-0080）。前回更新 2026-10-04 第5弾（交代選手の打順・取消時の得点〔F-SCR-004〕と公開ページの選手名〔F-SCR-005〕。2 のディレクトリ構成に `supabase/public-game.ts`・`utils/public-player.ts`、3.2 の「リアルタイムスコアブック入力」に交代の打順・取消の得点・共有と通知、「試合速報・結果共有」をサーバー側の取得（service role）と表示条件に書き換え、4 の `teams` に公開設定3列の既定値、`players` の anon、5 に `20261004000005_public_page_settings_and_player_names.sql`、7.4 を更新。ADR-0079）。前回更新 2026-10-04 第4弾（実況中継の打順・カウント表示と暴投による進塁〔F-SCR-004 / F-SCR-005〕。2 のディレクトリ構成に `components/features/scorebook/wild-pitch-advance-form.tsx`・`scorebook/live-scoreboard.ts`、3.2 の「リアルタイムスコアブック入力」にカウントの保存と暴投進塁、「試合速報・結果共有」に列名の正規化、「ホーム（ダッシュボード）の試合セクション」にライブスコアボード、4 の `games` に `live_balls` / `live_strikes`、5 に `20261004000004_games_live_count.sql` を追記。ADR-0078）。前回更新 2026-10-04 第2弾（選手の課題の編集・削除とサイト管理者の権限〔F-STAT-006〕、成長ダッシュボードの身体測定・体力測定カード〔F-STAT-005〕。2 のディレクトリ構成に `measurements/latest-body-measurement-card.tsx`・`latest-fitness-score-card.tsx`・`utils/fitness-score.ts`、3.2 の課題のフローに編集・削除とサイト管理者、「成長ダッシュボードの測定結果カード」、4 の `players` に `sex` と anon の列単位の権限、`player_tasks` に `updated_at` と編集・削除ポリシー・トリガ、5 に `20261004000002`・`20261004000003`、7.2・7.4 を更新。ADR-0076・ADR-0077）。前回更新 2026-10-04（選手の課題〔F-STAT-006〕。2 のディレクトリ構成に `players/[playerId]/tasks/`・`components/features/player-tasks/`・`queries/player-tasks.ts`・`utils/player-tasks.ts`、3.2 に「選手の課題の閲覧・登録・クリア」、4 に `player_tasks` / `player_task_comments`、5 に `20261004000001_player_tasks.sql`、7.2 に `is_admin` を含めない権限の例外、7.4 に課題の閲覧範囲を追記。ADR-0075）。前回更新 2026-09-29 第4弾（マイ選手カードを1画面に収まる大きさに。3.2「マイ選手カードの写真・画像化・共有」にカードの幅の決め方と画像化の倍率を追記。ADR-0074 の注記）。前回更新 2026-09-29 第3弾（マイ選手カードのカード写真に切り抜き画面 `ImageCropper`〔2:3〕を使うようにした。2 の `utils/card-image-crop.ts` を `card-image-resize.ts` に置き換え、3.2「マイ選手カードの写真・画像化・共有」の流れを更新。ADR-0074 の注記）。前回更新 2026-09-29 第2弾（マイ選手カードの縦長トレーディングカード化。1 に `html-to-image`、2 のディレクトリ構成に `components/features/kids/` の新ファイルと `utils/card-image-crop.ts`・`player-card-measurements.ts`・`player-card-export.ts`、3.2 に「マイ選手カードの写真・画像化・共有」、4 の `players` に `card_image_url`、5 に `20260928000007_players_card_image_url.sql`、6 の `avatars` にカード写真のパス、7.4 にカード画像の共有方針を追記。ADR-0074）。前回更新 2026-09-29（身体測定・体力測定の修正・削除と体力測定の7種目表示。2 のディレクトリ構成に `components/features/measurements/` と `utils/fitness-fields.ts`・`fitness-records.ts`・`measurement-errors.ts`・`measurement-input.ts` を追記、4 の `player_measurements` / `player_fitness_records` に RLS を追記、5 に `20260928000006_player_measurements_update_delete_policies.sql`、7.2 に測定の書き込みポリシーの方針を追記。ADR-0073）。前回更新 2026-09-28 第8弾（予定の地図リンク・終了時間「未定」・出欠締切の廃止。2 のディレクトリ構成に `utils/event-time.ts`・`utils/map-link.ts` と `components/features/calendar/` の新しいコンポーネントを追記、4 の `events` に `location_map_url` / `meeting_place_map_url`・`end_at` の NULL の意味・`rsvp_deadline` の廃止を追記、5 に `20260928000005_events_map_urls_and_deadline.sql`。ADR-0072）
 
 ---
 
@@ -74,7 +74,7 @@ youth-baseball-app/
 │   │   │   │   ├── games/[gameId]/  # 公開試合データ（getPublicGameData。公開・進行中/終了・チームの公開ページ有効のときだけ返す）
 │   │   │   │   └── teams/[teamId]/  # 公開チームデータ（チーム設定は service role）
 │   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
-│   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians, members/approve, members/reject, members/profile)
+│   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians, members/approve, members/reject, members/profile, invite/[code], basic-info〔他チームの基本情報。200件まで〕, search〔公開チーム検索。team_search_directory を絞り込み 50件ずつ、ADR-0083〕)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
 │   │   │   └── webhooks/        # LINE Webhook受信
 │   │   └── page.tsx             # ルートリダイレクト
@@ -87,6 +87,7 @@ youth-baseball-app/
 │   │       ├── auth/            # 招待・ログインの案内（member-login-notice.tsx・next-login-guide.tsx〔ADR-0064〕、pending-approval-notice.tsx〔招待ページと /pending 共通の承認待ち表示、ADR-0066〕）
 │   │       ├── calendar/        # イベント作成/複製モーダル（create-event-modal.tsx、F-CAL-001）、種別バッジ（event-type-badge.tsx〔EVENT_TYPE_COLORS。カレンダー・ホーム・詳細で共用〕）、地図リンクの入力欄（map-url-field.tsx）・詳細の地図アイコン（map-link-icon.tsx）・場所名・集合場所名の地図リンク（map-name-link.tsx〔MapNameLink。ホーム「直近の予定」とカレンダーのリストで共用、第10弾・第11弾〕）、作成時の添付画像の選択（pending-attachment-picker.tsx）。ADR-0072
 │   │       ├── charts/          # グラフコンポーネント
+│   │       ├── inter-team/      # チーム間連携（team-names-warning.tsx〔相手チーム名の一部を読み込めなかったときのお知らせと再読み込み、ADR-0083〕）
 │   │       ├── kids/            # キッズ機能（PlayerCard.tsx〔図鑑のカード〕、trading-player-card.tsx〔マイ選手カードの縦長トレーディングカード、ADR-0074〕、card-rank-config.ts〔ランク別の見た目 RANK_CONFIG。両カードで共用〕等）
 │   │       ├── members/         # 保護者-選手紐づけUI（guardian-links.tsx、F-AUTH-005/009）
 │   │       ├── measurements/    # 身体測定・体力測定（F-STAT-001/002、ADR-0073）: 入力フォーム（measurement-form.tsx・fitness-record-form.tsx〔新規記録と修正で共用〕）、削除の確認（delete-record-dialog.tsx）、履歴の行（record-history-row.tsx〔修正できる人だけ押せる行〕）、体力測定の最新結果（fitness-latest-grid.tsx〔7種目・4列×2行〕）・推移グラフ（fitness-trend-charts.tsx）・履歴（fitness-history-table.tsx〔7列・表の中だけ横スクロール〕）、成長ダッシュボードの最新結果カード（latest-body-measurement-card.tsx〔身長・体重〕・latest-fitness-score-card.tsx〔新体力テスト得点のレーダーチャートと記録・得点〕。F-STAT-005、ADR-0077）
@@ -133,14 +134,14 @@ youth-baseball-app/
 │   │   ├── gemini/              # Gemini API クライアント・プロンプト
 │   │   │   ├── client.ts        # REST APIクライアント（callGemini・fetchImageAsBase64）
 │   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
-│   │   ├── constants/           # 定数（baseball.ts〔守備位置〕、game-labels.ts〔試合種別・勝敗の表示ラベル〕、public-page.ts〔公開ページ3画面の共通コンテナ PUBLIC_PAGE_CONTAINER_CLASS〕）
+│   │   ├── constants/           # 定数（baseball.ts〔守備位置〕、game-labels.ts〔試合種別・勝敗の表示ラベル〕、public-page.ts〔公開ページ3画面の共通コンテナ PUBLIC_PAGE_CONTAINER_CLASS。max-w-2xl〕、team-search.ts〔チーム検索の1回の件数 TEAM_SEARCH_PAGE_SIZE〔50〕・検索語の上限・basic-info の1回の件数 TEAM_BASIC_INFO_MAX_IDS〔200〕・表示文言 TEAM_NAME_UNAVAILABLE_LABEL、ADR-0083〕）
 │   │   ├── scorebook/           # スコアブックゲームエンジン（F-SCR-004）
 │   │   │   ├── game-engine.ts   # 試合状態管理（React非依存の純粋関数。暴投進塁 recordWildPitchAdvances、カウント復元 restoreLiveCount を含む）
 │   │   │   ├── live-scoreboard.ts # ホームのライブスコアボードの表示内容（buildLiveScoreboard。打順・カウント・直近のプレー）
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -715,7 +716,7 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → /public/games/[gameId]（試合結果公開ページ・OGP・LINE共有。Server Component）
     → getPublicGameData を直接呼ぶ（React の cache() で generateMetadata と本体の取得を1回に）
   GET /api/public/games/[gameId]・結果ページ・ライブ速報の OGP の共通処理: src/lib/supabase/public-game.ts（getPublicGameData。すべて service role）
-    1. games: is_public = true かつ status IN (in_progress, completed)
+    1. games: is_public = true かつ status IN (in_progress, completed)。列は公開ページが使う12列だけを取得
     2. teams: public_page_enabled = true でなければ 404。show_player_names / show_player_stats を読む
     3. game_lineups / player_game_stats / game_play_by_play（相手打席は除く）
     4. players: 返す出場登録の選手だけ、列は id, name, number
@@ -730,11 +731,14 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → getPublicTeamData を直接呼ぶ（GET /api/public/teams/[teamId] と共通。src/lib/supabase/public-team.ts）
       → teams（service role）: public_page_enabled = true でなければ 404。返すのは名前・地域・ロゴのみ
       → games（service role）: is_public = true かつ completed、新しい順に20件
-  3画面ともヘッダーと本文を PUBLIC_PAGE_CONTAINER_CLASS（mx-auto w-full max-w-md px-4）に入れて中央揃え
+  → /public/games/[gameId]/live（ライブ速報ページ）: サーバー側で getPublicGameData を呼び、null なら 404、
+    終了済みなら結果ページへ redirect。30秒ごとの更新はクライアントから GET /api/public/games/[gameId]
+  3画面ともヘッダーと本文を PUBLIC_PAGE_CONTAINER_CLASS（mx-auto w-full max-w-2xl px-4）に入れて中央揃え
+    （7回までのスコアシートはカード内に収まる。超える分はセクション内で横スクロール）
 
-未ログイン（anon）で players / teams / game_lineups / player_game_stats / game_play_by_play を読めるポリシーは置かない
+未ログイン（anon）で games / players / teams / game_lineups / player_game_stats / game_play_by_play を読めるポリシーは置かない
 （players_select_public・teams_select_public は 20261004000005、lineups_select_public・stats_select_public・pbp_select_public は
- 20261005000002 で削除。games の公開ポリシーは残す。ADR-0079 / ADR-0080）
+ 20261005000002、games_select_public・games_select_public_live は 20261005000003 で削除。ADR-0079 / ADR-0080 / ADR-0083）
 
 チームメンバー（認証済み）
   → /games/[gameId] の「共有」ボタン、ライブ入力の「速報を共有する」
@@ -743,15 +747,24 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → 設定画面: 公開ページ・選手名を表示・個人成績を表示（teams の3列。既定値はすべて false）
 ```
 
-#### チーム間連携の他チームの基本情報（F-INTER-001〜004、ADR-0080）
+#### チーム間連携の他チームの基本情報（F-INTER-001〜004、ADR-0080 / ADR-0083）
 
 ```
-チーム検索・チームプロフィール・お気に入り・チーム間メッセージ・練習試合（src/lib/supabase/queries/inter-team.ts）
+チーム検索・メッセージの宛先検索・練習試合の相手チームの候補（searchTeams）
+  → GET /api/teams/search?keyword=&region=&league=&excludeTeamId=&offset=（Bearer、service role）
+    → team_search_directory（team_profiles.is_public = true と teams の結合ビュー。anon / authenticated は権限なし）
+      キーワード: or(name / introduction / home_ground の ilike)。LIKE の特殊文字をエスケープし、値はダブルクォートで囲む
+      地域: like 前方一致、リーグ: eq、並び順: name, team_id、range で最大50件、count: exact
+    → { teams, total, hasMore, nextOffset }。画面は「もっと見る」で nextOffset を渡して続きを取得
+
+チームプロフィール・お気に入り・チーム間メッセージ・練習試合（src/lib/supabase/queries/inter-team.ts）
   → team_profiles / inter_team_messages / match_requests はユーザーのクライアント（RLS）で取得
-  → 他チームの id・名前・地域・リーグ・ロゴ: POST /api/teams/basic-info（Bearer、service role）
+  → 他チームの id・名前・地域・リーグ・ロゴ: POST /api/teams/basic-info（Bearer、service role。1回200件まで、超える分は分けて呼ぶ）
     → 返すのは、本人が所属（承認待ち・退団済みを含む）・チームプロフィールを公開（team_profiles.is_public）・
       本人の在籍チームとメッセージ／練習試合の申し込みをやり取りしている、のいずれかに当たるチームだけ
     → メッセージ・練習試合の一覧は from_team / to_team に名前だけを付ける（teams の埋め込みは使わない）
+    → 名前の取得に失敗しても一覧は返す（WithTeamNames.teamNamesFailed）。画面は「チーム名を取得できませんでした」と
+      「一部のチーム名を読み込めませんでした」＋再読み込み（reloadTeamNames。チーム名だけを取り直す）
   ※ teams の SELECT は teams_select_member（所属チームのみ）。RLS は広げない（行単位のため招待コードなど全列が見える）
 ```
 
@@ -959,7 +972,7 @@ DB 側の表記ゆれ解消:
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕・live_balls・live_strikes〔進行中の打席のカウント。SMALLINT NOT NULL 既定値 0、CHECK 0〜3 / 0〜2〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約） | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕・live_balls・live_strikes〔進行中の打席のカウント。SMALLINT NOT NULL 既定値 0、CHECK 0〜3 / 0〜2〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約）。SELECT はチームメンバーの `games_select_team` だけ（未ログイン向けの公開ポリシーは `20261005000003` で削除。公開ページは service role で取得、ADR-0083） | Phase 3 |
 | `game_lineups` | 試合スタメン・打順 | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
 | `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等）。**自チームの攻撃のみ**を記録し、相手チームの得点は `games.inning_scores` 側で管理する（ADR-0043）。列名は本番の実スキーマが正で TypeScript 型と異なる（ADR-0044） | Phase 3 追加 |
@@ -1066,7 +1079,7 @@ DB 側の表記ゆれ解消:
 | `20260901000006_games_game_type_normalize_and_check.sql` | `games.game_type` の非正規値を正規化（`'practice_game'` → `'practice'`、`'official'` → `'tournament'`）し、`games_game_type_check` を追加。種別バッジが空になり「練習試合」フィルタに一致しない不具合の修正（冪等）。**本番適用済み（2026-09-01）** |
 | `20260901000007_player_fitness_records_unique.sql` | `player_fitness_records` に `(player_id, measured_at)` の一意制約を追加（体力測定の一括入力 API が `ON CONFLICT` の UPSERT で種目カラムのみ上書きするために必須）。重複行は `updated_at` の新しいものを残して事前削除（本番は重複0件を確認済み）。**本番適用済み（2026-09-01）** |
 | `20260901000008_event_attendances_can_help_setup.sql` | `event_attendances.can_help_setup`（準備・積込みの手伝い可否、BOOLEAN DEFAULT false）を追加。既存の行レベル RLS がそのまま適用されるためポリシー変更なし。**本番適用済み（2026-09-01）** |
-| `20260906000001_games_start_time.sql` | `games.start_time`（TIME・NULL 許容）を追加。試合作成・編集画面の `<input type="time">` から保存し、試合詳細・ダッシュボードで表示する。RLS は列単位の制御ができないため、公開試合では `games_select_public` / `games_select_public_live` 経由で anon にも露出する（開始時刻は個人情報ではないと判断）。デフォルト値・CHECK 制約なし（冪等）。**本番適用済み（2026-09-06）** |
+| `20260906000001_games_start_time.sql` | `games.start_time`（TIME・NULL 許容）を追加。試合作成・編集画面の `<input type="time">` から保存し、試合詳細・ダッシュボードで表示する。RLS は列単位の制御ができないため、公開試合では `games_select_public` / `games_select_public_live` 経由で anon にも露出する（開始時刻は個人情報ではないと判断）。※ 両ポリシーは `20261005000003` で削除し、anon からは読めない。デフォルト値・CHECK 制約なし（冪等）。**本番適用済み（2026-09-06）** |
 | `20260906000002_fix_pbp_write_policies_admin.sql` | `game_play_by_play` / `game_substitutions` の INSERT / UPDATE / DELETE を `is_active AND (permission_group IN ('director','coach') OR is_admin)` に統一（UI の `canManageScorebook` と一致させ、`parent` + `is_admin` のプレー登録が 42501／403 で失敗していた不具合を修正）。あわせて `game_id` が指す `games.team_id` と行の `team_id` の一致を EXISTS で要求し、他チームの試合へのプレー行注入を遮断（ADR-0046）。UPDATE は USING と同一の WITH CHECK を明示、全ポリシーに `TO authenticated`。`games_insert` / `games_update` も同じ主体条件で作り直して本番と一致させた（`games_delete` は変更なし）。旧名（`pbp_insert` 等）・新名の双方を DROP してから作成する冪等スタイル。**本番適用済み（2026-09-06、ロールバック付きトライアルで検証のうえ適用）** |
 | `20260907000001_games_live_position.sql` | `games.live_inning`（INTEGER）/ `live_half`（TEXT、CHECK: NULL / top / bottom）を追加。ライブスコア入力中の現在の半イニングを得点欄と同じタイミングで保存し（開始時に1回表、終了時に NULL）、再開時にプレー記録より進んでいる場合の復元元にする（相手の攻撃終了はプレー記録に残らないため）。RLS 変更なし。**本番適用済み（2026-09-07）** |
 | `20260907000002_fix_games_delete_policy.sql` | `games_delete` を `is_active AND (director / coach OR is_admin)`、`TO authenticated` に修正（`games_insert` / `games_update` と同条件）。試合詳細画面の削除機能の前提。`games` を参照する外部キーは CASCADE / SET NULL がリポジトリ定義どおりであることを本番で確認したため変更なし。**本番適用済み（2026-09-07、ロールバック付きトライアルで検証）** |
@@ -1100,6 +1113,8 @@ DB 側の表記ゆれ解消:
 | `20261004000005_public_page_settings_and_player_names.sql` | 公開ページの設定列と選手名（F-SCR-005、ADR-0079）。`teams` に `public_page_enabled` / `show_player_names` / `show_player_stats`（BOOLEAN NOT NULL DEFAULT false）を `ADD COLUMN IF NOT EXISTS` で追加し（本番には3列が無かった）、列が既にある環境も `ALTER COLUMN ... SET DEFAULT false` で既定値をそろえる（既存行の値は変えない）。`players_select_public`・`teams_select_public` を `DROP POLICY IF EXISTS` で削除（本番には無かった）。anon の `players` の列 GRANT（`20261004000003`）は変更しない。冪等（ローカルの PostgreSQL 16 で、本番相当〔3列・2ポリシーなし〕とリポジトリ相当〔あり〕の両方に2回適用を確認）。**本番は push 前に適用する**。適用後、既存の公開試合は各チームが設定画面で公開ページをオンにするまで 404 になる |
 | `20261005000001_drop_teams_select_by_invite_code.sql` | 誰でも全チームの全列（招待コードを含む）を読めた `teams_select_by_invite_code` を `DROP POLICY IF EXISTS` で削除（F-AUTH-003、ADR-0080）。招待コードからの検索は `/api/teams/invite/[code]`、他チームの基本情報は `/api/teams/basic-info`（どちらも service role）。`20260330100001` の同ポリシーはコメント化。削除系のため、push → Vercel のデプロイ完了（READY）確認 → 適用の順で反映した（ADR-0082） |
 | `20261005000002_drop_public_game_detail_policies.sql` | 公開試合の出場登録・選手成績・プレー記録を anon で読めた `lineups_select_public` / `stats_select_public` / `pbp_select_public` を削除（F-SCR-005、ADR-0080。本番で anon から `player_game_stats` 18行・`game_play_by_play` 23行が読めていた）。公開ページのデータは公開試合 API が service role で取得する。`games` の公開ポリシーは変更しない。`20260502000006` には削除の注記を追記。適用の順は上と同じ（push → READY 確認 → 適用、ADR-0082） |
+| `20261005000003_drop_games_select_public.sql` | 未ログインで公開試合の全列（メモ・共有トークンなど）を読めた `games_select_public`（本番は `USING (is_public = true)`）と、リポジトリにだけある `games_select_public_live` を `DROP POLICY IF EXISTS` で削除（F-SCR-005、ADR-0083）。公開ページの試合は `public-game.ts` / `public-team.ts` が service role で取得する。`games_select_team` は変更しない。`20260502000005` / `20261005000002` には削除の注記を追記。**削除系: push → Vercel のデプロイ完了（READY）確認 → 適用**（ADR-0082） |
+| `20261005000004_team_search_directory.sql` | チーム検索用のビュー `team_search_directory`（`team_profiles.is_public = true` と `teams` の結合。id・team_id・紹介文・ホームグラウンド・活動日・人数・チーム名・地域・リーグ・ロゴだけ）を作成（F-INTER-002〜004、ADR-0083）。`security_invoker = true`、`PUBLIC` / anon / authenticated から権限を外し service_role にだけ SELECT を付与。`/api/teams/search` が読む。`CREATE OR REPLACE VIEW` で冪等。**追加系: 本番に適用してから push**（ADR-0082） |
 
 ---
 
@@ -1188,7 +1203,7 @@ DB 側の表記ゆれ解消:
 - マイ選手カード（F-KIDS-001）の写真は同じ `avatars` バケットの `{teamId}/{playerId}-card.jpg` に、canvas で描き直した JPEG（EXIF なし）として保存する。カード画像（PNG）のダウンロード・共有は端末内で作り、Web Share API のファイル共有で OS の共有シートに渡す（LIFF の shareTargetPicker や公開 URL の共有は使わない）。操作できるのはその子の保護者と管理者（`is_admin` / 副会長）だけ（ADR-0074）
 - 選手の課題（`player_tasks` / `player_task_comments`、F-STAT-006）は、在籍中の監督・コーチ・サイト管理者と、その選手に `user_children` で紐づく在籍中の保護者だけが閲覧できる（他の選手の保護者・会長・会計・チーム管理者だけの人は不可）。画面でも閲覧権限がない人には課題ボタン・セクションを出さない（ADR-0075 / ADR-0076）
 - 未ログイン（anon）が読める `players` の列は `id, name, number, position` だけ（列単位の GRANT。生年月日・写真・性別などは anon キーで REST を直接呼んでも読めない。`20261004000003`、ADR-0077）。さらに未ログイン向けの RLS `players_select_public` は `20261004000005` で削除したため（本番にはもともと無かった）、anon では1行も読めない。公開ページの選手名は公開試合 API がサーバー側（service role）で、その試合の出場登録の選手の id・名前・背番号だけを取得し、チームが選手名を表示しない設定（`teams.show_player_names = false`、既定値）なら名前を返さない（ADR-0079）
-- 招待コードからのチーム検索（`/api/teams/invite/[code]`）・他チームの基本情報（`/api/teams/basic-info`）・公開ページのデータ（`public-game.ts` / `public-team.ts`）はサーバー側（service role）で取得し、必要な列だけを返す。未ログインで `teams` を読める `teams_select_by_invite_code`（誰でも全チームの招待コードを読めた）と、出場登録・選手成績・プレー記録の公開ポリシー（個人成績を表示しない設定でも個人成績を読めた）は削除した（`20261005000001` / `20261005000002`、2026-10-05、ADR-0080）
+- 招待コードからのチーム検索（`/api/teams/invite/[code]`）・他チームの基本情報（`/api/teams/basic-info`）・公開ページのデータ（`public-game.ts` / `public-team.ts`）はサーバー側（service role）で取得し、必要な列だけを返す。未ログインで `teams` を読める `teams_select_by_invite_code`（誰でも全チームの招待コードを読めた）と、出場登録・選手成績・プレー記録の公開ポリシー（個人成績を表示しない設定でも個人成績を読めた）は削除した（`20261005000001` / `20261005000002`、2026-10-05、ADR-0080）。未ログインで公開試合の `games` の全列を読めた `games_select_public` も削除した（`20261005000003`、ADR-0083）。チーム検索はビュー `team_search_directory`（anon / authenticated は権限なし）を service role の `/api/teams/search` だけが読む
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）
 - 連絡投稿の添付画像（`post-images`）は public バケットのままのため、URL を知る第三者は閲覧できる（private 化は残課題）。子供が写り込む可能性を踏まえ、アップロード前に `stripExif` で EXIF/GPS を除去し、書き込みは在籍中かつ投稿権限のあるロールに限定して「投稿機能を持たないロールが公開URL領域に任意ファイルを設置する」経路を塞いでいる（`20260831000002`、ADR-0035）
 - 退団済みメンバー（`is_active = FALSE`）は写真の閲覧・署名URL解決からも遮断される
