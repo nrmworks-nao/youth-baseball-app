@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（詳細画面の「LINEで共有」ボタン、下部タブの「メンバー」）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。
+
+### Added
+
+- **連絡の詳細画面に「LINEで共有」ボタンを常に表示**（F-COM-001、`src/app/(main)/posts/[postId]/page.tsx`）: 投稿・修正のときに共有し忘れても後から共有できるようにした。いいね・コメント数の行の右端に置き、押すと投稿・修正後と同じ共有ダイアログ（`LineShareDialog`。本文のプレビュー・「LINEで共有」・「本文をコピー」・「閉じる」）を開く。本文は投稿時と同じ `formatPostShareText`（【連絡】・本文の先頭100文字・「投稿者：〇〇」〔投稿者の表示名〕・詳細ページ URL）
+  - 表示条件: 投稿・修正後に共有ダイアログが出る人と同じ。投稿できる人（`canPost`。チームメンバー全員）または修正できる人（`canManagePostRole`。投稿者本人・監督・チーム管理者）
+- **イベントの詳細画面に「LINEで共有」ボタンを常に表示**（F-CAL-001、`src/app/(main)/calendar/[eventId]/page.tsx`）: イベント情報カードの下端に置き、作成・編集後と同じ共有ダイアログを開く。本文は作成時と同じ `formatEventShareText` の `mode: "create"`（【予定】・日時・集合時間・場所・詳細ページ URL）
+  - 表示条件: 作成・編集と同じ `canCreateEvents`（保護者〔parent〕以外の役割とチーム管理者）
+- **モバイルの下部タブに「メンバー」を追加**（`src/app/(main)/layout.tsx`）: 並びは ホーム／カレンダー／連絡／メンバー／メニュー。遷移先はメニューの「メンバー」と同じ `/members`。メニュー側に表示条件がないため全員に表示する。アイコン（人物2人の線画）・文字の大きさ・44px のタップ領域・アクティブ判定（パスが一致、または `/members/` で始まる）は他のタブと同じ。5つでも幅 320px で1つあたり約 64px あり、一番長いラベル「カレンダー」（約 50px）も収まる計算（実機での確認はしていない）
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test`（21件）が通ることを確認
+- 画面での確認・LINE の共有 URL を開く操作の確認はしていない
+
+---
+
 ## [Unreleased] - 2026-10-05（体力測定にソフトボール投げを追加）
 
 > `main` 直接コミット。reviewer レビュー2回（#1 APPROVE_WITH_WARNINGS〔Warning 2件〕→ #2 APPROVE）。DB 変更あり（`20261005000005_add_softball_throw.sql`、本番適用済み）。ADR-0085。

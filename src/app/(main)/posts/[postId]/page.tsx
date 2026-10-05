@@ -29,6 +29,8 @@ import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { LineShareDialog } from "@/components/features/share/line-share-dialog";
+import { formatPostShareText } from "@/lib/line/share";
 
 interface PostData {
   id: string;
@@ -67,7 +69,7 @@ export default function PostDetailPage() {
   const router = useRouter();
   const postId = params.postId as string;
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { hasPermission, canPost } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
   const canViewReadStatus = hasPermission(["director", "vice_president", "coach"]);
 
   const [post, setPost] = useState<PostData | null>(null);
@@ -86,6 +88,8 @@ export default function PostDetailPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   // 拡大表示中の添付画像インデックス（null = 非表示）
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  // LINE 共有ダイアログの表示（投稿・修正後と同じ LineShareDialog を使う）
+  const [showShareDialog, setShowShareDialog] = useState(false);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -203,6 +207,10 @@ export default function PostDetailPage() {
     currentMembership?.permission_group ?? null,
     currentMembership?.is_admin ?? false
   );
+
+  // LINE 共有ボタンの表示条件: 投稿・修正後に共有ダイアログが出る人と同じ
+  // （投稿できる人 = canPost、または修正できる人 = canManagePost）
+  const canSharePost = canPost() || canManagePost;
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -329,6 +337,16 @@ export default function PostDetailPage() {
               <span className="text-sm text-gray-400">
                 コメント {comments.length}件
               </span>
+              {canSharePost && (
+                <Button
+                  variant="line"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => setShowShareDialog(true)}
+                >
+                  LINEで共有
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -438,6 +456,21 @@ export default function PostDetailPage() {
           images={post.image_urls}
           initialIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
+        />
+      )}
+
+      {/* LINE 共有ダイアログ（本文は投稿時と同じ形式） */}
+      {showShareDialog && (
+        <LineShareDialog
+          title="連絡をLINEで共有"
+          text={formatPostShareText({
+            teamName: currentTeam?.name ?? "",
+            title: post.title,
+            body: post.body,
+            authorName: post.users?.display_name ?? "",
+            postId: post.id,
+          })}
+          onClose={() => setShowShareDialog(false)}
         />
       )}
 

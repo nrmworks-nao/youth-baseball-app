@@ -786,6 +786,9 @@ export default function EventDetailPage() {
   // 複製モーダル（作成モーダルを複製元プリセット付きで開く）
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
 
+  // LINE 共有ダイアログ（作成・編集後と同じ LineShareDialog を使う）
+  const [showShareDialog, setShowShareDialog] = useState(false);
+
   // 削除確認
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -992,6 +995,15 @@ export default function EventDetailPage() {
               ))}
             </div>
           )}
+
+          {/* LINE 共有（作成・編集後に共有ダイアログが出る人 = canEdit と同じ条件で表示） */}
+          {canEdit && (
+            <div className="flex justify-end border-t border-gray-100 pt-3">
+              <Button variant="line" size="sm" onClick={() => setShowShareDialog(true)}>
+                LINEで共有
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1176,6 +1188,21 @@ export default function EventDetailPage() {
           duplicateFrom={event}
           onClose={() => setShowDuplicateModal(false)}
           onCreated={handleEventDuplicated}
+        />
+      )}
+
+      {/* LINE 共有ダイアログ（本文は作成時と同じ形式） */}
+      {showShareDialog && (
+        <LineShareDialog
+          title="イベントをLINEで共有"
+          text={formatEventShareText({
+            mode: "create",
+            teamName: currentTeam?.name ?? "",
+            eventId: event.id,
+            title: event.title,
+            event,
+          })}
+          onClose={() => setShowShareDialog(false)}
         />
       )}
 
