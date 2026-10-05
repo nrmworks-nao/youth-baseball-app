@@ -1,21 +1,25 @@
 /**
  * 公開試合（結果ページ・ライブ速報ページ）のデータ取得（サーバー側専用）
  *
- * /api/public/games/[gameId] と公開試合の結果ページ（Server Component）から呼ぶ。
+ * /api/public/games/[gameId] と公開試合の結果ページ・ライブ速報ページ（Server Component）から呼ぶ。
  * 結果ページは以前は自分の API を HTTP で呼んでいたが、本番では呼び先の URL（NEXT_PUBLIC_SITE_URL /
  * VERCEL_URL）に届かず 404 になっていたため、同じ処理を直接呼ぶ。
  *
  * - 試合が公開（is_public）かつ進行中・終了、チームの公開ページが有効（public_page_enabled）な場合のみ返す
- * - 試合・出場登録・成績・プレー記録は anon キーで取得する（公開用の RLS が同じ条件で行を絞る）
- * - チーム設定と選手（id・名前・背番号）は service role で取得する。未ログインで players / teams を
- *   読めるポリシーは置かず、選手はこの試合の出場登録（game_lineups）にいる選手だけに限る
+ * - 取得はすべて service role で行い、公開の条件はここで確かめる。未ログインで teams / players /
+ *   出場登録・成績・プレー記録を読めるポリシーには頼らない（あると、チームの設定がオフでも Supabase の API を
+ *   直接呼べば読めてしまう）。選手はこの試合の出場登録（game_lineups）にいる選手だけに限る
  * - 選手名を表示しない設定（show_player_names = false）なら選手名を null にして返す（名前を送らない）
+ * - 個人成績を表示しない設定（show_player_stats = false）なら個人成績にあたるデータを返さない
+ *   （打撃・投手成績は空、打席ごとの結果は試合中の「現在の打者」「直近のプレー」に使う数件だけ）。
+ *   チーム合計の安打数・失策数（summary）はサーバー側で数えて返す
+ * - 各行は公開ページが使う列だけに絞る（試合のメモなど、他の列は返さない）
  * - service role キーはサーバー側でのみ使い、戻り値に含めない
  */
 
-import { createClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/api-auth";
 import { toPublicPlayer, type PublicPlayerSource } from "@/lib/utils/public-player";
+import { calcPublicGameSummary, selectLivePlays } from "@/lib/utils/public-game-view";
 import type {
   PublicGamePayload,
   PublicGameRow,
@@ -39,18 +43,76 @@ interface TeamSettingsRow {
   show_player_stats: boolean | null;
 }
 
+type LineupSource = Omit<PublicLineupRow, "players">;
+type StatSource = Omit<PublicStatRow, "players">;
+
+function toGameRow(g: PublicGameRow): PublicGameRow {
+  return {
+    id: g.id,
+    team_id: g.team_id,
+    opponent_name: g.opponent_name,
+    game_date: g.game_date,
+    result: g.result ?? null,
+    score_team: g.score_team ?? null,
+    score_opponent: g.score_opponent ?? null,
+    game_type: g.game_type,
+    status: g.status ?? null,
+    is_home: g.is_home ?? null,
+    inning_scores: g.inning_scores,
+    total_innings: g.total_innings ?? null,
+  };
+}
+
+function toPlayRow(p: PublicPlayRow): PublicPlayRow {
+  return {
+    id: p.id,
+    inning: p.inning,
+    half: p.half,
+    play_number: p.play_number,
+    batter_id: p.batter_id,
+    result: p.result,
+    rbi: p.rbi ?? null,
+    batting_order: p.batting_order,
+    error_by: p.error_by ?? null,
+    fielding_sequence: p.fielding_sequence ?? null,
+    result_detail: p.result_detail ?? null,
+    balls: p.balls ?? null,
+    strikes: p.strikes ?? null,
+    is_opponent_play: p.is_opponent_play ?? null,
+    runners_before: p.runners_before ?? null,
+    runners_after: p.runners_after ?? null,
+  };
+}
+
+function toStatRow(s: StatSource, players: PublicPlayer | null): PublicStatRow {
+  return {
+    player_id: s.player_id,
+    at_bats: s.at_bats ?? 0,
+    hits: s.hits ?? 0,
+    rbis: s.rbis ?? 0,
+    walks: s.walks ?? 0,
+    strikeouts: s.strikeouts ?? 0,
+    innings_pitched: s.innings_pitched ?? 0,
+    pitches_thrown: s.pitches_thrown ?? 0,
+    hits_allowed: s.hits_allowed ?? 0,
+    earned_runs: s.earned_runs ?? 0,
+    walks_allowed: s.walks_allowed ?? 0,
+    strikeouts_pitched: s.strikeouts_pitched ?? 0,
+    is_winning_pitcher: s.is_winning_pitcher === true,
+    is_losing_pitcher: s.is_losing_pitcher === true,
+    players,
+  };
+}
+
 /**
  * 公開試合のデータを取得する。公開の条件を満たさない（存在しない・非公開・試合予定・中止・
  * チームの公開ページが無効）場合は null
  */
 export async function getPublicGameData(gameId: string): Promise<PublicGamePayload | null> {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  const admin = createAdminClient();
 
   // アクセス制御は is_public=true のみ（share_token はセキュリティ制御として使用しない）
-  const { data: game, error: gameError } = await supabase
+  const { data: game, error: gameError } = await admin
     .from("games")
     .select("*")
     .eq("id", gameId)
@@ -59,8 +121,7 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
     .maybeSingle<PublicGameRow>();
   if (gameError || !game) return null;
 
-  // チームの公開設定（service role）
-  const admin = createAdminClient();
+  // チームの公開設定
   const { data: team, error: teamError } = await admin
     .from("teams")
     .select("id, name, region, logo_url, public_page_enabled, show_player_names, show_player_stats")
@@ -68,20 +129,21 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
     .maybeSingle<TeamSettingsRow>();
   if (teamError || !team || team.public_page_enabled !== true) return null;
   const showPlayerNames = team.show_player_names === true;
+  const showPlayerStats = team.show_player_stats === true;
 
   const [lineupRes, statsRes, playsRes] = await Promise.all([
-    supabase
+    admin
       .from("game_lineups")
       .select("*")
       .eq("game_id", gameId)
       .order("batting_order")
-      .overrideTypes<Omit<PublicLineupRow, "players">[], { merge: false }>(),
-    supabase
+      .overrideTypes<LineupSource[], { merge: false }>(),
+    admin
       .from("player_game_stats")
       .select("*")
       .eq("game_id", gameId)
-      .overrideTypes<Omit<PublicStatRow, "players">[], { merge: false }>(),
-    supabase
+      .overrideTypes<StatSource[], { merge: false }>(),
+    admin
       .from("game_play_by_play")
       .select("*")
       .eq("game_id", gameId)
@@ -90,10 +152,27 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
       .overrideTypes<PublicPlayRow[], { merge: false }>(),
   ]);
 
-  const lineups = lineupRes.data ?? [];
-  const stats = statsRes.data ?? [];
+  const allStats = statsRes.data ?? [];
+  // 相手打席（守備時の記録。batter_id は自チーム投手のプレースホルダ）は公開ページで使わないため返さない
+  const ownPlays = (playsRes.data ?? []).filter((p) => !p.is_opponent_play).map(toPlayRow);
+  // チーム合計は個人成績の設定にかかわらず、全データから数える
+  const summary = calcPublicGameSummary(allStats, ownPlays);
 
-  // この試合の出場登録にいる選手だけを取得する（列は id・名前・背番号のみ）
+  // 個人成績を表示しない設定では、打席ごとの結果は試合中のライブ速報に使う数件だけにする
+  const plays = showPlayerStats
+    ? ownPlays
+    : game.status === "in_progress"
+      ? selectLivePlays(ownPlays)
+      : [];
+  const stats = showPlayerStats ? allStats : [];
+
+  // 出場登録は、個人成績を表示しない設定では返すプレーに出てくる選手だけにする
+  const playBatterIds = new Set(plays.map((p) => p.batter_id));
+  const lineups = (lineupRes.data ?? [])
+    .filter((l) => showPlayerStats || playBatterIds.has(l.player_id))
+    .map((l) => ({ player_id: l.player_id, batting_order: l.batting_order ?? null }));
+
+  // 返す出場登録にいる選手だけを取得する（列は id・名前・背番号のみ）
   const playerIds = Array.from(new Set(lineups.map((l) => l.player_id)));
   const playerById = new Map<string, PublicPlayer>();
   if (playerIds.length > 0) {
@@ -109,17 +188,18 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
   }
 
   return {
-    game,
+    game: toGameRow(game),
     team: {
       id: team.id,
       name: team.name,
       region: team.region ?? null,
       logo_url: team.logo_url ?? null,
-      show_player_names: team.show_player_names === true,
-      show_player_stats: team.show_player_stats === true,
+      show_player_names: showPlayerNames,
+      show_player_stats: showPlayerStats,
     },
     lineups: lineups.map((l) => ({ ...l, players: playerById.get(l.player_id) ?? null })),
-    stats: stats.map((s) => ({ ...s, players: playerById.get(s.player_id) ?? null })),
-    plays: playsRes.data ?? [],
+    stats: stats.map((s) => toStatRow(s, playerById.get(s.player_id) ?? null)),
+    plays,
+    summary,
   };
 }

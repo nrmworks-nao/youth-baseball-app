@@ -3,6 +3,7 @@
 BEGIN;
 
 -- game_lineups: 公開ポリシーに status 制限を追加
+-- ※ 20261005000002 で削除している（公開ページのデータは公開 API が service role で取得し、個人成績の設定に従って絞る）
 DROP POLICY IF EXISTS "lineups_select_public" ON game_lineups;
 CREATE POLICY "lineups_select_public" ON game_lineups
   FOR SELECT USING (
@@ -15,6 +16,7 @@ CREATE POLICY "lineups_select_public" ON game_lineups
   );
 
 -- player_game_stats: 公開ポリシーに status 制限を追加
+-- ※ 20261005000002 で削除している（公開ページのデータは公開 API が service role で取得し、個人成績の設定に従って絞る）
 DROP POLICY IF EXISTS "stats_select_public" ON player_game_stats;
 CREATE POLICY "stats_select_public" ON player_game_stats
   FOR SELECT USING (
@@ -27,6 +29,7 @@ CREATE POLICY "stats_select_public" ON player_game_stats
   );
 
 -- game_play_by_play: 公開ポリシーに status 制限を追加
+-- ※ 20261005000002 で削除している（公開ページのデータは公開 API が service role で取得し、個人成績の設定に従って絞る）
 DROP POLICY IF EXISTS "pbp_select_public" ON game_play_by_play;
 CREATE POLICY "pbp_select_public" ON game_play_by_play
   FOR SELECT USING (

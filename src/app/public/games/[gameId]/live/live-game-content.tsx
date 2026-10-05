@@ -14,6 +14,10 @@ import {
 } from "@/lib/constants/baseball";
 import { isRunnerScoredOnPlay } from "@/lib/scorebook/game-engine";
 import { formatPublicPlayerName } from "@/lib/utils/public-player";
+import {
+  AT_BAT_CONTINUING_RESULTS,
+  LIVE_RECENT_PLAYS_COUNT,
+} from "@/lib/utils/public-game-view";
 import type {
   InningScore,
   PublicGamePayload,
@@ -77,14 +81,6 @@ interface PublicGameData {
 // ============================================================
 
 const INNING_HALF_LABEL: Record<string, string> = { top: "表", bottom: "裏" };
-
-/** 打席が継続するプレー（盗塁・盗塁死・暴投進塁は走者、相手投手交代は特殊プレー）。現在の打者の判定に使わない */
-const AT_BAT_CONTINUING_RESULTS = new Set([
-  "stolen_base",
-  "caught_stealing",
-  "wild_pitch_advance",
-  "opponent_pitcher_change",
-]);
 
 function getCurrentInningLabel(inningScores: InningScore[]): string {
   if (inningScores.length === 0) return "";
@@ -186,7 +182,8 @@ export default function LiveGameContent({ gameId }: LiveGameContentProps) {
   const inningScores = game.inning_scores;
   // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
   const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
-  const recentPlays = plays.slice(-5).reverse();
+  // 個人成績を表示しない設定でも、公開 API はこの件数と現在の打者の判定に使う打席だけは返す
+  const recentPlays = plays.slice(-LIVE_RECENT_PLAYS_COUNT).reverse();
   const currentBatter = getCurrentBatter(plays, lineups);
   const lastPlay = plays[plays.length - 1];
   const runnerDesc = lastPlay ? getRunnerDesc(lastPlay.runners_before) : "---";

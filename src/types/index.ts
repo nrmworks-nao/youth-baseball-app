@@ -482,8 +482,8 @@ export interface PublicPlayer {
 }
 
 /**
- * 公開試合のデータ（/api/public/games/[gameId] のレスポンス。src/lib/supabase/public-game.ts が組み立てる）
- * 各行は DB の列名のまま（select("*") のため他の列も含まれる）。ここには公開ページが使う列だけを定義する
+ * 公開試合の試合情報（games の行のうち公開ページが使う列だけ。DB の列名のまま）
+ * src/lib/supabase/public-game.ts がこの列だけに絞って返す
  */
 export interface PublicGameRow {
   id: string;
@@ -562,12 +562,30 @@ export interface PublicPlayRow {
   runners_after: { first: string | null; second: string | null; third: string | null } | null;
 }
 
+/** スコアボードのチーム合計（個人成績を表示しない設定でも出す） */
+export interface PublicGameSummary {
+  /** 安打数 */
+  hits: number;
+  /** 失策数 */
+  errors: number;
+}
+
+/**
+ * 公開試合のデータ（/api/public/games/[gameId] のレスポンス。src/lib/supabase/public-game.ts が組み立てる）
+ *
+ * 個人成績を表示しない設定（team.show_player_stats = false）では、個人成績にあたるデータを返さない
+ * - stats（打撃・投手成績）は空
+ * - plays（打席ごとの結果）は、試合中はライブ速報の「現在の打者」「直近のプレー」に使う数件だけ、終了後は空
+ * - lineups は返す plays に出てくる選手だけ
+ * plays は自チームの攻撃のみ（相手打席＝守備時の記録は返さない）
+ */
 export interface PublicGamePayload {
   game: PublicGameRow;
   team: PublicTeamInfo;
   lineups: PublicLineupRow[];
   stats: PublicStatRow[];
   plays: PublicPlayRow[];
+  summary: PublicGameSummary;
 }
 
 /** チーム公開ページの試合（一般公開で終了した試合。src/lib/supabase/public-team.ts が組み立てる） */

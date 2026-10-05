@@ -106,44 +106,45 @@ export default async function PublicGameResultPage({
 
   if (!data) notFound();
 
-  const { game, team, lineups, stats } = data;
-  // 相手打席（守備時の記録）は自チームの打撃表示に含めない
-  const plays = data.plays.filter((p) => !p.is_opponent_play);
+  const { game, team, lineups, stats, summary } = data;
+  // 公開 API は自チームの攻撃のプレーだけを返す（相手打席＝守備時の記録は含まない）
+  const plays = data.plays;
   const teamName = team.name;
   const inningScores = game.inning_scores;
   // 実施されなかった最終回裏（後攻がリードして裏の攻撃なし）は 0 ではなく「×」で表示する
   const unplayedHalf = getUnplayedFinalHalf(inningScores, game);
+  // 個人成績（スコアシート・打撃成績・投手成績）はチームの設定がオンのときだけ表示する。
+  // オフのときは公開 API も個人成績のデータを返さない（ここは表示側の二重の確認）
+  const showPlayerStats = team.show_player_stats;
 
   const resultConfig = game.result ? RESULT_LABEL[game.result] : null;
 
   // 打撃成績（stats 優先）
-  const battingStats = stats
-    .filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0)
-    .map((s) => {
-      const batting_order =
-        lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99;
-      return { ...s, batting_order };
-    })
-    .sort((a, b) => a.batting_order - b.batting_order);
+  const battingStats = showPlayerStats
+    ? stats
+        .filter((s) => s.at_bats > 0 || s.hits > 0 || s.walks > 0)
+        .map((s) => {
+          const batting_order =
+            lineups.find((l) => l.player_id === s.player_id)?.batting_order ?? 99;
+          return { ...s, batting_order };
+        })
+        .sort((a, b) => a.batting_order - b.batting_order)
+    : [];
 
   // 投手成績
-  const pitcherStats = stats.filter(
-    (s) => s.innings_pitched > 0 || s.pitches_thrown > 0
-  );
+  const pitcherStats = showPlayerStats
+    ? stats.filter((s) => s.innings_pitched > 0 || s.pitches_thrown > 0)
+    : [];
 
-  // 安打数・失策数（PlayByPlay から）
-  const HIT_RESULTS = ["single", "double", "triple", "homerun"];
-  const totalHits =
-    battingStats.length > 0
-      ? battingStats.reduce((sum, s) => sum + s.hits, 0)
-      : plays.filter((p) => HIT_RESULTS.includes(p.result)).length;
-  const totalErrors = plays.filter((p) => p.error_by !== null).length;
+  // 安打数・失策数（チーム合計。個人成績の設定にかかわらずサーバー側で数えたもの）
+  const totalHits = summary.hits;
+  const totalErrors = summary.errors;
 
   const shareTitle = `${teamName} vs ${game.opponent_name} 試合結果 ${game.score_team ?? 0}-${game.score_opponent ?? 0}`;
 
   // 早稲田式スコアシート用データ変換
   // plays → PlayByPlay[] に変換（公開APIはDBカラム名そのままを返すため正規化する）
-  const playByPlays: PlayByPlay[] = plays.map((p, i) => ({
+  const playByPlays: PlayByPlay[] = (showPlayerStats ? plays : []).map((p, i) => ({
     game_id: game.id,
     team_id: game.team_id,
     inning: p.inning,
