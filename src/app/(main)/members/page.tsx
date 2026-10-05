@@ -8,11 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { Badge } from "@/components/ui/badge";
+import { OpenTaskCountBadge } from "@/components/features/player-tasks/open-task-count-badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getActiveMembers } from "@/lib/supabase/queries/members";
-import { getRoleLabel } from "@/lib/utils/roles";
+import { getOpenTaskCountsByTeam } from "@/lib/supabase/queries/player-tasks";
+import { canManagePlayerTasksRole, getRoleLabel } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -72,7 +75,17 @@ export default function MembersPage() {
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
+  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
+  const { isSiteAdmin, isLoading: siteAdminLoading } = useSiteAdmin();
+
+  // 選手ごとの取り組み中の課題の件数（null = 非表示: 取得中・取得失敗・閲覧権限なし）。
+  // RLS の player_tasks_select で全選手分を読めるのは在籍中の監督・コーチ・サイト管理者だけ
+  // （canManagePlayerTasksRole と同じ条件。チーム管理者 is_admin だけでは不可）。それ以外の人は
+  // 自分の子供の分しか読めず他の選手が誤って 0 件に見えるため、クエリも投げずバッジを出さない。
+  const [openTaskCounts, setOpenTaskCounts] = useState<Map<string, number> | null>(null);
+  const canViewTaskCounts =
+    !siteAdminLoading &&
+    canManagePlayerTasksRole(currentMembership?.permission_group ?? null, isSiteAdmin);
 
   const loadData = useCallback(async () => {
     if (!currentTeam) return;
@@ -129,6 +142,24 @@ export default function MembersPage() {
     if (teamLoading || !currentTeam) return;
     loadData();
   }, [currentTeam, teamLoading, loadData]);
+
+  // 課題の件数は選手一覧とは別に取得する（失敗しても一覧の表示は壊さず、バッジを出さないだけ）
+  const teamId = currentTeam?.id ?? null;
+  useEffect(() => {
+    setOpenTaskCounts(null);
+    if (!teamId || !canViewTaskCounts) return;
+    let cancelled = false;
+    getOpenTaskCountsByTeam(teamId)
+      .then((counts) => {
+        if (!cancelled) setOpenTaskCounts(counts);
+      })
+      .catch(() => {
+        // 件数は補助表示のため、取得に失敗したら非表示のままにする
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [teamId, canViewTaskCounts]);
 
   // スタッフソート関数
   const sortStaff = useCallback((a: StaffMember, b: StaffMember, key: StaffSortKey, dir: SortDirection): number => {
@@ -310,9 +341,15 @@ export default function MembersPage() {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <span className="text-sm font-bold text-gray-900 truncate block">
-                          {player.name}
-                        </span>
+                        {/* 課題の件数は名前の右に置く（背番号・ポジション・学年の行の幅を狭めない。長い名前は省略表示） */}
+                        <div className="flex items-center gap-1.5">
+                          <span className="min-w-0 text-sm font-bold text-gray-900 truncate block">
+                            {player.name}
+                          </span>
+                          {openTaskCounts !== null && (
+                            <OpenTaskCountBadge count={openTaskCounts.get(player.id) ?? 0} />
+                          )}
+                        </div>
                         {player.name_kana && (
                           <span className="text-[10px] text-gray-400 truncate block">
                             {player.name_kana}

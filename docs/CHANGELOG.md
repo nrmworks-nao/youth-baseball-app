@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第7弾（メンバー画面の選手カードに取り組み中の課題の数を表示）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし（マイグレーションなし・RLS 変更なし）。ADR-0091。
+
+### Added
+
+- **選手カードの課題の件数**（F-STAT-006、`src/app/(main)/members/page.tsx`）: メンバー画面の選手タブの各選手カードで、名前の右に取り組み中の課題の件数バッジ（「課題 2」）を表示するようにした。0 件の選手も「課題 0」と灰色で表示し、1 件以上は選手ダッシュボードの「課題」ボタンと同じアンバー系の色にする（`src/components/features/player-tasks/open-task-count-badge.tsx`）
+  - 「取り組み中」の条件は選手ダッシュボードの「取り組み中の課題」カード・課題画面の「取り組み中」タブと同じ `player_tasks.cleared_at IS NULL`。判定を `src/lib/utils/player-task-status.ts` の `isOpenPlayerTask` に共通化し、課題画面（`src/app/(main)/players/[playerId]/tasks/page.tsx`）のタブ分けもこれを使うようにした（挙動は変更なし）
+  - 件数はチームの取り組み中の課題を 1 回のクエリでまとめて取得し、選手ごとに数える（`getOpenTaskCountsByTeam`、`src/lib/supabase/queries/player-tasks.ts`。`team_id` で絞り `player_id, cleared_at` だけを取得。1000 件を超えるときだけ続きをページングで取得）。集計は純粋関数 `countOpenTasksByPlayer` にし、単体テスト `src/lib/utils/player-task-status.test.ts` を追加
+  - 件数を表示するのは、RLS（`player_tasks_select`）で全選手の課題を読める在籍中の監督・コーチとサイト管理者だけ（`canManagePlayerTasksRole` + `useSiteAdmin`）。それ以外の人（会長・副会長・部長・会計・広報・保護者、監督・コーチ以外のチーム管理者）は自分の子供の課題しか読めず、他の選手が誤って「課題 0」に見えるため、クエリも投げずバッジ自体を出さない
+  - 件数の取得に失敗してもメンバー一覧は表示し、バッジを出さないだけにする
+  - 幅 320px で、長い名前・長いポジション・3 桁の背番号や件数の組み合わせでもはみ出さず、カードの高さも変わらないことを、実際のビルド CSS と headless Chrome で確認した（名前は従来どおり省略表示になる）
+
+### 変更していないもの
+
+- 保護者・スタッフタブ、並び替え（1st／2nd）の選択肢、学年の絞り込み
+- `player_tasks` の RLS・テーブル
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test` 通過
+
+---
+
 ## [Unreleased] - 2026-10-06 第6弾（試合登録を在籍中のメンバー全員ができるようにする）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。RLS の変更あり（マイグレーション `20261006000002_allow_all_members_create_games.sql`。**作成済み・本番未適用。ユーザーが本番に適用する**。適用前に push すると、監督・コーチ・チーム管理者以外にボタンが出ても保存時に RLS で失敗する）。`20261006000001`（第4弾）が未適用でも、0002 は 0001 のポリシーを `DROP POLICY IF EXISTS` で消すため、0001 → 0002 の順でも 0002 だけでも同じ結果になる。ADR-0090（ADR-0089 の決定1・2 を置き換え）。

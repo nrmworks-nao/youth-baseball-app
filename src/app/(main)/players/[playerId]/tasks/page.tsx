@@ -22,6 +22,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayer } from "@/lib/supabase/queries/players";
+import { isOpenPlayerTask } from "@/lib/utils/player-task-status";
 import {
   PLAYER_TASK_MAX_LENGTH,
   addPlayerTaskComment,
@@ -56,9 +57,9 @@ function getTaskIdFromHash(): string | null {
 
 /** 課題の一覧を、取り組み中（登録の新しい順）とクリア済み（クリアの新しい順）に分ける */
 function splitTasks(tasks: PlayerTask[]): { open: PlayerTask[]; cleared: PlayerTask[] } {
-  const open = tasks.filter((t) => t.cleared_at === null);
+  const open = tasks.filter(isOpenPlayerTask);
   const cleared = tasks
-    .filter((t) => t.cleared_at !== null)
+    .filter((t) => !isOpenPlayerTask(t))
     .sort((a, b) => (b.cleared_at ?? "").localeCompare(a.cleared_at ?? ""));
   return { open, cleared };
 }
@@ -150,7 +151,7 @@ export default function PlayerTasksPage() {
         const targetId = getTaskIdFromHash();
         const target = targetId ? data.find((t) => t.id === targetId) : undefined;
         if (target) {
-          setTab(target.cleared_at === null ? "open" : "cleared");
+          setTab(isOpenPlayerTask(target) ? "open" : "cleared");
           setScrollTargetId(target.id);
         }
       })
@@ -185,7 +186,7 @@ export default function PlayerTasksPage() {
       setEditingTaskId((current) => {
         if (current === null) return current;
         const editing = data.find((t) => t.id === current);
-        return editing && editing.cleared_at === null ? current : null;
+        return editing && isOpenPlayerTask(editing) ? current : null;
       });
       setReloadError(null);
     } catch {

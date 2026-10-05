@@ -1,5 +1,9 @@
 import { supabase } from "@/lib/supabase/client";
 import { hasErrorCode } from "@/lib/utils/measurement-errors";
+import {
+  countOpenTasksByPlayer,
+  type PlayerTaskCountRow,
+} from "@/lib/utils/player-task-status";
 import type {
   PermissionGroup,
   PlayerTask,
@@ -167,6 +171,7 @@ export async function getPlayerTasks(playerId: string): Promise<PlayerTask[]> {
 /**
  * 選手の未クリアの課題を取得する（選手ダッシュボードの「取り組み中の課題」用）。
  * 登録日時の新しい順。コメントは件数のみ。
+ * 取り組み中の条件は isOpenPlayerTask（cleared_at IS NULL）と同じ。
  */
 export async function getOpenPlayerTasks(playerId: string): Promise<PlayerTask[]> {
   const { data, error } = await supabase
@@ -187,6 +192,37 @@ export async function getOpenPlayerTasks(playerId: string): Promise<PlayerTask[]
     ...toTask(row, roles),
     comment_count: row.comment_counts?.[0]?.count ?? 0,
   }));
+}
+
+/** getOpenTaskCountsByTeam の 1 回あたりの取得件数（PostgREST の既定の上限 1000 行に合わせる） */
+const OPEN_TASK_COUNT_PAGE_SIZE = 1000;
+
+/**
+ * チームの選手ごとの取り組み中（未クリア）の課題の件数を取得する（メンバー画面の選手カード用）。
+ * 選手ごとに問い合わせず、チーム分を 1 回のクエリでまとめて取得して数える
+ * （1000 件を超える場合のみ続きをページングで取得する）。
+ * 取り組み中の条件は isOpenPlayerTask（cleared_at IS NULL）と同じ。
+ *
+ * RLS（player_tasks_select）で全選手分を読めるのは在籍中の監督・コーチ・サイト管理者だけ。
+ * それ以外の人が呼ぶと自分の子供の分しか返らず件数が誤って 0 に見えるため、
+ * 呼び出し側で canManagePlayerTasksRole が true の人に限って呼ぶこと。
+ */
+export async function getOpenTaskCountsByTeam(teamId: string): Promise<Map<string, number>> {
+  const rows: PlayerTaskCountRow[] = [];
+  for (let from = 0; ; from += OPEN_TASK_COUNT_PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("player_tasks")
+      .select("player_id, cleared_at")
+      .eq("team_id", teamId)
+      .is("cleared_at", null)
+      .order("id", { ascending: true })
+      .range(from, from + OPEN_TASK_COUNT_PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as PlayerTaskCountRow[];
+    rows.push(...page);
+    if (page.length < OPEN_TASK_COUNT_PAGE_SIZE) break;
+  }
+  return countOpenTasksByPlayer(rows);
 }
 
 /** 課題を登録する（登録者はログイン中のユーザー） */
