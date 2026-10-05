@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（試合を並べるほかの画面も試合日・開始時間の順にそろえる）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。表示内容は変更せず、並び順だけを変更。
+
+### Added
+
+- **試合の並び順の共通化**: 「試合日の降順 → 同じ日の中では開始時間（`games.start_time`）の降順（未入力は同じ日の末尾）→ 各箇所のタイブレーク」を次の2か所に集約した
+  - クエリ用 `orderGamesByDateTimeDesc(query, { tiebreak, referencedTable })`（`src/lib/supabase/game-order.ts`）: `game_date.desc` → `start_time.desc.nullslast` → タイブレーク列（既定は `created_at` の降順）の order を順に掛ける。`referencedTable` は埋め込み側の並びにしか効かない（親行は並ばない）ことをコメントに明記
+  - 画面・メモリ上用 `compareGamesByDateTimeDesc(a, b, tiebreak?)` と、試合に紐づく行用の `byGameDateTimeDesc(getGame, tiebreak?)`（`src/lib/utils/game-order.ts`）。開始時間の null・undefined・空文字は同じ日の末尾、試合が取れない行（RLS で埋め込みが null など）はすべての試合の後ろ。単体テスト `src/lib/utils/game-order.test.ts`
+
+### Changed
+
+- 前回の試合一覧（`getGames`）・ホームの最新の試合結果（`getRecentCompletedGames`）も `orderGamesByDateTimeDesc` を使うようにした（順番は変わらない）
+- **ホームの「試合中」カード**（`getInProgressGames`）: 試合日だけで並べていたのを共通の並び順に（タイブレークは `created_at` の降順。これまでタイブレークはなかった）
+- **対戦成績画面**（F-INTER-005 の `/teams/records`、`getGameRecordsByOpponent`）: 試合日 → 登録日時の順だったのを、試合日 → 開始時間 → 登録日時の順に。相手チームごとの試合の並びに反映される
+- **ランキングの成績の内訳**（F-RANK-001、`buildPlayerBreakdown`）: 試合日 → 試合 ID の順だったのを、試合日 → 開始時間 → 試合 ID の順に。`getTeamAllPlayerStats` の `games` 結合に `start_time` を追加し、`RankingGameInfo` 型にも追加
+- **選手詳細の試合成績**（`getPlayerAllStats`）: 成績の登録日時の順だったのを、紐づく試合の試合日 → 開始時間 → 成績の登録日時の順に。PostgREST の埋め込み（`games`）の列での order は親行（`player_game_stats`）を並べないため、取得後に `byGameDateTimeDesc` で並べ替える（件数の上限はないため並べ替え前に切られることはない）。`games` 結合に `start_time` を追加し、戻り値の型を `PlayerStatsWithGame`（`src/types/index.ts`）として定義。なお選手詳細画面はこの結果を合計に使うだけで一覧表示はしていないため、画面上の見た目は変わらない
+- **`getHeadToHeadRecords`**（`head_to_head_records`、F-INTER-005）: このテーブルは開始時間の列を持たないため、`game_id`（`games` への外部キー、`20260330000008` で定義）で `games!game_id(start_time)` を結合し、試合日（`head_to_head_records.game_date`）→ 結合した開始時間（試合なしは同じ日の末尾）→ 登録日時の降順に取得後に並べ替える。現在この関数を呼ぶ画面はない
+- **チーム公開ページの試合一覧**（F-SCR-005、`src/lib/supabase/public-team.ts`）: 試合日だけで並べていたのを共通の並び順に（タイブレークは `created_at` の降順）。DB 側で並べてから上限（20件）を掛けるため、上限で切られる試合もこの順番どおり。PostgREST は取得しない列でも order できるため、`start_time` は select に追加していない（表示も変えない）
+
+---
+
 ## [Unreleased] - 2026-10-05（試合一覧・最新の試合結果を開始時間の新しい順に並べる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。

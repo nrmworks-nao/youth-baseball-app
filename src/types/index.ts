@@ -813,10 +813,15 @@ export interface RankingPlayerInfo {
   card_photo_url?: string;
 }
 
-// ランキングで結合する試合情報（games!game_id）
+// 選手詳細の試合成績（getPlayerAllStats の戻り値。紐づく試合の試合日・開始時間・対戦相手・種別を結合）
+export type PlayerStatsWithGame = PlayerGameStats & {
+  games: Pick<Game, "game_date" | "start_time" | "opponent_name" | "game_type">;
+};
+
+// ランキングで結合する試合情報（games!game_id。start_time は内訳を試合の日時順に並べるために使う）
 export type RankingGameInfo = Pick<
   Game,
-  "game_date" | "game_type" | "opponent_name" | "tournament_name"
+  "game_date" | "start_time" | "game_type" | "opponent_name" | "tournament_name"
 >;
 
 // ランキング用の試合成績（getTeamAllPlayerStats の戻り値）
@@ -846,7 +851,7 @@ export interface RankingEntry {
 
 // 選手ごとの成績の内訳（ランキングの根拠となった試合の一覧）
 export interface RankingBreakdown {
-  /** 集計に使った試合（試合日の新しい順） */
+  /** 集計に使った試合（試合日の新しい順 → 同日内は開始時間の遅い順（開始時間なしは同日の末尾）→ 試合 ID 順） */
   rows: RankingGameStatsWithGame[];
   /** rows の合計（ランキングと同じ aggregatePlayerStats で集計） */
   totals: AggregatedStats;

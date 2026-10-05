@@ -8,6 +8,7 @@
 
 import { aggregatePlayerStats } from "@/lib/utils/baseball";
 import { getPeriodRange } from "@/lib/utils/game-records";
+import { byGameDateTimeDesc, compareStringAsc } from "@/lib/utils/game-order";
 import type {
   AggregatedStats,
   GameType,
@@ -148,14 +149,14 @@ export function buildGameRanking(
   return filtered;
 }
 
-/** 試合日の新しい順（同日の試合は取得順に左右されないよう game_id で並びを固定する） */
-function compareByGameDateDesc(a: RankingGameStatsWithGame, b: RankingGameStatsWithGame): number {
-  if (a.games.game_date !== b.games.game_date) {
-    return a.games.game_date < b.games.game_date ? 1 : -1;
-  }
-  if (a.game_id === b.game_id) return 0;
-  return a.game_id < b.game_id ? -1 : 1;
-}
+/**
+ * 内訳の並び順: 試合日の新しい順 → 同日内は開始時間の遅い順（開始時間なしは同日の末尾）
+ * → 日時が同じ試合は取得順に左右されないよう game_id で並びを固定する
+ */
+const compareByGameDateTimeDesc = byGameDateTimeDesc<RankingGameStatsWithGame>(
+  (s) => s.games,
+  (a, b) => compareStringAsc(a.game_id, b.game_id)
+);
 
 /**
  * 選手ごとの成績の内訳（集計に使った全試合と合計）を作る
@@ -167,7 +168,7 @@ export function buildPlayerBreakdown(
   playerId: string,
   metric: RankingGameMetric
 ): RankingBreakdown | null {
-  const rows = stats.filter((s) => s.player_id === playerId).sort(compareByGameDateDesc);
+  const rows = stats.filter((s) => s.player_id === playerId).sort(compareByGameDateTimeDesc);
   if (rows.length === 0) return null;
   const totals = aggregatePlayerStats(rows);
   return { rows, totals, value: calcMetricValue(metric, totals) };

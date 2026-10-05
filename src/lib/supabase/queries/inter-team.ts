@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { TEAM_BASIC_INFO_MAX_IDS } from "@/lib/constants/team-search";
+import { byGameDateTimeDesc, compareStringDesc } from "@/lib/utils/game-order";
 import type {
   TeamProfile,
   TeamBasicInfo,
@@ -495,15 +496,33 @@ export async function getFavoriteTeamProfiles(
 
 // === 対戦成績 ===
 
-/** 対戦成績一覧 */
-export async function getHeadToHeadRecords(teamId: string) {
+/** 対戦成績の行（紐づく試合の開始時間を結合。試合なし・試合が見えない場合の埋め込みは null） */
+type HeadToHeadRecordWithGameTime = HeadToHeadRecord & {
+  games: { start_time: string | null } | null;
+};
+
+/**
+ * 対戦成績の並び順: 試合日の降順 → 同日内は紐づく試合の開始時間の降順（開始時間なし・試合なしは同日の末尾）
+ * → 登録日時の降順。試合日は head_to_head_records.game_date を使う（game_id は任意のため）
+ */
+const compareHeadToHeadByDateTimeDesc = byGameDateTimeDesc<HeadToHeadRecordWithGameTime>(
+  (r) => ({ game_date: r.game_date, start_time: r.games?.start_time ?? null }),
+  (a, b) => compareStringDesc(a.created_at, b.created_at)
+);
+
+/**
+ * 対戦成績一覧
+ * head_to_head_records は開始時間の列を持たないため、game_id（games への外部キー）で試合の開始時間を結合し、
+ * 取得後に並べ替える（埋め込み側の列での order は親行を並べないため）。件数の上限は掛けていない。
+ */
+export async function getHeadToHeadRecords(teamId: string): Promise<HeadToHeadRecord[]> {
   const { data, error } = await supabase
     .from("head_to_head_records")
-    .select("*")
-    .eq("team_id", teamId)
-    .order("game_date", { ascending: false });
+    .select("*, games!game_id(start_time)")
+    .eq("team_id", teamId);
   if (error) throw error;
-  return data as HeadToHeadRecord[];
+  // 戻り値は HeadToHeadRecord として扱う（並べ替えに使った games は余分なプロパティとして残る）
+  return [...(data as HeadToHeadRecordWithGameTime[])].sort(compareHeadToHeadByDateTimeDesc);
 }
 
 /** 対戦成績作成 */

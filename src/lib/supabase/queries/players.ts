@@ -2,8 +2,8 @@ import { supabase } from "@/lib/supabase/client";
 import { callApi } from "@/lib/supabase/api-client";
 import type {
   Player,
-  PlayerGameStats,
   PlayerMeasurement,
+  PlayerStatsWithGame,
   PlayerFitnessRecord,
   FitnessRecordValues,
   ParentPlayerRelation,
@@ -15,6 +15,7 @@ import {
   RECORD_NOT_CHANGED_MESSAGE,
   hasErrorCode,
 } from "@/lib/utils/measurement-errors";
+import { byGameDateTimeDesc, compareStringDesc } from "@/lib/utils/game-order";
 
 /** アクティブな選手一覧取得 */
 export async function getPlayers(teamId: string) {
@@ -87,17 +88,25 @@ export async function getPlayerTeamId(playerId: string): Promise<string | null> 
   return data?.team_id ?? null;
 }
 
-/** 選手の全試合成績取得 */
-export async function getPlayerAllStats(playerId: string) {
+/** 同じ日時の試合の成績は登録日時の新しい順に並べる */
+const comparePlayerStatsByGameDateTimeDesc = byGameDateTimeDesc<PlayerStatsWithGame>(
+  (s) => s.games,
+  (a, b) => compareStringDesc(a.created_at, b.created_at)
+);
+
+/**
+ * 選手の全試合成績取得
+ * 並び順: 紐づく試合の試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順。
+ * 埋め込み（games）の列での order は親行（player_game_stats）を並べないため、取得後に並べ替える
+ * （件数の上限は掛けていないので、並べ替え前に行が切られることはない）。
+ */
+export async function getPlayerAllStats(playerId: string): Promise<PlayerStatsWithGame[]> {
   const { data, error } = await supabase
     .from("player_game_stats")
-    .select("*, games!game_id(game_date, opponent_name, game_type)")
-    .eq("player_id", playerId)
-    .order("created_at", { ascending: false });
+    .select("*, games!game_id(game_date, start_time, opponent_name, game_type)")
+    .eq("player_id", playerId);
   if (error) throw error;
-  return data as (PlayerGameStats & {
-    games: { game_date: string; opponent_name: string; game_type: string };
-  })[];
+  return [...(data as PlayerStatsWithGame[])].sort(comparePlayerStatsByGameDateTimeDesc);
 }
 
 /** 身体測定一覧取得 */
@@ -252,13 +261,14 @@ export async function getTeamFitnessRecordsByDate(
 
 /**
  * チーム全選手の全試合成績取得（ランキング用）
- * 期間・試合種別の絞り込みと内訳表示のため、試合日・種別・対戦相手・大会名を結合する
+ * 期間・試合種別の絞り込みと内訳表示のため、試合日・開始時間・種別・対戦相手・大会名を結合する
+ * （開始時間は内訳を試合の日時順に並べるために使う）
  */
 export async function getTeamAllPlayerStats(teamId: string) {
   const { data, error } = await supabase
     .from("player_game_stats")
     .select(
-      "*, players!player_id(id, name, number, grade, card_photo_url), games!game_id(game_date, game_type, opponent_name, tournament_name)"
+      "*, players!player_id(id, name, number, grade, card_photo_url), games!game_id(game_date, start_time, game_type, opponent_name, tournament_name)"
     )
     .eq("team_id", teamId);
   if (error) throw error;

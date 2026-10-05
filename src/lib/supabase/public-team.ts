@@ -13,6 +13,7 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/api-auth";
+import { orderGamesByDateTimeDesc } from "@/lib/supabase/game-order";
 import type { PublicTeamGame, PublicTeamPagePayload } from "@/types";
 
 /** 一覧に出す公開試合の上限 */
@@ -43,13 +44,18 @@ export async function getPublicTeamData(
   if (!team || team.public_page_enabled !== true) return null;
 
   // 公開試合一覧（一般公開で終了した試合のみ）
-  const { data: games, error: gamesError } = await admin
-    .from("games")
-    .select("id, game_date, opponent_name, result, score_team, score_opponent, game_type")
-    .eq("team_id", teamId)
-    .eq("is_public", true)
-    .eq("status", "completed")
-    .order("game_date", { ascending: false })
+  // 並び順は試合一覧と同じ（試合日の降順 → 同日内は開始時間の降順（空は同日の末尾）→ 登録日時の降順）。
+  // DB 側で並べてから上限を掛けるため、上限で切られる試合もこの順番どおりになる。
+  // 開始時間は並び順にだけ使い、表示しないので取得列には含めない（order は取得しない列でも使える）
+  const { data: games, error: gamesError } = await orderGamesByDateTimeDesc(
+    admin
+      .from("games")
+      .select("id, game_date, opponent_name, result, score_team, score_opponent, game_type")
+      .eq("team_id", teamId)
+      .eq("is_public", true)
+      .eq("status", "completed"),
+    { tiebreak: { column: "created_at" } }
+  )
     .limit(PUBLIC_TEAM_GAMES_LIMIT)
     .overrideTypes<PublicTeamGame[], { merge: false }>();
   if (gamesError) throw gamesError;

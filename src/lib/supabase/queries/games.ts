@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { orderGamesByDateTimeDesc } from "@/lib/supabase/game-order";
 import { normalizeInningScores } from "@/lib/utils/inning-scores";
 import type { GameRecordRow } from "@/lib/utils/game-records";
 import type {
@@ -22,14 +23,11 @@ function withNormalizedInningScores(game: Game): Game {
  * 並び順: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順
  */
 export async function getGames(teamId: string) {
-  const { data, error } = await supabase
-    .from("games")
-    .select("*")
-    .eq("team_id", teamId)
-    .order("game_date", { ascending: false })
-    .order("start_time", { ascending: false, nullsFirst: false })
-    // 同じ日時の試合の並びを安定させる
-    .order("created_at", { ascending: false });
+  const { data, error } = await orderGamesByDateTimeDesc(
+    supabase.from("games").select("*").eq("team_id", teamId),
+    // 同じ日時の試合の並びを登録日時で安定させる
+    { tiebreak: { column: "created_at" } }
+  );
   if (error) throw error;
   return (data as Game[]).map(withNormalizedInningScores);
 }
@@ -69,14 +67,19 @@ export type LiveGameSummary = GameSummary &
 /** LiveGameSummary の取得列（型と一致させる。列を増減する場合は両方を更新する） */
 const LIVE_GAME_COLUMNS = `${GAME_SUMMARY_COLUMNS}, team_id, total_innings, live_inning, live_half, live_balls, live_strikes, inning_scores`;
 
-/** 進行中（status = in_progress）の試合一覧を取得する（ホーム画面のライブスコアボード用） */
+/**
+ * 進行中（status = in_progress）の試合一覧を取得する（ホーム画面のライブスコアボード用）
+ * 並び順は試合一覧（getGames）と同じ: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順
+ */
 export async function getInProgressGames(teamId: string): Promise<LiveGameSummary[]> {
-  const { data, error } = await supabase
-    .from("games")
-    .select(LIVE_GAME_COLUMNS)
-    .eq("team_id", teamId)
-    .eq("status", "in_progress")
-    .order("game_date", { ascending: false });
+  const { data, error } = await orderGamesByDateTimeDesc(
+    supabase
+      .from("games")
+      .select(LIVE_GAME_COLUMNS)
+      .eq("team_id", teamId)
+      .eq("status", "in_progress"),
+    { tiebreak: { column: "created_at" } }
+  );
   if (error) throw error;
   const rows = (data ?? []) as Array<
     Omit<LiveGameSummary, "inning_scores"> & { inning_scores: unknown }
@@ -97,16 +100,15 @@ export async function getRecentCompletedGames(
   teamId: string,
   limit = 3
 ): Promise<GameSummary[]> {
-  const { data, error } = await supabase
-    .from("games")
-    .select(GAME_SUMMARY_COLUMNS)
-    .eq("team_id", teamId)
-    .eq("status", "completed")
-    .order("game_date", { ascending: false })
-    .order("start_time", { ascending: false, nullsFirst: false })
-    // 同じ日時の試合の並びを安定させる
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const { data, error } = await orderGamesByDateTimeDesc(
+    supabase
+      .from("games")
+      .select(GAME_SUMMARY_COLUMNS)
+      .eq("team_id", teamId)
+      .eq("status", "completed"),
+    // 同じ日時の試合の並びを登録日時で安定させる
+    { tiebreak: { column: "created_at" } }
+  ).limit(limit);
   if (error) throw error;
   return (data ?? []) as GameSummary[];
 }
@@ -116,21 +118,23 @@ const GAME_RECORD_COLUMNS =
   "id, opponent_name, game_date, game_type, result, score_team, score_opponent, tournament_name";
 
 /**
- * 対戦成績の集計元となる試合（result が入力済み）を試合日の降順で取得する
+ * 対戦成績の集計元となる試合（result が入力済み）を取得する
+ * 並び順は試合一覧（getGames）と同じ: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順
  * （対戦チーム別のグループ化・集計はクライアント側の aggregateGamesByOpponent で行う）
  *
  * 試合編集画面で結果を手入力した試合は status が scheduled のままになることがあるため、
  * status では絞らず result の有無だけで判定する。
  */
 export async function getGameRecordsByOpponent(teamId: string): Promise<GameRecordRow[]> {
-  const { data, error } = await supabase
-    .from("games")
-    .select(GAME_RECORD_COLUMNS)
-    .eq("team_id", teamId)
-    .not("result", "is", null)
-    .order("game_date", { ascending: false })
-    // 同日に複数試合がある場合の並びを安定させる
-    .order("created_at", { ascending: false });
+  const { data, error } = await orderGamesByDateTimeDesc(
+    supabase
+      .from("games")
+      .select(GAME_RECORD_COLUMNS)
+      .eq("team_id", teamId)
+      .not("result", "is", null),
+    // 同じ日時の試合の並びを登録日時で安定させる
+    { tiebreak: { column: "created_at" } }
+  );
   if (error) throw error;
   return (data ?? []) as GameRecordRow[];
 }
