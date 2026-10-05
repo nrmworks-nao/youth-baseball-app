@@ -1,0 +1,3 @@
+- [レビュー範囲と重み付けの判断](review-conventions.md) — 範囲の取り方と各レビューの確定事項（09-23〜29 の各機能、10-04 の課題・体力得点・実況中継等、10-05 の招待API・公開3表/games DROP・チーム検索ビュー・個人成績オフ）。a/button は globals.css で min-height 44px
+- [SQL のローカル検証](local-sql-verification.md) — RLS・RPC を Docker の postgres:16 使い捨てコンテナで検証する手順（本番・.db-url は使わない）
+- [クエリ関数のモック実行](query-simulation-jiti.md) — jiti で supabase client をモックに差し替え、queries の実関数を乱数データで突き合わせる手順
