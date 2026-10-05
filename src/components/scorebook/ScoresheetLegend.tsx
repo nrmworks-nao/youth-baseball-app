@@ -79,6 +79,10 @@ export default function ScoresheetLegend() {
           <dd>打点</dd>
         </div>
         <div className="flex gap-1.5">
+          <dt className="min-w-[4em] font-bold text-red-600">左上の WP</dt>
+          <dd>出塁した後に暴投で進塁（「WP×2」は2回）</dd>
+        </div>
+        <div className="flex gap-1.5">
           <dt className="min-w-[4em] font-bold text-gray-800">①②</dt>
           <dd>同じイニングに2回以上打席が回ったときの打席の順番</dd>
         </div>

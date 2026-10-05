@@ -233,6 +233,23 @@ export default function ScoresheetGrid({
     }
   }
 
+  // 暴投による進塁（wild_pitch_advance。batter_id は走者）を、その走者が出塁した打席に数える。
+  // 出塁した打席 = 同じイニングで、その暴投より前（play_number が小さい）の直近の打席。
+  // 打者一巡で同じイニングに2打席ある場合も、暴投より前の最後の打席に付く。
+  // 打席のない走者（代走など）は数えない
+  const wildPitchCountByPlay = new Map<PlayByPlay, number>();
+  for (const play of plays) {
+    if (play.play_result !== "wild_pitch_advance" || play.is_opponent_play) continue;
+    const atBats = playMap.get(play.batter_id)?.get(play.inning);
+    if (!atBats) continue;
+    let reachedAtBat: PlayByPlay | undefined;
+    for (const atBat of atBats) {
+      if (atBat.play_number < play.play_number) reachedAtBat = atBat;
+    }
+    if (!reachedAtBat) continue;
+    wildPitchCountByPlay.set(reachedAtBat, (wildPitchCountByPlay.get(reachedAtBat) ?? 0) + 1);
+  }
+
   // 各イニングの最大打席数（打順表の選手のうち、そのイニングで最も多く打席に立った回数。最低 1）
   const maxAtBatsPerInning = new Map<number, number>();
   for (const inning of innings) {
@@ -383,12 +400,15 @@ export default function ScoresheetGrid({
                   const isWalk = isWalkResult(play.play_result);
                   const isError =
                     play.play_result === "error" || play.error_by != null;
+                  const wildPitchAdvances = wildPitchCountByPlay.get(play) ?? 0;
 
                   return (
                     <td
                       key={columnKey}
                       className="diamond-cell border border-gray-200 p-0.5"
-                      aria-label={`${columnLabel} ${resultInfo?.label ?? play.play_result}`}
+                      aria-label={`${columnLabel} ${resultInfo?.label ?? play.play_result}${
+                        wildPitchAdvances > 0 ? ` 暴投で進塁${wildPitchAdvances}回` : ""
+                      }`}
                     >
                       <DiamondCell
                         result={play.play_result}
@@ -400,6 +420,7 @@ export default function ScoresheetGrid({
                         strikes={play.strikes_before}
                         isError={isError}
                         isWalk={isWalk}
+                        wildPitchAdvances={wildPitchAdvances}
                         size={cellSize}
                       />
                     </td>

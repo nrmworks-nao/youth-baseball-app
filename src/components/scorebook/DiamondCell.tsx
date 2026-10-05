@@ -11,6 +11,8 @@ interface DiamondCellProps {
   strikes?: number;
   isError?: boolean;
   isWalk?: boolean;
+  /** この打席で出塁した後、暴投で進塁した回数（生還を含む） */
+  wildPitchAdvances?: number;
   size?: number;
 }
 
@@ -24,6 +26,7 @@ export default function DiamondCell({
   strikes = 0,
   isError = false,
   isWalk = false,
+  wildPitchAdvances = 0,
   size = 52,
 }: DiamondCellProps) {
   const h = size * 1.2;
@@ -160,6 +163,20 @@ export default function DiamondCell({
           fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
         >
           {rbi}
+        </text>
+      )}
+
+      {/* 暴投による進塁（左上。2回以上は「WP×2」） */}
+      {wildPitchAdvances > 0 && (
+        <text
+          x={2}
+          y={8}
+          textAnchor="start"
+          fontSize={7}
+          fill="#DC2626"
+          fontFamily="-apple-system, BlinkMacSystemFont, sans-serif"
+        >
+          {wildPitchAdvances > 1 ? `WP×${wildPitchAdvances}` : "WP"}
         </text>
       )}
 
