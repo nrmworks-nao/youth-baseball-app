@@ -929,12 +929,26 @@ export default function EventDetailPage() {
       {/* イベント情報 */}
       <Card>
         <CardContent className="space-y-3 pt-4">
-          <div className="flex items-center gap-2">
-            <EventTypeBadge type={event.event_type} className="text-xs" />
-            {(event.recurrence_rule || event.parent_event_id) && (
-              <span className="text-xs text-gray-400">↺ 繰り返し</span>
+          {/* イベント名の行: 長いイベント名はテキストだけ折り返し、LINE 共有ボタンは1行目の右端に固定
+              （表示条件は作成・編集後に共有ダイアログが出る人 = canEdit と同じ） */}
+          <div className="flex items-start gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <EventTypeBadge type={event.event_type} className="text-xs" />
+              {(event.recurrence_rule || event.parent_event_id) && (
+                <span className="shrink-0 text-xs text-gray-400">↺ 繰り返し</span>
+              )}
+              <h1 className="min-w-0 break-words text-lg font-bold text-gray-900">{event.title}</h1>
+            </div>
+            {canEdit && (
+              <Button
+                variant="line"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setShowShareDialog(true)}
+              >
+                LINEで共有
+              </Button>
             )}
-            <h1 className="text-lg font-bold text-gray-900">{event.title}</h1>
           </div>
 
           <div className="space-y-2 text-sm text-gray-900">
@@ -993,15 +1007,6 @@ export default function EventDetailPage() {
                   />
                 </button>
               ))}
-            </div>
-          )}
-
-          {/* LINE 共有（作成・編集後に共有ダイアログが出る人 = canEdit と同じ条件で表示） */}
-          {canEdit && (
-            <div className="flex justify-end border-t border-gray-100 pt-3">
-              <Button variant="line" size="sm" onClick={() => setShowShareDialog(true)}>
-                LINEで共有
-              </Button>
             </div>
           )}
         </CardContent>

@@ -271,7 +271,22 @@ export default function PostDetailPage() {
                 <Badge variant="important">重要</Badge>
               )}
             </div>
-            <h1 className="text-lg font-bold text-gray-900">{post.title}</h1>
+            {/* タイトル行: 長いタイトルはテキストだけ折り返し、LINE 共有ボタンは1行目の右端に固定 */}
+            <div className="flex items-start gap-3">
+              <h1 className="min-w-0 flex-1 break-words text-lg font-bold text-gray-900">
+                {post.title}
+              </h1>
+              {canSharePost && (
+                <Button
+                  variant="line"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => setShowShareDialog(true)}
+                >
+                  LINEで共有
+                </Button>
+              )}
+            </div>
 
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-200 text-[10px] font-medium">
@@ -337,16 +352,6 @@ export default function PostDetailPage() {
               <span className="text-sm text-gray-400">
                 コメント {comments.length}件
               </span>
-              {canSharePost && (
-                <Button
-                  variant="line"
-                  size="sm"
-                  className="ml-auto"
-                  onClick={() => setShowShareDialog(true)}
-                >
-                  LINEで共有
-                </Button>
-              )}
             </div>
           </CardContent>
         </Card>
