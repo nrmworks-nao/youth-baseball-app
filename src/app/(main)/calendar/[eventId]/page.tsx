@@ -299,7 +299,8 @@ function EditEventModal({
         title: title.trim(),
         event_type: eventType,
         description: description.trim() || undefined,
-        location: location.trim() || undefined,
+        // 空欄（空白のみを含む）は null を送って DB の値を消す（undefined だと列が更新されない）
+        location: location.trim() || null,
         location_map_url: mapUrls.locationMapUrl,
         start_at: startAt,
         end_at: endAt,

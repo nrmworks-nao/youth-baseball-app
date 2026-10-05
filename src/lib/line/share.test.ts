@@ -275,3 +275,30 @@ describe("formatEventShareText（修正時）", () => {
     );
   });
 });
+
+describe("場所を空にした場合の変更判定と共有本文", () => {
+  it("null・空文字・空白のみのいずれでも「場所：変更前 → なし」になる", () => {
+    for (const location of [null, "", "   "]) {
+      const changes = getEventShareChanges(baseEvent, { ...baseEvent, location });
+      expect(changes).toEqual([{ label: "場所", before: "〇〇グラウンド", after: "なし" }]);
+      expect(
+        formatEventShareText({
+          mode: "update",
+          teamName: "T",
+          eventId: "ev-1",
+          title: "通常練習",
+          changes,
+          origin: ORIGIN,
+        })
+      ).toBe(
+        ["T", "【予定変更】通常練習", "場所：〇〇グラウンド → なし", "https://example.com/calendar/ev-1"].join("\n")
+      );
+    }
+  });
+
+  it("もともと場所がなく空のままなら変更なし", () => {
+    expect(
+      getEventShareChanges({ ...baseEvent, location: undefined }, { ...baseEvent, location: null })
+    ).toEqual([]);
+  });
+});

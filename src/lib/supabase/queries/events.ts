@@ -116,7 +116,8 @@ export async function updateEvent(
     title: string;
     event_type: EventType;
     description?: string;
-    location?: string;
+    /** null = 場所を消す */
+    location?: string | null;
     location_map_url?: string | null;
     start_at: string;
     /** null = 終了時間「未定」 */
