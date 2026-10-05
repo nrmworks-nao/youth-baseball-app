@@ -27,7 +27,7 @@ import {
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
 import { supabase } from "@/lib/supabase/client";
-import { formatJstDateShort, formatJstTime } from "@/lib/utils/datetime";
+import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { formatEventTimeRange } from "@/lib/utils/event-time";
 import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
@@ -444,8 +444,9 @@ export default function HomePage() {
                         <Badge variant={getGameTypeVariant(game.game_type)}>
                           {getGameTypeLabel(game.game_type)}
                         </Badge>
-                        <span className="text-xs text-gray-500">
+                        <span className="whitespace-nowrap text-xs text-gray-500">
                           {formatJstDateShort(game.game_date)}
+                          {game.start_time && ` ${formatTimeHm(game.start_time)}`}
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-sm font-medium text-gray-900">

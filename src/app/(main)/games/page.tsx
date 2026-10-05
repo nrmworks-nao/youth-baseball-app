@@ -15,6 +15,7 @@ import {
   getGameTypeVariant,
   GAME_RESULT_CONFIG,
 } from "@/lib/constants/game-labels";
+import { formatTimeHm } from "@/lib/utils/datetime";
 import type { Game, GameType } from "@/types";
 
 type FilterType = "all" | GameType;
@@ -126,8 +127,9 @@ export default function GamesPage() {
                       <Badge variant={getGameTypeVariant(game.game_type)}>
                         {getGameTypeLabel(game.game_type)}
                       </Badge>
-                      <span className="text-xs text-gray-500">
+                      <span className="whitespace-nowrap text-xs text-gray-500">
                         {game.game_date}
+                        {game.start_time && ` ${formatTimeHm(game.start_time)}`}
                       </span>
                     </div>
                     {game.tournament_name && (

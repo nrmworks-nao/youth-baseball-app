@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（試合一覧に開始時間を表示）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（既存の `games.start_time` を使用）。
+
+### Changed
+
+- **試合一覧に開始時間を表示**（F-SCR-003）: 試合一覧画面（`src/app/(main)/games/page.tsx`）とホームの「最新の試合結果」（`src/app/(main)/home/page.tsx`）で、日付の横に試合開始時間を HH:mm で表示する（例: 試合一覧「2026-10-04 12:27」、ホーム「10/4（土） 12:27」。日付の表示形式は従来どおり）。取得元は `games.start_time`（TIME 型、試合作成・編集画面で手入力）で、秒は `formatTimeHm` で落とす。開始時間が未入力（NULL）の試合は日付のみ表示する。スマホ幅で日付と時刻が改行で分かれないよう `whitespace-nowrap` を付けた。取得クエリ（`getGames` は全列、`getRecentCompletedGames` は `GAME_SUMMARY_COLUMNS`）は既に `start_time` を含んでいたため変更なし
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test` が通ることを確認（実機・ブラウザでの表示確認はしていない）
+
+---
+
 ## [Unreleased] - 2026-10-05（プレー種別に捕逸・暴投・牽制死を追加）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（`game_play_by_play.result` に CHECK 制約がないことを本番・リポジトリのマイグレーションの両方で確認）。ADR-0086。
