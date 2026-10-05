@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（メール/パスワードの新規登録・ログインの修正）
+
+> `main` 直接コミット。修正1（ログイン時のユーザー情報の作成）・修正2（新規登録・ログインの案内）は別々にコミットする。reviewer のレビューは純粋 APPROVE（Blocker / Critical / Warning すべて0件）。DB 変更なし。ADR-0081。
+> **本番の Supabase Authentication の設定（ダッシュボードでユーザーが変更する）**: 「Confirm email」オフ、Site URL `https://youth-baseball-app.vercel.app`、Redirect URLs に `https://youth-baseball-app.vercel.app/**` を含める。
+
+### 原因
+
+- 2026-08-10 に移行した現行の本番 Supabase プロジェクトで「Confirm email」がオンになっていた。`signUp` がセッションを返さず、新規登録画面は「アカウント作成に失敗しました」と表示して止まっていた。確認メールは組み込みのメール送信の上限（429 `over_email_send_rate_limit`）と Site URL 未設定のため、まともに届かなかった
+- `public.users` の行は新規登録時の `/api/auth/email`（`isSignUp: true`）と LINE ログインでしか作られない（DB トリガーなし）。メールアドレスを確認して `/login` からログインした人は行が無いままで、チームへの参加（`team_members.user_id`）・作成（`teams.created_by`）が外部キーで失敗した
+
+### Fixed
+
+- **新規登録でメールアドレスの確認を行わない方針にした**（F-AUTH-001b、ADR-0081）: 「Confirm email」をオフにし、メールアドレスの所有確認はしない。確認待ちで止まっていた8人は SQL で確認済みにし、登録時のパスワードでログインしてもらう（本修正の push 後）
+- **ログイン時に `public.users` の行が無ければ作る**（F-AUTH-001、`src/lib/supabase/ensure-user-profile.ts`）: `/api/auth/email` が新規登録・ログインの区別なく、`INSERT ... ON CONFLICT (id) DO NOTHING` で行を作る。既にある行（表示名など）は変更しない。対象はセッション（`access_token`）のユーザーだけで、リクエストボディの `userId` は受け取らなくなった。表示名は登録時の表示名 → メールアドレスの `@` より前 → 「ユーザー」。作成に失敗した場合はログインを失敗として返す。LINE ログインの利用者の行は上書きしない
+- **新規登録・ログインの案内**（F-AUTH-001 / F-AUTH-001b、`src/lib/utils/auth-errors.ts`）: エラーコードで判定し、英語のエラーメッセージをそのまま出さないようにした
+  - 登録済みのメールアドレス（`user_already_exists` / `email_exists`）: 「このメールアドレスはすでに登録されています。ログイン画面からログインしてください」とログイン画面へのリンク
+  - 登録は成功したがセッションが無い（「Confirm email」が誤ってオンに戻された場合の保険）: 「登録は完了しました。ログイン画面からログインしてください」とログイン画面へのリンク
+  - その他の登録の失敗: 「アカウント作成に失敗しました。再度お試しください。」
+  - ログインでメールアドレスの確認が済んでいない（`email_not_confirmed`）: 「メールアドレスの確認が済んでいません。チームの管理者にお問い合わせください」（`/login` と招待ページ）。従来は「メールアドレスまたはパスワードが正しくありません」と表示していた
+  - 招待リンクから新規登録画面に来た場合、ログイン画面へのリンク（下部の「ログイン」を含む）は招待を引き継ぐ（`/login?redirect=…`）
+
+### 確認
+
+- `@supabase/auth-js` 2.101.0 のエラー処理に、GoTrue の形の応答（422 `user_already_exists` / `email_exists`、400 `email_not_confirmed`、`weak_password`、確認オン時の identities が空のユーザー）を通し、エラーコードと画面の案内の対応を確認
+- ユーザー情報の作成が `POST /rest/v1/users?on_conflict=id`（`Prefer: resolution=ignore-duplicates`）になること、初期値（表示名の代わりの値・LINE のダミーメールを保存しない・`line_id` を取らない）を確認
+- 実際の Supabase（GoTrue）への登録・ログインでの確認はしていない
+- 各コミット前に `npx tsc --noEmit`・`npm run lint`、最終状態で `npm run build` が通ることを確認
+
+---
+
 ## [Unreleased] - 2026-10-05（招待コードからのチーム検索・公開ページの修正）
 
 > `main` 直接コミット。修正1（招待コード）・修正2（チーム公開ページ）・修正3（個人成績の設定）・修正4（レイアウト）は別々にコミットする。reviewer のレビューは1回（#1 純粋 APPROVE〔Blocker / Critical / Warning すべて0件〕）。**DB 変更あり**: `supabase/migrations/20261005000001_drop_teams_select_by_invite_code.sql`・`20261005000002_drop_public_game_detail_policies.sql`（コードはどちらのポリシーにも依存しないため、適用と push はどちらが先でも動く。適用するまでは anon で読める状態が残るので、push と同時期に適用すること）。ADR-0080。

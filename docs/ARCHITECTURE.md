@@ -108,6 +108,7 @@ youth-baseball-app/
 │   │   │   ├── public-game.ts   # 公開試合のデータ取得 getPublicGameData（すべて service role。公開の条件・選手名・個人成績の設定をサーバー側で判定し、使う列だけを返す。公開試合 API・結果ページ・ライブ速報の OGP で共用。サーバーサイド専用、ADR-0079 / ADR-0080）
 │   │   │   ├── public-team.ts   # チーム公開ページのデータ取得 getPublicTeamData（service role。チーム名・地域・ロゴと公開・終了の試合一覧のみ。公開チーム API とページで共用。サーバーサイド専用、ADR-0080）
 │   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）
+│   │   │   ├── ensure-user-profile.ts # ログイン時に public.users の行が無ければ作る ensureUserProfile（ON CONFLICT (id) DO NOTHING。/api/auth/email から呼ぶ。サーバーサイド専用、ADR-0081）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
@@ -139,7 +140,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -197,11 +198,22 @@ youth-baseball-app/
 
 ```
 ブラウザ
-  → /login ページ（メール/パスワードフォーム）
-  → POST /api/auth/email
-    → Supabase Auth でログイン
-  → セッション確立
+  → /login ページ（メール/パスワードフォーム。招待ページ /invite/[code] にも同じフォームがある）
+  → Supabase Auth でログイン（signInWithPassword）
+    → 失敗: email_not_confirmed なら「メールアドレスの確認が済んでいません。チームの管理者に
+      お問い合わせください」、それ以外は「メールアドレスまたはパスワードが正しくありません」
+      （getEmailLoginErrorMessage、src/lib/utils/auth-errors.ts。ADR-0081）
+  → POST /api/auth/email（access_token / refresh_token）
+    → access_token からユーザーを検証（リクエストボディの userId は受け取らない）
+    → public.users の行が無ければ作る（ensureUserProfile、src/lib/supabase/ensure-user-profile.ts。
+      INSERT ... ON CONFLICT (id) DO NOTHING で既存の行は変更しない。表示名は
+      user_metadata.display_name → メールアドレスの @ より前 → 「ユーザー」。失敗したら 500。ADR-0081）
+    → 認証 Cookie を設定し、getLoginDestination の遷移先を返す
   → LINE と同じ方法（consumeLoginDestination → resolveLoginDestination）で遷移先を決める
+
+※ /login の既存セッション復帰（redirectIfSessionExists）も /api/auth/email を呼ぶため、
+  LINE ログインの利用者も通る。public.users の行は既にあるので変更されない
+  （LINE ログインの /api/auth/line は従来どおり users を上書きで UPSERT する）
 ```
 
 #### 新規登録
@@ -209,8 +221,18 @@ youth-baseball-app/
 ```
 ブラウザ
   → /register ページ
-  → Supabase Auth でユーザー作成
-  → users テーブルに保存
+  → Supabase Auth でユーザー作成（signUp。表示名・電話番号は user_metadata に入れる）
+    → メールアドレスの確認は行わない（本番の「Confirm email」はオフ。ADR-0081）
+    → 結果は classifySignUpResult（src/lib/utils/auth-errors.ts）でエラーコードから振り分ける
+      → user_already_exists / email_exists（または identities が空のユーザー）:
+        「すでに登録されています」+ ログイン画面へのリンク
+      → セッションなし（「Confirm email」が誤ってオンの場合の保険）:
+        「登録は完了しました」+ ログイン画面へのリンク
+      → その他の失敗: 「アカウント作成に失敗しました。再度お試しください。」
+      → ログイン画面へのリンクは ?redirect= があれば /login?redirect=…（招待を引き継ぐ）
+  → POST /api/auth/email（isSignUp: true）
+    → public.users の行を作る（ログインと同じ ensureUserProfile）
+    → app_metadata.password_set_at を刻印（ADR-0028）
   → ?redirect=（getSafeRedirectPath で検証済み）があればそこへ、無ければ /onboarding にリダイレクト
 ```
 
@@ -1145,6 +1167,16 @@ DB 側の表記ゆれ解消:
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push の VAPID 公開鍵（ブラウザの購読登録） | クライアント/サーバー共通 |
 | `VAPID_PRIVATE_KEY` | Web Push の VAPID 秘密鍵（`/api/push/send` の署名） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
 | `VAPID_SUBJECT` | VAPID の連絡先（mailto: / https:。未設定なら `NEXT_PUBLIC_APP_URL`） | サーバーサイド |
+
+#### Supabase Authentication の設定（本番）
+
+ダッシュボードの Authentication の設定は、本番で次のとおりにする（変更はユーザーがダッシュボードで行う。ADR-0081）。
+
+| 項目 | 値 | 理由 |
+|------|----|------|
+| Confirm email | オフ | 自前の SMTP は使わず、組み込みのメール送信には上限がある（429 `over_email_send_rate_limit` が発生）。オンだと `signUp` がセッションを返さず登録が止まる |
+| Site URL | `https://youth-baseball-app.vercel.app` | 未設定だった |
+| Redirect URLs | `https://youth-baseball-app.vercel.app/**` を含める | 同上 |
 
 ### 7.4 子供データ保護
 
