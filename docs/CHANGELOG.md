@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（メンバー画面の検索欄・ポジション絞り込みを削除）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。
+
+### Removed
+
+- **メンバー画面（`/members`）の「名前で検索...」の検索欄を削除**（`src/app/(main)/members/page.tsx`）: 選手タブ・保護者・スタッフタブで共通に使っていた検索欄と、選手名・表示名での部分一致の絞り込みを削除した。
+- **選手タブの「ポジション: 全て」の絞り込みを削除**（同上）: ポジションの選択欄と、選手の `position` が一致するものだけに絞る処理を削除した。
+- あわせて使われなくなった state（`searchQuery` / `filterPosition`）、定数 `POSITIONS`、`lucide-react` の `Search` アイコンの import を削除した。
+- 並び替え（1st／2nd）、選手タブの学年の絞り込み、保護者・スタッフタブの役割の絞り込みと、選手カードのポジション表示はそのまま。
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test`（21件）が通ることを確認
+- 画面での確認はしていない
+
+---
+
 ## [Unreleased] - 2026-10-05（詳細画面の「LINEで共有」ボタン、下部タブの「メンバー」）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。
