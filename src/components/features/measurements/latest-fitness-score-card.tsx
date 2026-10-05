@@ -26,7 +26,7 @@ interface LatestFitnessScoreCardProps {
 /**
  * 成長ダッシュボードの「体力測定」カード（最新の 1 件）。
  * 性別が登録済みで得点を出せる種目が 3 つ以上あれば、新体力テストの得点（10 点満点）のレーダーチャートを出す。
- * 性別が未登録なら記録だけを並べ、性別の登録を案内する。遠投は得点表がないため記録のみ。
+ * 性別が未登録なら記録だけを並べ、性別の登録を案内する。ソフトボール投げも得点化する（立ち幅跳びの次）。遠投は新体力テストの種目ではないため記録のみ。
  */
 export function LatestFitnessScoreCard({
   playerId,
@@ -69,7 +69,7 @@ export function LatestFitnessScoreCard({
                 data={radarData}
                 height={240}
                 maxValue={FITNESS_SCORE_MAX}
-                outerRadius="58%"
+                outerRadius="54%"
               />
             )}
             <ul className="divide-y divide-gray-100">

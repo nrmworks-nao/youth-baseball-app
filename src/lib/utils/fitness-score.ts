@@ -12,13 +12,21 @@ import { formatFitnessValue, toMeasuredNumber } from "@/lib/utils/fitness-record
  *
  * 成長ダッシュボードの体力測定カード（レーダーチャート）で使う。
  * 得点表は男女で異なるため、選手の性別（players.sex）が未登録のときは得点を出さない。
- * 反復横とび・ソフトボール投げは記録項目がない（遠投はソフトボール投げとは別の記録）ため対象外。
+ * 対象は握力・上体起こし・長座体前屈・20mシャトルラン・50m走・立ち幅とび・ソフトボール投げの7種目。
+ * 反復横とびは記録項目がないため、遠投（throw_distance）は新体力テストの種目ではない（ソフトボール投げとは別の記録）ため対象外。
+ * 総合評価（A〜E。8種目の合計点による段階）は 8種目そろわないため出さない。
  */
 
 /** 得点を出す種目（レーダーチャートの軸の順） */
 export type FitnessScoreKey = Extract<
   FitnessFieldKey,
-  "grip_strength" | "sit_ups" | "flexibility" | "shuttle_run" | "sprint_50m" | "standing_jump"
+  "grip_strength"
+  | "sit_ups"
+  | "flexibility"
+  | "shuttle_run"
+  | "sprint_50m"
+  | "standing_jump"
+  | "softball_throw"
 >;
 
 export const FITNESS_SCORE_KEYS: readonly FitnessScoreKey[] = [
@@ -28,6 +36,7 @@ export const FITNESS_SCORE_KEYS: readonly FitnessScoreKey[] = [
   "shuttle_run",
   "sprint_50m",
   "standing_jump",
+  "softball_throw",
 ];
 
 /** 得点を出す種目か（FITNESS_SCORE_KEYS に含まれるか） */
@@ -60,6 +69,7 @@ const SCORE_TABLES: Record<PlayerSex, Record<FitnessScoreKey, ScoreThresholds>> 
     shuttle_run: [80, 69, 57, 45, 33, 23, 15, 10, 8],
     sprint_50m: [80, 84, 88, 93, 99, 106, 114, 122, 130],
     standing_jump: [192, 180, 168, 156, 143, 130, 117, 105, 93],
+    softball_throw: [40, 35, 30, 24, 18, 13, 10, 7, 5],
   },
   female: {
     grip_strength: [25, 22, 19, 16, 13, 11, 9, 7, 4],
@@ -68,6 +78,7 @@ const SCORE_TABLES: Record<PlayerSex, Record<FitnessScoreKey, ScoreThresholds>> 
     shuttle_run: [64, 54, 44, 35, 26, 19, 14, 10, 8],
     sprint_50m: [83, 87, 91, 96, 102, 109, 116, 124, 132],
     standing_jump: [181, 170, 160, 147, 134, 121, 109, 98, 85],
+    softball_throw: [25, 21, 17, 14, 11, 8, 6, 5, 4],
   },
 };
 
@@ -86,7 +97,8 @@ function toJudgeValue(key: FitnessScoreKey, value: number): number {
 
 /**
  * 種目の記録を新体力テストの得点（1〜10 の整数）に換算する。値がなければ null。
- * 境界: 握力・長座体前屈・立ち幅とびは小数を切り捨てて判定する。
+ * 境界: 握力・長座体前屈・立ち幅とび・ソフトボール投げは小数を切り捨てて判定する
+ * （ソフトボール投げは実施要項どおりメートル未満を切り捨て。例: 24.9m → 24m）。
  * 50m走は小数第 1 位で判定する（小数第 2 位は切り上げ。例: 8.04 秒 → 8.1 秒）。
  */
 export function getFitnessScore(
@@ -105,6 +117,15 @@ export function getFitnessScore(
   return 1;
 }
 
+/**
+ * レーダーチャートの軸ラベルを種目名（label）から短くする種目。
+ * 「ソフトボール投げ」（8文字）は 7 軸のチャートの左上に来て、幅 320px の画面で左端が切れるため短い名前にする
+ * （カードの一覧は種目名のまま）。
+ */
+const RADAR_SUBJECT_OVERRIDES: Partial<Record<FitnessScoreKey, string>> = {
+  softball_throw: "ソフト投げ",
+};
+
 /** StatsRadarChart に渡すデータ */
 export interface FitnessRadarDatum {
   subject: string;
@@ -114,7 +135,7 @@ export interface FitnessRadarDatum {
 
 /**
  * 体力測定の記録をレーダーチャートのデータにする（FITNESS_SCORE_KEYS の順。0〜10 点）。
- * 記録のない種目は軸から外す。
+ * 記録のない種目は軸から外す。軸ラベルは種目名（ソフトボール投げだけ「ソフト投げ」）。
  */
 export function getFitnessRadarData(
   record: PlayerFitnessRecord,
@@ -124,7 +145,11 @@ export function getFitnessRadarData(
   for (const key of FITNESS_SCORE_KEYS) {
     const score = getFitnessScore(key, toMeasuredNumber(record[key]), sex);
     if (score == null) continue;
-    data.push({ subject: getFitnessField(key).label, value: score, fullMark: FITNESS_SCORE_MAX });
+    data.push({
+      subject: RADAR_SUBJECT_OVERRIDES[key] ?? getFitnessField(key).label,
+      value: score,
+      fullMark: FITNESS_SCORE_MAX,
+    });
   }
   return data;
 }
