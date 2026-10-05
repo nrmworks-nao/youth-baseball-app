@@ -8,6 +8,7 @@
 -- （20261004000005 で削除した players_select_public / teams_select_public と同じ考え方）
 --
 -- 試合（games）の公開ポリシー（games_select_public / games_select_public_live）は変更しない。
+-- （→ 20261005000003 で削除している）
 -- ログインしたチームメンバー向けの SELECT ポリシーも変更しない。
 
 BEGIN;

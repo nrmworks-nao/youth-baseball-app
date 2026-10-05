@@ -6,7 +6,7 @@
  * VERCEL_URL）に届かず 404 になっていたため、同じ処理を直接呼ぶ。
  *
  * - 試合が公開（is_public）かつ進行中・終了、チームの公開ページが有効（public_page_enabled）な場合のみ返す
- * - 取得はすべて service role で行い、公開の条件はここで確かめる。未ログインで teams / players /
+ * - 取得はすべて service role で行い、公開の条件はここで確かめる。未ログインで games / teams / players /
  *   出場登録・成績・プレー記録を読めるポリシーには頼らない（あると、チームの設定がオフでも Supabase の API を
  *   直接呼べば読めてしまう）。選手はこの試合の出場登録（game_lineups）にいる選手だけに限る
  * - 選手名を表示しない設定（show_player_names = false）なら選手名を null にして返す（名前を送らない）
@@ -31,6 +31,13 @@ import type {
 
 /** 公開ページで見せる試合の状態（試合予定の段階では選手情報を出さない） */
 const PUBLIC_GAME_STATUSES = ["in_progress", "completed"];
+
+/**
+ * games から取得する列（PublicGameRow と一致させる。列を増減する場合は両方を更新する）
+ * 試合のメモ・共有トークン・作成者など、公開ページで使わない列は取得しない
+ */
+const PUBLIC_GAME_COLUMNS =
+  "id, team_id, opponent_name, game_date, result, score_team, score_opponent, game_type, status, is_home, inning_scores, total_innings";
 
 /** チームの公開設定（service role で取得。公開ページ有効の判定に使い、そのままは返さない） */
 interface TeamSettingsRow {
@@ -111,10 +118,12 @@ function toStatRow(s: StatSource, players: PublicPlayer | null): PublicStatRow {
 export async function getPublicGameData(gameId: string): Promise<PublicGamePayload | null> {
   const admin = createAdminClient();
 
-  // アクセス制御は is_public=true のみ（share_token はセキュリティ制御として使用しない）
+  // アクセス制御は is_public=true のみ（share_token はセキュリティ制御として使用しない）。
+  // 未ログインで games を読めるポリシー（games_select_public）は 20261005000003 で削除したため、
+  // 公開ページの試合はここ（service role）でだけ取得する
   const { data: game, error: gameError } = await admin
     .from("games")
-    .select("*")
+    .select(PUBLIC_GAME_COLUMNS)
     .eq("id", gameId)
     .eq("is_public", true)
     .in("status", PUBLIC_GAME_STATUSES)

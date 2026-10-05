@@ -132,6 +132,7 @@ CREATE POLICY "subs_select_team" ON game_substitutions
 -- ==========================
 
 -- 公開試合は anon も SELECT 可能（is_public=true かつ completed）
+-- ※ 20261005000003 で削除している（公開ページの試合は公開 API が service role で取得する）
 DROP POLICY IF EXISTS "games_select_public" ON games;
 CREATE POLICY "games_select_public" ON games
   FOR SELECT USING (
@@ -139,6 +140,7 @@ CREATE POLICY "games_select_public" ON games
   );
 
 -- 速報（in_progress）も公開（is_public=true なら anon が見られる）
+-- ※ 20261005000003 で削除している（公開ページの試合は公開 API が service role で取得する）
 DROP POLICY IF EXISTS "games_select_public_live" ON games;
 CREATE POLICY "games_select_public_live" ON games
   FOR SELECT USING (
