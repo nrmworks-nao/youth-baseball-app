@@ -1,5 +1,5 @@
 import type { PlayerFitnessRecord, PlayerMeasurement } from "@/types";
-import { FITNESS_FIELDS } from "@/lib/utils/fitness-fields";
+import { FITNESS_FIELDS, type FitnessFieldKey } from "@/lib/utils/fitness-fields";
 import { compareRecordsChronologically, formatFitnessValue } from "@/lib/utils/fitness-records";
 
 /** 測定記録の並び替えに使う列（compareRecordsChronologically と同じ） */
@@ -22,6 +22,13 @@ export interface PlayerCardMeasurementItem {
   /** 表示用の値（値がなければ「-」。単位は含めない） */
   valueText: string;
 }
+
+/**
+ * マイ選手カードに出さない体力測定の種目。
+ * カードの測定結果は 3列×3行（身長・体重＋7種目）で1画面に収まるよう作っているため、
+ * あとから追加したソフトボール投げはカードには出さない（個人の体力測定画面には出る）。
+ */
+const CARD_EXCLUDED_FITNESS_KEYS: ReadonlySet<FitnessFieldKey> = new Set(["softball_throw"]);
 
 /** 値を数値として取り出す（null / 未定義 / 数値として読めないものは null） */
 function toFiniteNumber(raw: unknown): number | null {
@@ -49,7 +56,7 @@ export function pickLatestValue<T extends ChronologicalRecord>(
 }
 
 /**
- * マイ選手カードの測定結果（身長・体重 → 体力測定 7 種目を FITNESS_FIELDS の定義順）。
+ * マイ選手カードの測定結果（身長・体重 → 体力測定 7 種目を FITNESS_FIELDS の定義順。ソフトボール投げは除く）。
  * 差分や良し悪しは出さない（値だけを並べる）。
  */
 export function buildPlayerCardMeasurements(
@@ -79,6 +86,7 @@ export function buildPlayerCardMeasurements(
   ];
 
   for (const field of FITNESS_FIELDS) {
+    if (CARD_EXCLUDED_FITNESS_KEYS.has(field.key)) continue;
     const value = pickLatestValue(fitnessRecords, (r) => r[field.key]);
     items.push({
       key: field.key,

@@ -30,6 +30,11 @@ export const FITNESS_SCORE_KEYS: readonly FitnessScoreKey[] = [
   "standing_jump",
 ];
 
+/** 得点を出す種目か（FITNESS_SCORE_KEYS に含まれるか） */
+function isFitnessScoreKey(key: FitnessFieldKey): key is FitnessScoreKey {
+  return (FITNESS_SCORE_KEYS as readonly FitnessFieldKey[]).includes(key);
+}
+
 /** 得点の満点 */
 export const FITNESS_SCORE_MAX = 10;
 
@@ -148,8 +153,7 @@ export function getFitnessScoreRows(
     const value = toMeasuredNumber(record[key]);
     if (value == null) continue;
     const field = getFitnessField(key);
-    const score =
-      sex && key !== "throw_distance" ? getFitnessScore(key, value, sex) : null;
+    const score = sex && isFitnessScoreKey(key) ? getFitnessScore(key, value, sex) : null;
     rows.push({ field, valueText: formatFitnessValue(field, value), score });
   }
   return rows;

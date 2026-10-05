@@ -1,8 +1,9 @@
 import type { FitnessLatestValue, FitnessTrend } from "@/lib/utils/fitness-records";
 import { formatFitnessValue } from "@/lib/utils/fitness-records";
+import { cn } from "@/lib/utils/cn";
 
 interface FitnessLatestGridProps {
-  /** getFitnessLatestValues の結果（FITNESS_FIELDS の定義順・7種目） */
+  /** getFitnessLatestValues の結果（FITNESS_FIELDS の定義順・8種目） */
   values: FitnessLatestValue[];
 }
 
@@ -12,6 +13,12 @@ const TREND_CLASS: Record<FitnessTrend, string> = {
   worse: "text-red-600",
   same: "text-gray-500",
 };
+
+/**
+ * 種目名がこの文字数を超えるときは文字を小さく詰めて1行に収める
+ * （「ソフトボール投げ」の8文字は 10px のままだと幅 360px の画面でカードからはみ出す）
+ */
+const LONG_LABEL_LENGTH = 6;
 
 /**
  * 体力測定の最新結果（横4列 × 2行のコンパクトなカード）。
@@ -25,7 +32,12 @@ export function FitnessLatestGrid({ values }: FitnessLatestGridProps) {
           key={field.key}
           className="min-w-0 rounded-lg border border-gray-200 bg-white px-0.5 py-1.5 text-center"
         >
-          <div className="whitespace-nowrap text-[10px] leading-tight text-gray-500">
+          <div
+            className={cn(
+              "whitespace-nowrap leading-tight text-gray-500",
+              field.label.length > LONG_LABEL_LENGTH ? "text-[9px] tracking-tighter" : "text-[10px]"
+            )}
+          >
             {field.label}
           </div>
           <div className="mt-0.5 whitespace-nowrap text-sm leading-tight font-bold text-gray-900">

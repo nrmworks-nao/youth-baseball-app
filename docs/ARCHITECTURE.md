@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-05 第3弾（連絡・イベントの追加／修正後の「LINEで共有」ダイアログ〔LINE の URL スキーム。`src/lib/line/share.ts`・`src/components/features/share/line-share-dialog.tsx`、ADR-0084〕、単体テストの仕組み〔Vitest・`npm test`〕を追加、イベント編集で場所・メモを空にできない問題を修正）
+> 最終更新: 2026-10-05 第4弾（体力測定にソフトボール投げ `player_fitness_records.softball_throw` を追加し、既存の遠投の値を移行〔`20261005000005`、ADR-0085〕。ランキングの体力測定の指標にソフトボール投げを追加）
+> 2026-10-05 第3弾（連絡・イベントの追加／修正後の「LINEで共有」ダイアログ〔LINE の URL スキーム。`src/lib/line/share.ts`・`src/components/features/share/line-share-dialog.tsx`、ADR-0084〕、単体テストの仕組み〔Vitest・`npm test`〕を追加、イベント編集で場所・メモを空にできない問題を修正）
 
 ---
 
@@ -435,7 +436,7 @@ youth-baseball-app/
   → pickLatestRecord（測定日 → 登録日時 → id の順で最新の1件）
   → 身体測定カード: 身長・体重
   → 体力測定カード: player.sex が登録済みなら getFitnessRadarData（6種目、記録のない種目は軸から外す）
-      得点を出せる種目が3つ以上なら StatsRadarChart（maxValue 10）＋ getFitnessScoreRows（記録・得点。遠投は記録のみ）
+      得点を出せる種目が3つ以上なら StatsRadarChart（maxValue 10）＋ getFitnessScoreRows（記録・得点。遠投は記録のみ、ソフトボール投げは出さない）
       性別が未登録なら記録だけ＋性別の登録の案内
 ```
 
@@ -794,7 +795,7 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → getTeamAllPlayerStats(teamId)
         player_game_stats + players!player_id(...) + games!game_id(game_date, game_type,
         opponent_name, tournament_name)。games が null の行（RLS で試合が見えない場合）は集計から除く
-    → getTeamFitnessRecords(teamId)（遠投・50m走）
+    → getTeamFitnessRecords(teamId)（遠投・ソフトボール投げ・50m走）
   → 以降は src/lib/utils/ranking-stats.ts の純粋関数（ADR-0059）
     filterGameStats(stats, 期間, 試合種別, now)
       期間 = getPeriodRange（game-records.ts。JST 基準、シーズンは 4/1〜翌3/31。対戦成績画面と共通）
@@ -980,7 +981,7 @@ DB 側の表記ゆれ解消:
 | `game_substitutions` | 選手交代記録。列名は本番の実スキーマが正（`half` / `sub_type` / `new_batting_order` / `new_position`）で、`Substitution` 型との変換は `scorebook-live.ts` の Row マッピングが担う（ADR-0044） | Phase 3 追加 |
 | `player_game_stats` | 選手の試合成績 | Phase 3 |
 | `player_measurements` | 身体測定記録。RLS: SELECT は監督・コーチ・チーム管理者（チーム内）と保護者（自分の子）。INSERT / UPDATE / DELETE は、在籍中の director / coach / `is_admin`、または在籍中の保護者の自分の子（`user_children` と `team_members` を JOIN し、紐づけのチーム = 記録の `team_id`）で、かつ選手の所属チーム = 記録の `team_id`（`EXISTS … players`）。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073） | Phase 3 |
-| `player_fitness_records` | 体力測定記録（`(player_id, measured_at)` の一意制約あり。一括入力の UPSERT で使用）。種目ごとの列（`sprint_50m` / `throw_distance` / `standing_jump` / `sit_ups` / `shuttle_run` / `flexibility` / `grip_strength`）。RLS: SELECT はチームメンバー全員。INSERT / UPDATE / DELETE は在籍中の director / coach / `is_admin` だけ（保護者は不可）で、かつ選手の所属チーム = 記録の `team_id`。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073）。一括入力 API は service_role で RLS を通らず、API 側で同じ条件を確認する | Phase 3 |
+| `player_fitness_records` | 体力測定記録（`(player_id, measured_at)` の一意制約あり。一括入力の UPSERT で使用）。種目ごとの列（`sprint_50m` / `throw_distance` / `softball_throw`〔ソフトボール投げ。`20261005000005` で追加し、既存の `throw_distance` の値を移行〕 / `standing_jump` / `sit_ups` / `shuttle_run` / `flexibility` / `grip_strength`）。RLS: SELECT はチームメンバー全員。INSERT / UPDATE / DELETE は在籍中の director / coach / `is_admin` だけ（保護者は不可）で、かつ選手の所属チーム = 記録の `team_id`。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073）。一括入力 API は service_role で RLS を通らず、API 側で同じ条件を確認する | Phase 3 |
 | `player_tasks` | 選手の課題（F-STAT-006）。本文1〜1000文字、`cleared_at` / `cleared_by` は両方 NULL か両方 NULL 以外。`created_by` / `cleared_by` は `users` への FK（ON DELETE 指定なし。アプリに `users` 行の削除経路がないため）。RLS: SELECT は在籍中の director / coach と、`user_children` でその選手に紐づく（紐づけのチーム = 課題の `team_id`）在籍中のメンバー。INSERT は本人を登録者とし在籍中の director / coach・同じチームの選手・未クリア。UPDATE はクリア専用（USING: 在籍中の director / coach かつ未クリア、WITH CHECK: `cleared_by = auth.uid()`）。DELETE なし。`is_admin` は条件にしない。トリガ `player_tasks_guard_update`（クリア以外の列の変更・クリア済みの更新を拒否し、`cleared_at` を `now()` に）と `player_tasks_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075）。**2026-10-04 第2弾で変更**（`20261004000002`、ADR-0076）: 役割条件を「在籍中かつ（director / coach または `public.is_site_admin()`）」に。`updated_at`（本文を編集したときだけ `now()`、未編集は NULL）を追加。編集用 UPDATE（`player_tasks_update_edit`。USING: 登録者本人・未クリア・役割条件、WITH CHECK: 登録者本人かつ未クリア）と DELETE（`player_tasks_delete`。登録者本人かつ役割条件、クリア済みも可）を追加。`player_tasks_guard_update` は本文の編集（登録者本人のみ。`updated_at` を `now()` に）とクリアのどちらか一方だけを許し、他の列の変更・クリア済みの更新・同時変更を拒否。登録時のトリガ関数は `player_tasks_set_insert_times`（`created_at` を `now()`、`updated_at` を NULL に） | 追加（2026-10-04） |
 | `player_task_comments` | 選手の課題へのコメント（F-STAT-006）。本文1〜1000文字。RLS: SELECT は親の課題が見える人（`player_tasks` の RLS に委ねる）。INSERT は本人を投稿者とし在籍中の director / coach・同じチームの未クリアの課題（`20261004000002` でサイト管理者を追加）。UPDATE / DELETE なし（親の課題の削除で CASCADE）。トリガ `player_task_comments_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075） | 追加（2026-10-04） |
 | `badge_definitions` | バッジ定義（プリセット + カスタム） | Phase 4 |
@@ -1116,6 +1117,7 @@ DB 側の表記ゆれ解消:
 | `20261005000002_drop_public_game_detail_policies.sql` | 公開試合の出場登録・選手成績・プレー記録を anon で読めた `lineups_select_public` / `stats_select_public` / `pbp_select_public` を削除（F-SCR-005、ADR-0080。本番で anon から `player_game_stats` 18行・`game_play_by_play` 23行が読めていた）。公開ページのデータは公開試合 API が service role で取得する。`games` の公開ポリシーは変更しない。`20260502000006` には削除の注記を追記。適用の順は上と同じ（push → READY 確認 → 適用、ADR-0082） |
 | `20261005000003_drop_games_select_public.sql` | 未ログインで公開試合の全列（メモ・共有トークンなど）を読めた `games_select_public`（本番は `USING (is_public = true)`）と、リポジトリにだけある `games_select_public_live` を `DROP POLICY IF EXISTS` で削除（F-SCR-005、ADR-0083）。公開ページの試合は `public-game.ts` / `public-team.ts` が service role で取得する。`games_select_team` は変更しない。`20260502000005` / `20261005000002` には削除の注記を追記。**削除系: push → Vercel のデプロイ完了（READY）確認 → 適用**（ADR-0082） |
 | `20261005000004_team_search_directory.sql` | チーム検索用のビュー `team_search_directory`（`team_profiles.is_public = true` と `teams` の結合。id・team_id・紹介文・ホームグラウンド・活動日・人数・チーム名・地域・リーグ・ロゴだけ）を作成（F-INTER-002〜004、ADR-0083）。`security_invoker = true`、`PUBLIC` / anon / authenticated から権限を外し service_role にだけ SELECT を付与。`/api/teams/search` が読む。`CREATE OR REPLACE VIEW` で冪等。**追加系: 本番に適用してから push**（ADR-0082） |
+| `20261005000005_add_softball_throw.sql` | `player_fitness_records.softball_throw`（NUMERIC(5,1)、ソフトボール投げ・m）を追加し、既存の `throw_distance`（遠投）の値をすべて `softball_throw` に移して `throw_distance` を NULL にする（F-STAT-002、ADR-0085）。列の追加と移行は `information_schema.columns` で `softball_throw` が無いときだけ `DO` ブロックで行うため、再実行しても適用後に入力した遠投は移らない。**追加系: 本番に適用してから push**（ADR-0082。本番適用済み） |
 
 ---
 

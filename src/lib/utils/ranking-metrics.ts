@@ -45,6 +45,12 @@ export const METRIC_CONFIG: Record<
     format: (v) => v.toFixed(1),
     description: "ボールを投げた距離の記録。",
   },
+  softball_throw: {
+    label: "ソフトボール投げ",
+    unit: "m",
+    format: (v) => v.toFixed(1),
+    description: "文部科学省 新体力テストのソフトボール投げの記録。",
+  },
   sprint_50m: {
     label: "50m走",
     unit: "秒",

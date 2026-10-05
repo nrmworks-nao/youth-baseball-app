@@ -145,6 +145,7 @@ export default function FitnessPage() {
           measured_at: values.measured_at,
           sprint_50m: values.sprint_50m ?? undefined,
           throw_distance: values.throw_distance ?? undefined,
+          softball_throw: values.softball_throw ?? undefined,
           standing_jump: values.standing_jump ?? undefined,
           sit_ups: values.sit_ups ?? undefined,
           shuttle_run: values.shuttle_run ?? undefined,
@@ -241,7 +242,7 @@ export default function FitnessPage() {
 
         {records.length > 0 && (
           <>
-            {/* 最新結果（7種目・4列×2行） */}
+            {/* 最新結果（8種目・4列×2行） */}
             <FitnessLatestGrid values={latestValues} />
 
             {/* 推移グラフ（値のある種目だけ） */}

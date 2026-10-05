@@ -13,7 +13,7 @@ interface FitnessHistoryTableProps {
 }
 
 /**
- * 体力測定の履歴（測定日 + 7種目の列）。
+ * 体力測定の履歴（測定日 + 8種目の列）。
  * はみ出す分は表の中だけ横スクロールにし、測定日の列は左に固定する。
  */
 export function FitnessHistoryTable({ records, canEdit, onEdit }: FitnessHistoryTableProps) {

@@ -704,6 +704,7 @@ export interface PlayerFitnessRecord {
   measured_at: string;
   sprint_50m?: number;
   throw_distance?: number;
+  softball_throw?: number;
   standing_jump?: number;
   sit_ups?: number;
   shuttle_run?: number;
@@ -719,6 +720,7 @@ export interface PlayerFitnessRecord {
 export interface FitnessRecordValues {
   sprint_50m: number | null;
   throw_distance: number | null;
+  softball_throw: number | null;
   standing_jump: number | null;
   sit_ups: number | null;
   shuttle_run: number | null;
@@ -785,6 +787,7 @@ export type RankingMetric =
   | "stolen_bases"
   | "ops"
   | "throw_distance"
+  | "softball_throw"
   | "sprint_50m";
 
 // ランキング期間
@@ -794,7 +797,7 @@ export type RankingPeriod = "all" | "month" | "season";
 export type RankingGameCategory = "all" | "tournament" | "practice";
 
 // 体力測定の記録から算出するランキング指標
-export type RankingFitnessMetric = "throw_distance" | "sprint_50m";
+export type RankingFitnessMetric = "throw_distance" | "softball_throw" | "sprint_50m";
 
 // 試合成績から算出するランキング指標
 export type RankingGameMetric = Exclude<RankingMetric, RankingFitnessMetric>;

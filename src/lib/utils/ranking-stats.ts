@@ -3,7 +3,7 @@
  *
  * 試合成績を期間・試合種別で絞り込み、選手ごとに集計してランキングと選手ごとの内訳を作る。
  * ランキングの値と内訳の合計行は、どちらも aggregatePlayerStats → calcMetricValue を
- * 通すため必ず一致する。体力測定の指標（遠投・50m走）は各選手の最新記録で順位を付ける。
+ * 通すため必ず一致する。体力測定の指標（遠投・ソフトボール投げ・50m走）は各選手の最新記録で順位を付ける。
  */
 
 import { aggregatePlayerStats } from "@/lib/utils/baseball";
@@ -27,7 +27,11 @@ import type {
 export const MIN_AT_BATS = 10;
 
 /** 体力測定の記録から算出する指標 */
-const FITNESS_METRICS: readonly RankingMetric[] = ["throw_distance", "sprint_50m"];
+const FITNESS_METRICS: readonly RankingMetric[] = [
+  "throw_distance",
+  "softball_throw",
+  "sprint_50m",
+];
 
 /** 打数で足切りする率系の指標 */
 const RATE_METRICS: readonly RankingMetric[] = ["batting_avg", "ops"];
@@ -171,7 +175,7 @@ export function buildPlayerBreakdown(
 
 /**
  * 体力測定の指標のランキングを作る（各選手の最新記録を使用）
- * 50m走は小さいほど良いため昇順、遠投は降順
+ * 50m走は小さいほど良いため昇順、遠投・ソフトボール投げは降順
  */
 export function buildFitnessRanking(
   records: RankingFitnessRecord[],
@@ -187,7 +191,7 @@ export function buildFitnessRanking(
 
   const entries: RankingEntry[] = [];
   for (const [, record] of playerLatest) {
-    const val = metric === "throw_distance" ? record.throw_distance : record.sprint_50m;
+    const val = record[metric];
     if (val == null) continue;
     entries.push({
       id: record.players.id,

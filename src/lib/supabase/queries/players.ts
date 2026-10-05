@@ -183,6 +183,7 @@ export async function createPlayerFitnessRecord(data: {
   measured_at: string;
   sprint_50m?: number;
   throw_distance?: number;
+  softball_throw?: number;
   standing_jump?: number;
   sit_ups?: number;
   shuttle_run?: number;

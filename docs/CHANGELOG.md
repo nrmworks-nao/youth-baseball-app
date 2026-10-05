@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-05（体力測定にソフトボール投げを追加）
+
+> `main` 直接コミット。reviewer レビュー2回（#1 APPROVE_WITH_WARNINGS〔Warning 2件〕→ #2 APPROVE）。DB 変更あり（`20261005000005_add_softball_throw.sql`、本番適用済み）。ADR-0085。
+
+### Added
+
+- **体力測定に「ソフトボール投げ」（`player_fitness_records.softball_throw`、NUMERIC(5,1)、単位 m）を遠投（`throw_distance`）とは別の種目として追加**（F-STAT-002）
+  - 種目定義 `FITNESS_FIELDS`（`src/lib/utils/fitness-fields.ts`）の遠投の直後に追加（短い名前「ソフト投げ」、step 0.1、入力例 20、大きいほど良い、推移グラフの色はオレンジ `#ea580c`）。個人の体力測定画面（入力フォーム・最新結果と前回比のカード・推移グラフ・測定履歴）、キッズの記録一覧・一括入力画面、一括保存 API（`POST /api/players/fitness/bulk`）は `FITNESS_FIELDS` から作られるため、これで8種目になる
+  - 個人画面の新規保存（`createPlayerFitnessRecord`）と型（`PlayerFitnessRecord` / `FitnessRecordValues`）に `softball_throw` を追加
+  - 最新結果のカードは8種目で横4列×2行がちょうど埋まる。種目名が7文字以上のとき（「ソフトボール投げ」）は文字を 9px・字間を詰めて1行に収める（`fitness-latest-grid.tsx`。10px のままだと幅 360px の画面でカードからはみ出すため）
+- **ランキングに「ソフトボール投げ」を追加**（F-RANK-001・F-RANK-002）: `RankingMetric` / `RankingFitnessMetric` と `METRIC_CONFIG`（`src/lib/utils/ranking-metrics.ts`）に `softball_throw`（「ソフトボール投げ」、m、小数1桁、説明「文部科学省 新体力テストのソフトボール投げの記録。」）を追加。体力測定の指標として各選手の最新記録で降順に並べる（`ranking-stats.ts` の `isFitnessMetric`・`buildFitnessRanking`）。設定画面の非表示設定にも自動で出る。週次ランキング通知は体力測定の指標を対象外にしているため変更なし
+
+### Changed
+
+- **既存の遠投の値をすべてソフトボール投げに移行**（`supabase/migrations/20261005000005_add_softball_throw.sql`）: これまで体力テストのソフトボール投げを「遠投」として記録していたため。`softball_throw` 列がまだ無いとき（初回適用時）だけ、列の追加と `softball_throw = throw_distance, throw_distance = NULL` の移行を1つの `DO` ブロックで行う。2回目以降は何もしないため、適用後に入力した遠投が再実行で移ることはない（使い捨ての Postgres で1回目の移行と2回目の無変化を確認）
+  - **遠投は移行で空になる**: 新しく遠投を入力するまで、遠投ランキング・成長ダッシュボードの体力測定カード（得点カード）の遠投の行・マイ選手カードの遠投は空（記録なし／「-」）になる
+- **マイ選手カードにはソフトボール投げを出さない**（F-KIDS-001、`src/lib/utils/player-card-measurements.ts`）: 測定結果は身長・体重＋7種目の3列×3行でスマホの1画面に収まるよう作っているため、`FITNESS_FIELDS` に増えた種目のうちソフトボール投げを除外し、カードの表示は従来どおりにした
+- 新体力テストの得点（成長ダッシュボードの体力測定カード・レーダーチャート）は、ソフトボール投げを得点化していない（得点カードにも出さない）。得点を出すかどうかの判定を型ガード `isFitnessScoreKey` に置き換えた（`src/lib/utils/fitness-score.ts`。動作は同じ）
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test`（21件）が通ることを確認
+- 画面での確認・実機での表示確認はしていない
+
+---
+
 ## [Unreleased] - 2026-10-05（連絡・イベントの LINE 共有ボタン、イベント編集で場所を空にできない問題の修正）
 
 > `main` 直接コミット。LINE 共有ボタン（`61f2d4a`）・場所の不具合修正・連絡の修正時の共有ボタンは別々にコミットする。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし。ADR-0084。
