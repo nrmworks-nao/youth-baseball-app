@@ -298,8 +298,8 @@ function EditEventModal({
       const updated = await updateEvent(event.id, {
         title: title.trim(),
         event_type: eventType,
-        description: description.trim() || undefined,
         // 空欄（空白のみを含む）は null を送って DB の値を消す（undefined だと列が更新されない）
+        description: description.trim() || null,
         location: location.trim() || null,
         location_map_url: mapUrls.locationMapUrl,
         start_at: startAt,

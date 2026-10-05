@@ -115,7 +115,8 @@ export async function updateEvent(
   data: {
     title: string;
     event_type: EventType;
-    description?: string;
+    /** null = メモを消す */
+    description?: string | null;
     /** null = 場所を消す */
     location?: string | null;
     location_map_url?: string | null;
