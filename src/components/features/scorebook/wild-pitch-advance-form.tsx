@@ -83,7 +83,7 @@ export function WildPitchAdvanceForm({
       <p className="mb-1 text-xs text-gray-500">
         走者ごとに進塁先を選んでください（他の走者と重なる・追い越す進塁先は選べません）
       </p>
-      <p className="mb-3 text-[11px] text-gray-400">
+      <p className="mb-3 text-[11px] text-gray-500">
         暴投になった投球（ボールなど）は、投球ボタンで記録してください
       </p>
       <div className="space-y-3">

@@ -154,6 +154,24 @@ function describeSaveError(err: unknown): string {
 }
 
 // ============================================================
+// 実況中継用のカウント
+// ============================================================
+
+/**
+ * games.live_balls / live_strikes に保存する値を表示上の上限（3ボール・2ストライク）に収める
+ * （画面の状態はそのままにし、DB に保存する値だけを丸める）
+ */
+function toLiveCountColumns(
+  balls: number,
+  strikes: number
+): { live_balls: number; live_strikes: number } {
+  return {
+    live_balls: Math.min(3, Math.max(0, balls)),
+    live_strikes: Math.min(2, Math.max(0, strikes)),
+  };
+}
+
+// ============================================================
 // 開始できない場合の案内パネル
 // ============================================================
 
@@ -991,7 +1009,7 @@ function RunningPlayModal({
                 disabled={selections.length === 0}
                 className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
               >
-                記録
+                記録する
               </Button>
             </div>
           </>
@@ -1140,7 +1158,7 @@ function OpponentStolenBaseModal({
             onClick={() => base !== null && onConfirm(base, success)}
             disabled={base === null}
           >
-            記録
+            記録する
           </Button>
         </div>
       </div>
@@ -1441,8 +1459,7 @@ export default function LiveScoreBookPage() {
         score_opponent: 0,
         live_inning: state.currentInning,
         live_half: state.currentHalf,
-        live_balls: 0,
-        live_strikes: 0,
+        ...toLiveCountColumns(0, 0),
       });
       setGameState(state);
     },
@@ -1626,8 +1643,7 @@ export default function LiveScoreBookPage() {
           score_opponent: state.scoreOpponent,
           live_inning: state.currentInning,
           live_half: state.currentHalf,
-          live_balls: state.balls,
-          live_strikes: state.strikes,
+          ...toLiveCountColumns(state.balls, state.strikes),
         });
       });
     },
@@ -1651,7 +1667,7 @@ export default function LiveScoreBookPage() {
         // 送信を始めたら、以降の投球は新しい書き込みとして積む
         if (pendingLiveCountRef.current === slot) pendingLiveCountRef.current = null;
         if (slot.superseded) return;
-        await updateGame(gameId, { live_balls: slot.balls, live_strikes: slot.strikes });
+        await updateGame(gameId, toLiveCountColumns(slot.balls, slot.strikes));
       }).catch(() => {});
     },
     [gameId, enqueueGameWrite]
