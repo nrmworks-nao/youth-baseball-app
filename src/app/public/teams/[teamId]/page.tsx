@@ -1,38 +1,12 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getGameTypeLabel } from "@/lib/constants/game-labels";
-
-// ============================================================
-// 型定義
-// ============================================================
-
-interface PublicGame {
-  id: string;
-  game_date: string;
-  opponent_name: string;
-  result: string | null;
-  score_team: number | null;
-  score_opponent: number | null;
-  game_type: string;
-}
-
-interface PublicTeam {
-  id: string;
-  name: string;
-  region: string | null;
-  logo_url: string | null;
-  public_page_enabled: boolean | null;
-  show_player_names: boolean | null;
-  show_player_stats: boolean | null;
-}
-
-interface PublicTeamData {
-  team: PublicTeam;
-  games: PublicGame[];
-}
+import { getPublicTeamData } from "@/lib/supabase/public-team";
+import type { PublicTeamPagePayload } from "@/types";
 
 // ============================================================
 // ヘルパー
@@ -52,21 +26,21 @@ function formatGameDate(dateStr: string): string {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
 }
 
-async function fetchTeamData(teamId: string): Promise<PublicTeamData | null> {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
-
-  try {
-    const res = await fetch(`${baseUrl}/api/public/teams/${teamId}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as PublicTeamData;
-  } catch {
-    return null;
+/**
+ * チーム公開ページのデータを取得する（generateMetadata とページ本体で1リクエストにつき1回だけ取得する）
+ * 自分の API を HTTP で呼ばず、同じ取得処理（/api/public/teams/[teamId] と共通）を直接呼ぶ
+ * （本番では呼び先の URL に届かず 404 になっていたため。公開試合の結果ページと同じ方式）
+ * UUID でない teamId は DB エラーになり、null（404）として扱う
+ */
+const fetchTeamData = cache(
+  async (teamId: string): Promise<PublicTeamPagePayload | null> => {
+    try {
+      return await getPublicTeamData(teamId);
+    } catch {
+      return null;
+    }
   }
-}
+);
 
 // ============================================================
 // OGP メタデータ

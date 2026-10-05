@@ -570,6 +570,26 @@ export interface PublicGamePayload {
   plays: PublicPlayRow[];
 }
 
+/** チーム公開ページの試合（一般公開で終了した試合。src/lib/supabase/public-team.ts が組み立てる） */
+export interface PublicTeamGame {
+  id: string;
+  game_date: string;
+  opponent_name: string;
+  result: string | null;
+  score_team: number | null;
+  score_opponent: number | null;
+  game_type: string;
+}
+
+/**
+ * チーム公開ページのデータ（/api/public/teams/[teamId] のレスポンス）
+ * チームはチーム名・地域・ロゴのみ（招待コード・公開設定などは含めない）
+ */
+export interface PublicTeamPagePayload {
+  team: Pick<PublicTeamInfo, "id" | "name" | "region" | "logo_url">;
+  games: PublicTeamGame[];
+}
+
 // 選手試合成績
 export interface PlayerGameStats {
   id: string;
