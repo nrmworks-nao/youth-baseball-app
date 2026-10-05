@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第4弾（試合登録を保護者もできるようにする）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。RLS の変更あり（マイグレーション `20261006000001_allow_parent_create_games.sql`。**作成済み・本番未適用。ユーザーが本番に適用する**。適用前に push すると、保護者にボタンが出ても保存時に RLS で失敗する）。ADR-0089。
+
+### Changed
+
+- **試合登録の権限**（F-SCR-003）: 試合一覧（`src/app/(main)/games/page.tsx`）の「+ 試合登録」ボタンと試合登録画面（`src/app/(main)/games/create/page.tsx`）を、監督・コーチ・チーム管理者（`is_admin`）に加えて保護者（`permission_group = 'parent'`）も使えるようにした
+  - 権限判定は `usePermission` に追加した `canCreateGame`（director / coach / parent、`is_admin` は常に可）に集約し、一覧のボタンと登録画面の両方で使う。登録画面はこれまで `canManageScorebook`（director / coach）で判定していた
+  - 一覧のボタンはこれまで director / vice_president / coach に出していたが、副会長は登録画面と RLS の両方で登録できなかった（ボタンを押すと「試合登録の権限がありません」）。`canCreateGame` に揃えたため副会長にはボタンが出なくなる（副会長ができることは変わらない）
+- **RLS**（`supabase/migrations/20261006000001_allow_parent_create_games.sql`）: 既存の `games_insert` / `game_lineups_insert`（監督・コーチ・チーム管理者用）は変えず、保護者用の INSERT ポリシーを追加
+  - `games_insert_parent`: 在籍中（`is_active = true`）の parent が、自分を登録者（`created_by = auth.uid()`）とする自チームの試合だけを INSERT できる
+  - `game_lineups_insert_parent`: 在籍中の parent が、自分が登録した同じチームの試合に、そのチームの選手だけを INSERT できる（試合登録画面の先発・控え選手の登録〔`upsertGameLineup`〕に必要。他人が登録した試合のラインナップには追加できない）
+
+### 変更していないもの
+
+- 試合の編集・削除・ライブ入力の権限（画面・RLS とも監督・コーチ・チーム管理者のまま）。保護者は自分が登録した試合でも編集・削除・ライブ開始はできない（入力ミスの修正や試合開始は監督・コーチに依頼する）
+- `games` / `game_lineups` の UPDATE・DELETE、`game_play_by_play` / `game_substitutions` / `player_game_stats` のポリシー
+- 試合を書き込む API ルート・Server Action はない（登録画面はブラウザの Supabase クライアントから直接書き込む）。middleware はログインの有無だけを確認する
+
+### 確認
+
+- ローカルの PostgreSQL 16 に本番相当のポリシーを再現し、適用前後で比較: 保護者の「試合の作成 → 先発・控えの登録」が通るようになり、退団済みの保護者・副会長・登録者を他人にした INSERT・他チームの試合や選手・監督が登録した試合へのラインナップ追加は拒否され、保護者による UPDATE / DELETE は自分が登録した試合でも0行のまま。監督の結果は変わらない。2回続けて適用しても成功（冪等）
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test` 通過
+
+### 既知の課題
+
+- **副会長の成績入力の食い違い**: 試合詳細の「詳細入力 →」「成績入力・編集」ボタンと成績入力画面（`/games/[gameId]/stats`）は director / vice_president / coach に表示するが（`src/app/(main)/games/[gameId]/page.tsx` の `canEdit`、`src/app/(main)/games/[gameId]/stats/page.tsx`）、`player_game_stats` の書き込み RLS は director / coach / `is_admin` だけのため、副会長は保存時に弾かれる。今回は変更していない
+
+---
+
 ## [Unreleased] - 2026-10-06 第3弾（ホームの試合中カードから「試合を続ける」ボタンを外す）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 変更なし（RLS の変更もなし）。

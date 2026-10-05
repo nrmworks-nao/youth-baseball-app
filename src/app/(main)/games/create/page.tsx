@@ -28,7 +28,7 @@ interface InningScoreEntry {
 export default function GameCreatePage() {
   const router = useRouter();
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canManageScorebook } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canCreateGame } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
   const [players, setPlayers] = useState<Player[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -227,7 +227,7 @@ export default function GameCreatePage() {
   const positionWarning = getDuplicatePositionWarning();
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
-  if (!canManageScorebook()) return <ErrorDisplay message="試合登録の権限がありません" />;
+  if (!canCreateGame()) return <ErrorDisplay message="試合登録の権限がありません" />;
 
   return (
     <div className="flex flex-col">

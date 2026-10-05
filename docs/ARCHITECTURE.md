@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
+> 最終更新: 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
+> 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
 > 2026-10-05（プレー種別に捕逸 `passed_ball`・暴投 `wild_pitch`・牽制死 `picked_off` を追加。分類を `src/lib/scorebook/play-kinds.ts` に集約し、エンジンに `recordPitchAdvances`・`recordPickoff`・`recordOpponentRunnerPlay` を追加。DB 変更なし、ADR-0086）
 > 2026-10-05 第4弾（体力測定にソフトボール投げ `player_fitness_records.softball_throw` を追加し、既存の遠投の値を移行〔`20261005000005`、ADR-0085〕。ランキングの体力測定の指標にソフトボール投げを追加）
@@ -989,8 +990,8 @@ DB 側の表記ゆれ解消:
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |
 | `post_read_status` | 連絡既読管理 | Phase 2 |
-| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕・live_balls・live_strikes〔進行中の打席のカウント。SMALLINT NOT NULL 既定値 0、CHECK 0〜3 / 0〜2〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約）。SELECT はチームメンバーの `games_select_team` だけ（未ログイン向けの公開ポリシーは `20261005000003` で削除。公開ページは service role で取得、ADR-0083） | Phase 3 |
-| `game_lineups` | 試合スタメン・打順 | Phase 3 |
+| `games` | 試合記録（status/total_innings/is_home/is_public/share_token/start_time〔試合開始時間、TIME・NULL 許容〕/live_inning・live_half〔ライブ入力中の現在位置。進行中のみ、終了時に NULL〕・live_balls・live_strikes〔進行中の打席のカウント。SMALLINT NOT NULL 既定値 0、CHECK 0〜3 / 0〜2〕カラム追加。`result` / `game_type` / `live_half` に CHECK 制約）。SELECT はチームメンバーの `games_select_team` だけ（未ログイン向けの公開ポリシーは `20261005000003` で削除。公開ページは service role で取得、ADR-0083）。INSERT は在籍中の director / coach / `is_admin`（`games_insert`）と、在籍中の parent が自分を登録者（`created_by = auth.uid()`）とする試合（`games_insert_parent`、`20261006000001`、ADR-0089）。UPDATE / DELETE は在籍中の director / coach / `is_admin` だけ（`games_update`・`games_delete`） | Phase 3 |
+| `game_lineups` | 試合スタメン・打順。RLS: SELECT はチームメンバー。INSERT は director / coach / `is_admin`（`game_lineups_insert`）と、在籍中の parent が自分の登録した同じチームの試合に、そのチームの選手を入れる場合（`game_lineups_insert_parent`、`20261006000001`、ADR-0089）。UPDATE / DELETE は director / coach / `is_admin` だけ | Phase 3 |
 | `game_scorebook_images` | スコアブック画像 | Phase 3 |
 | `game_play_by_play` | プレーバイプレー記録（投球・打席結果・走塁・代走等）。**自チームの攻撃のみ**を記録し、相手チームの得点は `games.inning_scores` 側で管理する（ADR-0043）。列名は本番の実スキーマが正で TypeScript 型と異なる（ADR-0044） | Phase 3 追加 |
 | `game_substitutions` | 選手交代記録。列名は本番の実スキーマが正（`half` / `sub_type` / `new_batting_order` / `new_position`）で、`Substitution` 型との変換は `scorebook-live.ts` の Row マッピングが担う（ADR-0044） | Phase 3 追加 |
@@ -1133,6 +1134,7 @@ DB 側の表記ゆれ解消:
 | `20261005000003_drop_games_select_public.sql` | 未ログインで公開試合の全列（メモ・共有トークンなど）を読めた `games_select_public`（本番は `USING (is_public = true)`）と、リポジトリにだけある `games_select_public_live` を `DROP POLICY IF EXISTS` で削除（F-SCR-005、ADR-0083）。公開ページの試合は `public-game.ts` / `public-team.ts` が service role で取得する。`games_select_team` は変更しない。`20260502000005` / `20261005000002` には削除の注記を追記。**削除系: push → Vercel のデプロイ完了（READY）確認 → 適用**（ADR-0082） |
 | `20261005000004_team_search_directory.sql` | チーム検索用のビュー `team_search_directory`（`team_profiles.is_public = true` と `teams` の結合。id・team_id・紹介文・ホームグラウンド・活動日・人数・チーム名・地域・リーグ・ロゴだけ）を作成（F-INTER-002〜004、ADR-0083）。`security_invoker = true`、`PUBLIC` / anon / authenticated から権限を外し service_role にだけ SELECT を付与。`/api/teams/search` が読む。`CREATE OR REPLACE VIEW` で冪等。**追加系: 本番に適用してから push**（ADR-0082） |
 | `20261005000005_add_softball_throw.sql` | `player_fitness_records.softball_throw`（NUMERIC(5,1)、ソフトボール投げ・m）を追加し、既存の `throw_distance`（遠投）の値をすべて `softball_throw` に移して `throw_distance` を NULL にする（F-STAT-002、ADR-0085）。列の追加と移行は `information_schema.columns` で `softball_throw` が無いときだけ `DO` ブロックで行うため、再実行しても適用後に入力した遠投は移らない。**追加系: 本番に適用してから push**（ADR-0082。本番適用済み） |
+| `20261006000001_allow_parent_create_games.sql` | 試合登録を保護者もできるようにする（F-SCR-003、ADR-0089）。既存の `games_insert` / `game_lineups_insert` は変えず、`games_insert_parent`（在籍中の parent が `created_by = auth.uid()` の自チームの試合だけ INSERT）と `game_lineups_insert_parent`（在籍中の parent が、自分が登録した同じチームの試合に、そのチームの選手だけ INSERT）を `DROP POLICY IF EXISTS` → `CREATE POLICY` で追加（冪等、`TO authenticated`）。UPDATE / DELETE・ライブ入力系のポリシーは変更しない。**作成済み・本番未適用（ユーザーが本番に適用する）** |
 
 ---
 

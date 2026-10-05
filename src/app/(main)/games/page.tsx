@@ -26,9 +26,9 @@ export default function GamesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { hasPermission } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canCreateGame: canCreateGameFn } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
 
-  const canCreateGame = hasPermission(["director", "vice_president", "coach"]);
+  const canCreateGame = canCreateGameFn();
 
   useEffect(() => {
     if (teamLoading || !currentTeam) return;
