@@ -70,6 +70,18 @@ export interface Team {
   created_at: string;
 }
 
+/**
+ * 招待コードから検索したチーム（/api/teams/invite/[code] のレスポンス）
+ * 未ログインでも開ける招待ページ向けのため、招待ページが使う列だけを返す
+ */
+export type InviteTeamInfo = Pick<Team, "id" | "name">;
+
+/**
+ * 他チームの基本情報（/api/teams/basic-info のレスポンス。チーム検索・チーム間連携の表示用）
+ * 招待コード・公開設定などは含めない
+ */
+export type TeamBasicInfo = Pick<Team, "id" | "name" | "region" | "league" | "logo_url">;
+
 // ランキング表示設定（F-RANK-002: teams.ranking_config JSONB）
 export interface RankingConfig {
   hidden_metrics?: RankingMetric[];
@@ -1234,8 +1246,8 @@ export interface TeamProfile {
   is_public: boolean;
   created_at: string;
   updated_at: string;
-  // 結合データ
-  team?: Team;
+  // 結合データ（チームの基本情報。/api/teams/basic-info で取得）
+  team?: TeamBasicInfo;
 }
 
 export interface InterTeamMessage {
@@ -1249,9 +1261,9 @@ export interface InterTeamMessage {
   read_at?: string;
   parent_message_id?: string;
   created_at: string;
-  // 結合データ
-  from_team?: Team;
-  to_team?: Team;
+  // 結合データ（チーム名のみ。相手チームの teams は RLS で読めないため /api/teams/basic-info で取得）
+  from_team?: Pick<TeamBasicInfo, "name">;
+  to_team?: Pick<TeamBasicInfo, "name">;
   sender?: User;
 }
 
@@ -1270,9 +1282,9 @@ export interface MatchRequest {
   confirmed_date?: string;
   created_at: string;
   updated_at: string;
-  // 結合データ
-  from_team?: Team;
-  to_team?: Team;
+  // 結合データ（チーム名のみ。相手チームの teams は RLS で読めないため /api/teams/basic-info で取得）
+  from_team?: Pick<TeamBasicInfo, "name">;
+  to_team?: Pick<TeamBasicInfo, "name">;
   dates?: MatchRequestDate[];
 }
 

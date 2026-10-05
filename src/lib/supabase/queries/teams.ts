@@ -1,20 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Team, TeamMember, RankingConfig } from "@/types";
-
-/** チーム作成 */
-export async function createTeam(data: {
-  name: string;
-  region?: string;
-  league?: string;
-}) {
-  const { data: team, error } = await supabase
-    .from("teams")
-    .insert(data)
-    .select()
-    .single();
-  if (error) throw error;
-  return team as Team;
-}
+import type { InviteTeamInfo, Team, TeamMember, RankingConfig } from "@/types";
 
 /** 自分の所属チーム一覧 */
 export async function getMyTeams(userId: string) {
@@ -39,20 +24,32 @@ export async function getMyTeamMember(teamId: string, userId: string) {
   return data as TeamMember;
 }
 
-/** 招待コードでチーム情報取得（有効期限チェック付き） */
-export async function getTeamByInviteCode(code: string) {
-  const { data, error } = await supabase
-    .from("teams")
-    .select("*")
-    .eq("invite_code", code)
-    .single();
-  if (error) throw error;
-  if (!data) return null;
-  // 有効期限チェック
-  if (data.invite_expires_at && new Date(data.invite_expires_at) < new Date()) {
-    return null;
-  }
-  return data as Team;
+/**
+ * 招待コードでチーム情報を取得する（有効期限チェックはサーバー側。無効・期限切れなら null）
+ *
+ * 未ログインでも開ける招待ページから呼ぶ。teams を誰でも読めるポリシーは置かないため、
+ * サーバー API（/api/teams/invite/[code]、service role）が検索し、id・チーム名だけを返す。
+ * 通信エラー・サーバーエラーは例外にする（呼び出し側で「無効」と同じ扱いにするかを決める）
+ */
+export async function fetchTeamByInviteCode(
+  code: string
+): Promise<InviteTeamInfo | null> {
+  const res = await fetch(`/api/teams/invite/${encodeURIComponent(code)}`, {
+    cache: "no-store",
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("チーム情報の取得に失敗しました");
+  const json: unknown = await res.json();
+  const team =
+    typeof json === "object" && json !== null ? (json as { team?: unknown }).team : undefined;
+  if (!isInviteTeamInfo(team)) throw new Error("チーム情報の取得に失敗しました");
+  return { id: team.id, name: team.name };
+}
+
+function isInviteTeamInfo(value: unknown): value is InviteTeamInfo {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.id === "string" && typeof row.name === "string";
 }
 
 /** 招待コード生成・更新 */

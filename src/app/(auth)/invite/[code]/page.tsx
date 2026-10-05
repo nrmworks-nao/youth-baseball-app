@@ -13,11 +13,11 @@ import { MemberLoginNotice } from "@/components/features/auth/member-login-notic
 import { NextLoginGuide } from "@/components/features/auth/next-login-guide";
 import { PendingApprovalNotice } from "@/components/features/auth/pending-approval-notice";
 import { supabase } from "@/lib/supabase/client";
-import { getTeamByInviteCode } from "@/lib/supabase/queries/teams";
+import { fetchTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
 import { getInviteMembershipStatus } from "@/lib/utils/invite-membership";
 import { ImageCropper } from "@/components/ui/image-cropper";
-import type { Team } from "@/types";
+import type { InviteTeamInfo } from "@/types";
 import {
   GRADES,
   POSITION_VALUES,
@@ -78,7 +78,7 @@ export default function InvitePage() {
   const code = params.code as string;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [team, setTeam] = useState<Team | null>(null);
+  const [team, setTeam] = useState<InviteTeamInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 招待リンクは有効だが、参加状況の確認に失敗した（参加フォームを出すと二重申請になり得るため再試行させる）
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -153,8 +153,18 @@ export default function InvitePage() {
   useEffect(() => {
     async function loadInvite() {
       try {
-        // 招待コードでチーム情報を取得
-        const teamData = await getTeamByInviteCode(code);
+        // 招待コードでチーム情報を取得（サーバー API。未ログインでも使える）
+        let teamData: InviteTeamInfo | null;
+        try {
+          teamData = await fetchTeamByInviteCode(code);
+        } catch {
+          // 通信・サーバーのエラーは「無効」と区別し、再読み込みで再試行できるようにする
+          setLoadError(
+            "チーム情報の取得に失敗しました。時間をおいて再度お試しください。"
+          );
+          setIsLoading(false);
+          return;
+        }
         if (!teamData) {
           setError("招待リンクが無効か期限切れです");
           setIsLoading(false);

@@ -60,8 +60,11 @@ DROP POLICY IF EXISTS "teams_update_admin" ON teams;
 CREATE POLICY "teams_update_admin" ON teams FOR UPDATE USING (id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid() AND permission_group = 'team_admin'));
 DROP POLICY IF EXISTS "teams_insert_authenticated" ON teams;
 CREATE POLICY "teams_insert_authenticated" ON teams FOR INSERT WITH CHECK (auth.uid() = created_by);
-DROP POLICY IF EXISTS "teams_select_by_invite_code" ON teams;
-CREATE POLICY "teams_select_by_invite_code" ON teams FOR SELECT USING (invite_code IS NOT NULL);
+-- ※ teams_select_by_invite_code（USING invite_code IS NOT NULL）は誰でも全チームの全列（招待コードを含む）を
+--    読めるため 20261005000001_drop_teams_select_by_invite_code.sql で削除した（招待コードからの検索は
+--    /api/teams/invite/[code] が service role で行う）。本ファイルを再適用しても復活しないよう、コメントとして履歴保持する。
+-- DROP POLICY IF EXISTS "teams_select_by_invite_code" ON teams;
+-- CREATE POLICY "teams_select_by_invite_code" ON teams FOR SELECT USING (invite_code IS NOT NULL);
 
 -- team_members_select_same_team は本ファイルでは作成しない。
 -- 旧定義 USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())) は

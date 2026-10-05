@@ -1,10 +1,89 @@
 import { supabase } from "@/lib/supabase/client";
 import type {
   TeamProfile,
+  TeamBasicInfo,
   InterTeamMessage,
   MatchRequest,
   HeadToHeadRecord,
 } from "@/types";
+
+// === チームの基本情報 ===
+
+/**
+ * 他チームの基本情報（id・チーム名・地域・リーグ・ロゴ）をサーバー API 経由で取得する
+ *
+ * teams の SELECT ポリシーは所属チームのみのため、他チームはクライアントから直接読めない
+ * （以前は誰でも全チームを読めるポリシーに頼っていたが、招待コードまで読めたため削除した）。
+ * API は公開プロフィールのチーム・やり取りのある相手チーム・所属チームだけを返す
+ */
+async function fetchTeamBasicInfo(
+  teamIds: string[]
+): Promise<Map<string, TeamBasicInfo>> {
+  const map = new Map<string, TeamBasicInfo>();
+  const uniqueIds = Array.from(new Set(teamIds));
+  if (uniqueIds.length === 0) return map;
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("ログインが必要です");
+
+  const res = await fetch("/api/teams/basic-info", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ teamIds: uniqueIds }),
+  });
+  if (!res.ok) throw new Error("チーム情報の取得に失敗しました");
+  const json: unknown = await res.json();
+  const teams =
+    typeof json === "object" && json !== null
+      ? (json as { teams?: unknown }).teams
+      : undefined;
+  if (!Array.isArray(teams)) throw new Error("チーム情報の取得に失敗しました");
+  for (const t of teams) {
+    if (isTeamBasicInfo(t)) map.set(t.id, t);
+  }
+  return map;
+}
+
+function isTeamBasicInfo(value: unknown): value is TeamBasicInfo {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  const optionalString = (v: unknown) => v === undefined || typeof v === "string";
+  return (
+    typeof row.id === "string" &&
+    typeof row.name === "string" &&
+    optionalString(row.region) &&
+    optionalString(row.league) &&
+    optionalString(row.logo_url)
+  );
+}
+
+/** メッセージ・練習試合の行に、送り手・受け手のチーム名（from_team / to_team）を付ける */
+async function attachTeamNames<
+  T extends {
+    from_team_id: string;
+    to_team_id: string;
+    from_team?: { name: string };
+    to_team?: { name: string };
+  }
+>(rows: T[]): Promise<T[]> {
+  const teams = await fetchTeamBasicInfo(
+    rows.flatMap((r) => [r.from_team_id, r.to_team_id])
+  );
+  return rows.map((r) => {
+    const fromTeam = teams.get(r.from_team_id);
+    const toTeam = teams.get(r.to_team_id);
+    return {
+      ...r,
+      from_team: fromTeam ? { name: fromTeam.name } : undefined,
+      to_team: toTeam ? { name: toTeam.name } : undefined,
+    };
+  });
+}
 
 // === チームプロフィール ===
 
@@ -23,21 +102,9 @@ export async function searchTeams(params?: {
   if (profilesError) throw profilesError;
   if (!profiles || profiles.length === 0) return [];
 
-  // 2. team_id リストで teams テーブルから情報を取得
+  // 2. team_id リストでチームの基本情報を取得（他チームの teams は RLS で読めないためサーバー API 経由）
   const teamIds = profiles.map((p) => p.team_id);
-  const teamsQuery = supabase
-    .from("teams")
-    .select("id, name, region, league, logo_url")
-    .in("id", teamIds);
-
-  const { data: teams, error: teamsError } = await teamsQuery;
-  if (teamsError) throw teamsError;
-
-  // 3. teams を Map 化
-  const teamsMap = new Map<string, { id: string; name: string; region?: string; league?: string; logo_url?: string }>();
-  for (const t of teams ?? []) {
-    teamsMap.set(t.id, t);
-  }
+  const teamsMap = await fetchTeamBasicInfo(teamIds);
 
   // 4. JavaScript でマージ＆フィルタ
   let results: TeamProfile[] = profiles
@@ -85,12 +152,10 @@ export async function getTeamProfile(teamId: string) {
     .single();
   if (profileError) throw profileError;
 
-  const { data: team, error: teamError } = await supabase
-    .from("teams")
-    .select("id, name, region, league, logo_url")
-    .eq("id", teamId)
-    .single();
-  if (teamError) throw teamError;
+  // 他チームの teams は RLS で読めないためサーバー API 経由で取得する
+  const teams = await fetchTeamBasicInfo([teamId]);
+  const team = teams.get(teamId);
+  if (!team) throw new Error("チーム情報の取得に失敗しました");
 
   return { ...profile, team } as TeamProfile;
 }
@@ -122,12 +187,13 @@ export async function upsertTeamProfile(data: {
 export async function getInterTeamMessages(teamId: string) {
   const { data, error } = await supabase
     .from("inter_team_messages")
-    .select("*, from_team:teams!inter_team_messages_from_team_id_fkey(name), to_team:teams!inter_team_messages_to_team_id_fkey(name), users!inter_team_messages_sender_id_fkey(display_name)")
+    .select("*, users!inter_team_messages_sender_id_fkey(display_name)")
     .or(`from_team_id.eq.${teamId},to_team_id.eq.${teamId}`)
     .is("parent_message_id", null)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data as InterTeamMessage[];
+  // 相手チームの teams は RLS で読めないため、チーム名はサーバー API 経由で付ける
+  return attachTeamNames<InterTeamMessage>(data ?? []);
 }
 
 /** メッセージスレッド取得 */
@@ -174,13 +240,12 @@ export async function markMessageAsRead(messageId: string) {
 export async function getMatchRequests(teamId: string) {
   const { data, error } = await supabase
     .from("match_requests")
-    .select(
-      "*, from_team:teams!match_requests_from_team_id_fkey(name), to_team:teams!match_requests_to_team_id_fkey(name), match_request_dates(*)"
-    )
+    .select("*, match_request_dates(*)")
     .or(`from_team_id.eq.${teamId},to_team_id.eq.${teamId}`)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data as MatchRequest[];
+  // 相手チームの teams は RLS で読めないため、チーム名はサーバー API 経由で付ける
+  return attachTeamNames<MatchRequest>(data ?? []);
 }
 
 /** 練習試合申込作成 */
@@ -315,16 +380,8 @@ export async function getFavoriteTeamProfiles(
   if (profilesError) throw profilesError;
   if (!profiles || profiles.length === 0) return [];
 
-  const { data: teams, error: teamsError } = await supabase
-    .from("teams")
-    .select("id, name, region, league, logo_url")
-    .in("id", teamIds);
-  if (teamsError) throw teamsError;
-
-  const teamsMap = new Map<string, { id: string; name: string; region?: string; league?: string; logo_url?: string }>();
-  for (const t of teams ?? []) {
-    teamsMap.set(t.id, t);
-  }
+  // 他チームの teams は RLS で読めないためサーバー API 経由で取得する
+  const teamsMap = await fetchTeamBasicInfo(profiles.map((p) => p.team_id));
 
   return profiles
     .map((p) => ({

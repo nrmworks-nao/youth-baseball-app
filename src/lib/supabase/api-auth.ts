@@ -126,7 +126,7 @@ export async function requireMemberManager(
   return { ok: true, userId };
 }
 
-export type InvitedTeam = { id: string; require_approval: boolean };
+export type InvitedTeam = { id: string; name: string; require_approval: boolean };
 
 /**
  * 招待コードからチームを解決する（コード一致 + 有効期限の両方を検証）
@@ -141,7 +141,7 @@ export async function findTeamByValidInviteCode(
 ): Promise<InvitedTeam | null> {
   const { data: team } = await supabaseAdmin
     .from("teams")
-    .select("id, require_approval, invite_expires_at")
+    .select("id, name, require_approval, invite_expires_at")
     .eq("invite_code", inviteCode)
     .limit(1)
     .maybeSingle();
@@ -153,7 +153,7 @@ export async function findTeamByValidInviteCode(
   ) {
     return null;
   }
-  return { id: team.id, require_approval: team.require_approval };
+  return { id: team.id, name: team.name, require_approval: team.require_approval };
 }
 
 /**
