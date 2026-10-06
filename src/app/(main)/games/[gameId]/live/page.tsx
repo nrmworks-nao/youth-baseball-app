@@ -73,6 +73,7 @@ import {
   type PositionChangeInput,
 } from "@/lib/scorebook/position-change";
 import { aggregateAllStats, toPlayerGameStats } from "@/lib/scorebook/stats-calculator";
+import { resolveFieldersByPlay } from "@/lib/scorebook/fielding-timeline";
 import {
   savePlayByPlay,
   getPlayByPlays,
@@ -1979,7 +1980,9 @@ export default function LiveScoreBookPage() {
       if (!gameData || !currentTeam) return;
       setIsSaving(true);
       try {
-        const statsAccList = aggregateAllStats(plays, finalState.currentBattingOrder);
+        // 守備成績は、プレーの時点でその守備位置にいた選手に付ける（守備位置の変更・選手交代を反映）
+        const fieldersByPlay = resolveFieldersByPlay(startingLineup, allSubs, plays);
+        const statsAccList = aggregateAllStats(plays, finalState.currentBattingOrder, fieldersByPlay);
         const statsForDb = statsAccList.map((acc) =>
           toPlayerGameStats(acc, gameId, currentTeam.id)
         );
@@ -2025,7 +2028,7 @@ export default function LiveScoreBookPage() {
         setIsSaving(false);
       }
     },
-    [allPlays, currentTeam, gameData, gameId, isPublic, router]
+    [allPlays, allSubs, startingLineup, currentTeam, gameData, gameId, isPublic, router]
   );
 
   // ---- confirmPlay ----

@@ -7,6 +7,7 @@ import type { PlayByPlay, LineupEntry } from "@/types/scorebook";
 import type { PlayerGameStats } from "@/types/index";
 import { FIELDING_NUMBERS } from "@/lib/constants/baseball";
 import { parseFieldingSequence } from "@/lib/scorebook/fielding-sequence";
+import { fieldingNumberOf, type FieldersAtPlay } from "@/lib/scorebook/fielding-timeline";
 
 // ============================================================
 // 型定義
@@ -338,28 +339,52 @@ function getFieldingNumber(
   return FIELDING_NUMBERS[entry.position] ?? null;
 }
 
+/** 三振（守備経過の入力なし）の刺殺は捕手（守備番号 2）に付ける */
+const STRIKEOUT_PUTOUT = { putout: FIELDING_NUMBERS.C, assists: [] as number[], errors: [] as number[] };
+
+/**
+ * 相手の打席の守備経過を解析する
+ * "6-4-3" → 補殺 6・4、刺殺 3。"4-3E" → 補殺 4、失策 3。"1E-3" → 失策 1。
+ * 三振で守備経過がなければ捕手の刺殺（振り逃げは打者が出塁するので対象外）
+ */
+function parsePlayFielding(play: PlayByPlay): ReturnType<typeof parseFieldingSequence> | null {
+  if (play.fielding_sequence) return parseFieldingSequence(play.fielding_sequence);
+  if (play.play_result === "strikeout_swinging" || play.play_result === "strikeout_looking") {
+    return STRIKEOUT_PUTOUT;
+  }
+  return null;
+}
+
 /**
  * 守備別の守備統計を集計する
+ *
+ * 守備経過の守備番号は、そのプレーの時点でその守備位置にいた選手に割り当てる
+ * （fieldersByPlay。resolveFieldersByPlay で守備位置の変更・選手交代を反映して求める。添字は plays と同じ）。
+ * fieldersByPlay を渡さない場合は、打順表（lineup）の守備位置で割り当てる
  */
 export function calculateFieldingStats(
   plays: PlayByPlay[],
   playerId: string,
-  lineup: LineupEntry[]
+  lineup: LineupEntry[],
+  fieldersByPlay?: readonly FieldersAtPlay[]
 ): Pick<PlayerStatsAccumulator, "putouts" | "assists" | "errors"> {
   let putouts = 0;
   let assists = 0;
   let errors = 0;
 
-  const fieldingNumber = getFieldingNumber(playerId, lineup);
+  const lineupFieldingNumber = getFieldingNumber(playerId, lineup);
 
-  for (const play of plays) {
+  plays.forEach((play, index) => {
     // 守備成績は自チーム守備時（相手の打席）のプレーからのみ集計する。
     // 自チーム攻撃時の fielding_sequence は相手野手の守備番号なので、
     // 同じ守備番号の自チーム選手に刺殺・補殺が付かないようにする
-    if (!play.is_opponent_play) continue;
+    if (!play.is_opponent_play) return;
 
-    // 守備経過の解析（"6-4-3" → 補殺 6・4、刺殺 3。"4-3E" → 補殺 4、失策 3。"1E-3" → 失策 1）
-    const parsed = play.fielding_sequence ? parseFieldingSequence(play.fielding_sequence) : null;
+    // このプレーの時点の守備番号（守備に就いていなければ null）
+    const fielders = fieldersByPlay?.[index];
+    const fieldingNumber = fielders ? fieldingNumberOf(fielders, playerId) : lineupFieldingNumber;
+
+    const parsed = parsePlayFielding(play);
     const isErrorInSequence =
       parsed !== null && fieldingNumber !== null && parsed.errors.includes(fieldingNumber);
 
@@ -378,7 +403,7 @@ export function calculateFieldingStats(
         assists += 1;
       }
     }
-  }
+  });
 
   return { putouts, assists, errors };
 }
@@ -389,17 +414,20 @@ export function calculateFieldingStats(
 
 /**
  * ラインナップの全選手分の成績を一括集計する
+ *
+ * @param fieldersByPlay プレー時点の守備位置（resolveFieldersByPlay。守備成績の割り当てに使う）
  */
 export function aggregateAllStats(
   plays: PlayByPlay[],
-  lineup: LineupEntry[]
+  lineup: LineupEntry[],
+  fieldersByPlay?: readonly FieldersAtPlay[]
 ): PlayerStatsAccumulator[] {
   return lineup.map((entry) => {
     const playerId = entry.player_id;
 
     const batting = calculateBattingStats(plays, playerId);
     const pitching = calculatePitchingStats(plays, playerId);
-    const fielding = calculateFieldingStats(plays, playerId, lineup);
+    const fielding = calculateFieldingStats(plays, playerId, lineup, fieldersByPlay);
 
     const result: PlayerStatsAccumulator = {
       player_id: playerId,

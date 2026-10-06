@@ -21,6 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **再開時の復元**（`rebuildStateFromPlays`）: 最後のプレーより後に記録した交代（守備位置の変更・投手交代）があれば、交代を適用した後の投手を現在の投手にする（以前は最後のプレーの投手のままだった）。再開時の控えの候補から、既に交代で入った選手を外す
 - `saveSubstitution`（1行の INSERT）は `saveSubstitutionGroup` に置き換えて削除。`getSubstitutions` は `created_at` → `id` の順に並べる
 
+### Changed（2. 守備成績をプレー時点の守備位置で付ける）
+
+- **プレー時点の守備位置**（F-SCR-004、新規 `src/lib/scorebook/fielding-timeline.ts`）: `resolveFieldersByPlay(スタメン, 交代記録, プレー記録)` で、プレーごとに「守備番号 → そのプレーの時点でその守備位置にいた選手」を求める。スタメンの守備位置に、そのプレーより前に記録した交代（控えとの交代・守備位置の変更〔新旧どちらの形式も〕・投手交代）を `recordSubstitution` で順に適用する。前後は記録時刻（`created_at`）で比べ、どちらかに時刻がなければイニング・表裏で比べる（同じ半イニングの交代はプレーより前とみなす）
+- **守備成績の集計**（`src/lib/scorebook/stats-calculator.ts`）: `calculateFieldingStats` / `aggregateAllStats` が `fieldersByPlay` を受け取り、守備経過（"6-3"・"8"・"4-3E"・牽制死の "1-3"・牽制悪送球の "1E-3" など）の数字を、試合の最後の守備位置ではなくプレー時点の守備位置の選手に割り当てる。渡さない場合は従来どおり打順表の守備位置で割り当てる。ライブ入力の試合終了時の成績確定（`live/page.tsx` の `handleGameEnd`）で使う
+- **三振の刺殺**: ライブ入力は相手の打席の三振に守備経過 "2" を保存しているため、捕手の刺殺もプレー時点の捕手に付く。守備経過のない三振（空振り・見逃し）の行も、プレー時点の捕手（守備番号 2）の刺殺として数えるようにした（振り逃げは打者が出塁するため対象外）
+- 試合終了時に確定する `player_game_stats` の値が変わるだけで、既に確定済みの試合の成績は再計算しない
+
+
 ---
 
 ## [Unreleased] - 2026-10-06 第8弾（選手カードの課題の数を在籍中のメンバー全員に表示）
