@@ -1,14 +1,21 @@
+/**
+ * 守備位置
+ * - label: カタカナの呼び名（選手の登録ポジションなどで使う）
+ * - short: 1文字の略号
+ * - name: 漢字の守備位置名（番号付きの表示で使う）
+ * - number: 守備番号（1〜9。DH は番号なし）
+ */
 export const POSITIONS = [
-  { value: "P", label: "ピッチャー", short: "投" },
-  { value: "C", label: "キャッチャー", short: "捕" },
-  { value: "1B", label: "ファースト", short: "一" },
-  { value: "2B", label: "セカンド", short: "二" },
-  { value: "3B", label: "サード", short: "三" },
-  { value: "SS", label: "ショート", short: "遊" },
-  { value: "LF", label: "レフト", short: "左" },
-  { value: "CF", label: "センター", short: "中" },
-  { value: "RF", label: "ライト", short: "右" },
-  { value: "DH", label: "DH", short: "DH" },
+  { value: "P", label: "ピッチャー", short: "投", name: "投手", number: 1 },
+  { value: "C", label: "キャッチャー", short: "捕", name: "捕手", number: 2 },
+  { value: "1B", label: "ファースト", short: "一", name: "一塁", number: 3 },
+  { value: "2B", label: "セカンド", short: "二", name: "二塁", number: 4 },
+  { value: "3B", label: "サード", short: "三", name: "三塁", number: 5 },
+  { value: "SS", label: "ショート", short: "遊", name: "遊撃", number: 6 },
+  { value: "LF", label: "レフト", short: "左", name: "左翼", number: 7 },
+  { value: "CF", label: "センター", short: "中", name: "中堅", number: 8 },
+  { value: "RF", label: "ライト", short: "右", name: "右翼", number: 9 },
+  { value: "DH", label: "DH", short: "DH", name: "DH", number: null },
 ] as const;
 
 export type PositionCode = (typeof POSITIONS)[number]["value"];
@@ -20,6 +27,33 @@ export const POSITION_LABEL_MAP: Record<string, string> = Object.fromEntries(
 export const POSITION_SHORT_MAP: Record<string, string> = Object.fromEntries(
   POSITIONS.map((p) => [p.value, p.short])
 );
+
+const POSITION_BY_CODE: ReadonlyMap<string, (typeof POSITIONS)[number]> = new Map(
+  POSITIONS.map((p) => [p.value, p])
+);
+
+/**
+ * 守備位置の番号付きの表示（"P" → "1 投手"、"CF" → "8 中堅"）
+ * 試合の守備位置を選ぶ・表示するすべての画面（ライブ入力・選手交代・スタメン登録・試合詳細・スコアシートなど）で使う。
+ * DH など番号のない守備位置は名前のまま（"DH"）。未知のコードはそのまま、未設定は空文字
+ */
+export function formatPositionLabel(code: string | null | undefined): string {
+  if (!code) return "";
+  const position = POSITION_BY_CODE.get(code);
+  if (!position) return code;
+  return position.number === null ? position.name : `${position.number} ${position.name}`;
+}
+
+/**
+ * 守備位置の番号付きの短い表示（"P" → "1投"、"CF" → "8中"。スコアシートなど幅の狭い所で使う）
+ * DH など番号のない守備位置は略号のまま（"DH"）。未知のコードはそのまま、未設定は空文字
+ */
+export function formatPositionShort(code: string | null | undefined): string {
+  if (!code) return "";
+  const position = POSITION_BY_CODE.get(code);
+  if (!position) return code;
+  return position.number === null ? position.short : `${position.number}${position.short}`;
+}
 
 // 打席結果のマッピング
 export const PLAY_RESULTS = {
@@ -123,10 +157,10 @@ export const PITCH_BUTTONS = [
   { value: "bunt_foul" as const, label: "バントファウル", short: "BF", color: "bg-orange-100 text-orange-700" },
 ] as const;
 
-// 守備位置番号
-export const FIELDING_NUMBERS: Record<string, number> = {
-  P: 1, C: 2, "1B": 3, "2B": 4, "3B": 5, SS: 6, LF: 7, CF: 8, RF: 9,
-};
+// 守備位置番号（P: 1 〜 RF: 9。DH は含めない）
+export const FIELDING_NUMBERS: Record<string, number> = Object.fromEntries(
+  POSITIONS.flatMap((p) => (p.number === null ? [] : [[p.value, p.number]]))
+);
 
 /**
  * 投手の1日の投球数制限（球）

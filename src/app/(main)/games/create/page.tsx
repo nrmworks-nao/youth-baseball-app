@@ -16,7 +16,7 @@ import { useLineupEditor } from "@/hooks/useLineupEditor";
 import { supabase } from "@/lib/supabase/client";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { createGame, upsertGameLineup } from "@/lib/supabase/queries/games";
-import { POSITIONS } from "@/lib/constants/baseball";
+import { POSITIONS, formatPositionLabel } from "@/lib/constants/baseball";
 import type { Player, GameType, InningScore } from "@/types";
 
 interface InningScoreEntry {
@@ -556,7 +556,7 @@ export default function GameCreatePage() {
                           <option value="">守備</option>
                           {POSITIONS.map((pos) => (
                             <option key={pos.value} value={pos.value}>
-                              {pos.label}
+                              {formatPositionLabel(pos.value)}
                             </option>
                           ))}
                         </select>
@@ -637,7 +637,7 @@ export default function GameCreatePage() {
                       <option value="">守備</option>
                       {POSITIONS.map((pos) => (
                         <option key={pos.value} value={pos.value}>
-                          {pos.label}
+                          {formatPositionLabel(pos.value)}
                         </option>
                       ))}
                     </select>

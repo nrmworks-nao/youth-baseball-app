@@ -22,6 +22,7 @@ import { getPlayers } from "@/lib/supabase/queries/players";
 import { matchAnalyzedPlayers } from "@/lib/utils/player-matching";
 import { stripExif } from "@/lib/utils/image-resize";
 import { cn } from "@/lib/utils/cn";
+import { formatPositionShort } from "@/lib/constants/baseball";
 import type { ScorebookImage, Player } from "@/types";
 import type {
   ScorebookAnalysisResult,
@@ -31,18 +32,6 @@ import type {
 const MAX_IMAGES = 20;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/heic"];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-
-const POSITION_SHORT_MAP: Record<string, string> = {
-  P: "投",
-  C: "捕",
-  "1B": "一",
-  "2B": "二",
-  "3B": "三",
-  SS: "遊",
-  LF: "左",
-  CF: "中",
-  RF: "右",
-};
 
 const STATS_FIELDS = [
   "at_bats",
@@ -123,7 +112,7 @@ function AnalysisResultTable({
                 )}
               </td>
               <td className="px-1 py-1">
-                {POSITION_SHORT_MAP[ms.position] ?? ms.position}
+                {formatPositionShort(ms.position)}
               </td>
               {STATS_FIELDS.map((field) => (
                 <td key={field} className="px-1 py-1">

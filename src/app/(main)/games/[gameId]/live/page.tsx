@@ -64,6 +64,7 @@ import {
   PITCH_COUNT_LIMIT,
   PITCH_COUNT_WARNING_THRESHOLD,
   POSITIONS,
+  formatPositionLabel,
 } from "@/lib/constants/baseball";
 import {
   MAX_POSITION_CHANGES,
@@ -144,17 +145,9 @@ const BASE_LABELS: Record<number, string> = {
 };
 
 // 守備位置番号（守備経過モーダルのボタン表示。kana は野球に詳しくない保護者向けの補足）
-const FIELDING_POSITIONS = [
-  { num: 1, label: "投手", kana: "ピッチャー" },
-  { num: 2, label: "捕手", kana: "キャッチャー" },
-  { num: 3, label: "一塁", kana: "ファースト" },
-  { num: 4, label: "二塁", kana: "セカンド" },
-  { num: 5, label: "三塁", kana: "サード" },
-  { num: 6, label: "遊撃", kana: "ショート" },
-  { num: 7, label: "左翼", kana: "レフト" },
-  { num: 8, label: "中堅", kana: "センター" },
-  { num: 9, label: "右翼", kana: "ライト" },
-];
+const FIELDING_POSITIONS = POSITIONS.flatMap((p) =>
+  p.number === null ? [] : [{ num: p.number, label: p.name, kana: p.label }]
+);
 
 // ============================================================
 // エラー表示
@@ -855,7 +848,8 @@ function SubstitutionModal({
     ]);
   };
 
-  const formatEntry = (e: LineupEntry) => `#${e.player_number} ${e.player_name} (${e.position})`;
+  const formatEntry = (e: LineupEntry) =>
+    `#${e.player_number} ${e.player_name}${e.position ? ` (${formatPositionLabel(e.position)})` : ""}`;
 
   // 行のエラーを表示するか（確定を押した後、または選手と守備位置を選び終えた行）
   const rowErrorsToShow = (index: number): string[] => {
@@ -947,7 +941,7 @@ function SubstitutionModal({
                         <option value="">選択</option>
                         {POSITIONS.map((p) => (
                           <option key={p.value} value={p.value}>
-                            {p.value}
+                            {formatPositionLabel(p.value)}
                           </option>
                         ))}
                       </select>
@@ -965,7 +959,7 @@ function SubstitutionModal({
                   </div>
                   {entry && row.newPosition && errors.length === 0 && (
                     <p className="mt-1 text-xs text-blue-800">
-                      {entry.player_name}: {entry.position} → {row.newPosition}
+                      {entry.player_name}: {formatPositionLabel(entry.position)} → {formatPositionLabel(row.newPosition)}
                     </p>
                   )}
                   {errors.length > 0 && (
@@ -1057,10 +1051,12 @@ function SubstitutionModal({
             {isPitcherSwap && outEntry && inActiveEntry && (
               <div className="mb-4 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
                 <p>
-                  {outEntry.player_name}: {outEntry.position} → {inActiveEntry.position}
+                  {outEntry.player_name}: {formatPositionLabel(outEntry.position)} →{" "}
+                  {formatPositionLabel(inActiveEntry.position)}
                 </p>
                 <p>
-                  {inActiveEntry.player_name}: {inActiveEntry.position} → {outEntry.position}
+                  {inActiveEntry.player_name}: {formatPositionLabel(inActiveEntry.position)} →{" "}
+                  {formatPositionLabel(outEntry.position)}
                 </p>
               </div>
             )}
@@ -2965,7 +2961,7 @@ export default function LiveScoreBookPage() {
                     <>
                       {currentPitcherNumber != null && `#${currentPitcherNumber} `}
                       {currentPitcherName}
-                      <span className="ml-2 text-sm font-normal text-gray-500">(P)</span>
+                      <span className="ml-2 text-sm font-normal text-gray-500">({formatPositionLabel("P")})</span>
                     </>
                   ) : (
                     <span className="text-sm font-normal text-gray-400">投手未設定（交代で登録）</span>
@@ -3187,9 +3183,11 @@ export default function LiveScoreBookPage() {
             <>
               <div className="text-base font-bold text-gray-900">
                 #{currentBatter.player_number} {currentBatter.player_name}
-                <span className="ml-2 text-sm font-normal text-gray-500">
-                  ({currentBatter.position})
-                </span>
+                {currentBatter.position && (
+                  <span className="ml-2 text-sm font-normal text-gray-500">
+                    ({formatPositionLabel(currentBatter.position)})
+                  </span>
+                )}
               </div>
               {/* 走者情報 */}
               <div className="mt-1 flex flex-wrap gap-2">

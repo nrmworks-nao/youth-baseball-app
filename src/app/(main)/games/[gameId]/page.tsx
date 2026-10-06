@@ -21,7 +21,8 @@ import {
   formatRate2,
   formatRate3,
 } from "@/lib/utils/baseball";
-import { POSITION_LABEL_MAP, POSITION_SHORT_MAP } from "@/lib/constants/baseball";
+import { POSITIONS, formatPositionLabel } from "@/lib/constants/baseball";
+import { buildPositionHistory, formatPositionHistory } from "@/lib/scorebook/fielding-timeline";
 import { formatTimeHm } from "@/lib/utils/datetime";
 import { getUnplayedFinalHalf, isUnplayedCell } from "@/lib/utils/inning-scores";
 import {
@@ -115,6 +116,15 @@ export default function GameDetailPage() {
   // lineups から先発/途中出場を分離
   const starters = lineups.filter((l) => l.is_starter).sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
   const substitutes = lineups.filter((l) => !l.is_starter);
+
+  // 守備位置の変遷（守備位置の変更・途中出場。交代記録がなければスタメンの守備位置だけ）
+  const positionHistory = buildPositionHistory(lineups, substitutions);
+  // 守備位置のバッジ（番号。DH など番号のない守備位置は名前）と名前（"投手" など）
+  const positionBadge = (code: string) => {
+    const p = POSITIONS.find((x) => x.value === code);
+    return p ? (p.number === null ? p.short : String(p.number)) : code;
+  };
+  const positionName = (code: string) => POSITIONS.find((x) => x.value === code)?.name ?? code;
 
   // 成績表の並び順: 打撃・守備は打順の順（途中出場の選手は交代した打順の枠で元の選手の下）、
   // 投手は登板した順。並び順に出てこない選手（手で追加した選手など）は最後に今までの順番のまま
@@ -318,8 +328,11 @@ export default function GameDetailPage() {
                 <tbody>
                   {starters.map((p) => {
                     const playerData = p.players;
-                    const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
-                    const posLabel = p.position ? (POSITION_LABEL_MAP[p.position] ?? p.position) : null;
+                    const posShort = p.position ? positionBadge(p.position) : null;
+                    const posLabel = p.position && posShort !== positionName(p.position) ? positionName(p.position) : null;
+                    // スタメンの後に守備位置が変わっていれば、変遷を表示する
+                    const stints = positionHistory.get(p.player_id) ?? [];
+                    const changes = stints.length > 1 ? formatPositionHistory(stints.slice(1)) : null;
                     return (
                       <tr key={p.id} className="border-b border-gray-50">
                         <td className="px-2 py-2 text-center">
@@ -330,13 +343,24 @@ export default function GameDetailPage() {
                         <td className="px-2 py-2">
                           {posShort ? (
                             <div className="flex items-center gap-1">
-                              <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-green-100 px-1 text-[10px] font-bold text-green-700">
+                              <span
+                                className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full bg-green-100 px-1 text-[10px] font-bold text-green-700"
+                                aria-hidden={posLabel ? true : undefined}
+                              >
                                 {posShort}
                               </span>
-                              <span className="text-xs text-gray-600">{posLabel}</span>
+                              {posLabel && (
+                                <span className="text-xs text-gray-600">
+                                  <span className="sr-only">{posShort} </span>
+                                  {posLabel}
+                                </span>
+                              )}
                             </div>
                           ) : (
                             <span className="text-xs text-gray-400">-</span>
+                          )}
+                          {changes && (
+                            <p className="mt-0.5 text-[10px] leading-tight text-blue-700">→ {changes}</p>
                           )}
                         </td>
                         <td className="px-2 py-2">
@@ -366,11 +390,14 @@ export default function GameDetailPage() {
               <div className="flex flex-wrap gap-2">
                 {substitutes.map((p) => {
                   const playerData = p.players;
-                  const posShort = p.position ? (POSITION_SHORT_MAP[p.position] ?? p.position) : null;
+                  const posShort = p.position ? formatPositionLabel(p.position) : null;
+                  // 途中出場した選手の守備位置（変遷）。交代記録がなければ登録した守備位置
+                  const stints = positionHistory.get(p.player_id);
+                  const entered = stints ? formatPositionHistory(stints) : null;
                   return (
                     <div
                       key={p.id}
-                      className="flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-3 py-1"
+                      className="flex flex-wrap items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-3 py-1"
                     >
                       {posShort && (
                         <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gray-200 px-1 text-[9px] font-bold text-gray-600">
@@ -383,6 +410,9 @@ export default function GameDetailPage() {
                       <span className="text-[10px] text-gray-400">
                         #{p.game_number ?? playerData?.number ?? "-"}
                       </span>
+                      {entered && (
+                        <span className="text-[10px] text-blue-700">出場: {entered}</span>
+                      )}
                     </div>
                   );
                 })}

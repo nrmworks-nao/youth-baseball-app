@@ -11,7 +11,7 @@
  * React・Supabase に依存しない。
  */
 
-import { POSITION_LABEL_MAP } from "@/lib/constants/baseball";
+import { formatPositionLabel } from "@/lib/constants/baseball";
 import type { LineupEntry, Substitution } from "@/types/scorebook";
 
 /** 1回の操作で守備位置を変更できる最大人数 */
@@ -34,7 +34,7 @@ export interface PositionChangeValidation {
 }
 
 function positionText(position: string): string {
-  return POSITION_LABEL_MAP[position] ?? position;
+  return formatPositionLabel(position);
 }
 
 /**

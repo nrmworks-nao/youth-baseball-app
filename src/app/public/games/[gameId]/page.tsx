@@ -189,6 +189,11 @@ export default async function PublicGameResultPage({
     },
   }));
 
+  // 守備位置の変遷（サーバー側で交代記録から求めたもの。スコアシートに "1投→8中(4回)" のように表示する）
+  const positionHistory = new Map(
+    lineups.flatMap((l) => (l.position_history ? [[l.player_id, l.position_history] as const] : []))
+  );
+
   // 勝敗集計（この画面は1試合なので wins/losses/draws は不使用）
 
   return (
@@ -302,6 +307,7 @@ export default async function PublicGameResultPage({
               <ScoresheetGrid
                 lineup={gameLineups}
                 plays={playByPlays}
+                positionHistory={positionHistory}
                 totalInnings={game.total_innings ?? 7}
               />
             </CardContent>

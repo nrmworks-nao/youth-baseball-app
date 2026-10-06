@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { POSITION_LABEL_MAP } from "@/lib/constants/baseball";
+import { formatPositionLabel } from "@/lib/constants/baseball";
 import type { Player } from "@/types";
 
 export interface LineupEntry {
@@ -83,7 +83,7 @@ export function useLineupEditor(players: Player[]) {
     const duplicates = positions.filter((p, i) => positions.indexOf(p) !== i);
     if (duplicates.length > 0) {
       const labels = [...new Set(duplicates)]
-        .map((d) => POSITION_LABEL_MAP[d] ?? d)
+        .map((d) => formatPositionLabel(d))
         .join(", ");
       return `同じ守備位置が重複しています: ${labels}`;
     }

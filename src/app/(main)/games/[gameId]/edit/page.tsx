@@ -22,7 +22,7 @@ import {
   deleteGameLineups,
   upsertGameLineup,
 } from "@/lib/supabase/queries/games";
-import { POSITIONS } from "@/lib/constants/baseball";
+import { POSITIONS, formatPositionLabel } from "@/lib/constants/baseball";
 import { formatTimeHm } from "@/lib/utils/datetime";
 import type { Player, GameType, InningScore } from "@/types";
 
@@ -647,7 +647,7 @@ export default function GameEditPage() {
                           <option value="">守備</option>
                           {POSITIONS.map((pos) => (
                             <option key={pos.value} value={pos.value}>
-                              {pos.label}
+                              {formatPositionLabel(pos.value)}
                             </option>
                           ))}
                         </select>
@@ -728,7 +728,7 @@ export default function GameEditPage() {
                       <option value="">守備</option>
                       {POSITIONS.map((pos) => (
                         <option key={pos.value} value={pos.value}>
-                          {pos.label}
+                          {formatPositionLabel(pos.value)}
                         </option>
                       ))}
                     </select>

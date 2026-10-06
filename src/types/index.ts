@@ -516,6 +516,11 @@ export interface PublicLineupRow {
   batting_order: number | null;
   /** 選手名を表示しない設定なら name は null（名前を返さない） */
   players: PublicPlayer | null;
+  /**
+   * 守備位置の変遷（スタメンの守備位置〔inning は null〕と、守備位置の変更・途中出場の守備位置）。
+   * 個人成績を表示する設定のときだけ返す（スコアシートの表示用）
+   */
+  position_history?: Array<{ position: string; inning: number | null }>;
 }
 
 /** 選手試合成績（player_game_stats）の行 */

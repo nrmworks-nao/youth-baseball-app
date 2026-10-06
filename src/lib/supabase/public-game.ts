@@ -20,6 +20,7 @@
 import { createAdminClient } from "@/lib/supabase/api-auth";
 import { toPublicPlayer, type PublicPlayerSource } from "@/lib/utils/public-player";
 import { calcPublicGameSummary, selectLivePlays } from "@/lib/utils/public-game-view";
+import { buildPositionHistory } from "@/lib/scorebook/fielding-timeline";
 import {
   buildBattingOrder,
   buildPitchingOrder,
@@ -34,7 +35,7 @@ import type {
   PublicStatOrder,
   PublicStatRow,
 } from "@/types";
-import type { InningHalf } from "@/types/scorebook";
+import type { InningHalf, Substitution } from "@/types/scorebook";
 
 /** 公開ページで見せる試合の状態（試合予定の段階では選手情報を出さない） */
 const PUBLIC_GAME_STATUSES = ["in_progress", "completed"];
@@ -68,7 +69,7 @@ type PlaySource = PublicPlayRow & { pitcher_id?: string | null; created_at?: str
 
 /**
  * game_substitutions の取得行（本番の列名。対応は src/lib/supabase/queries/scorebook-live.ts の
- * rowToSubstitution と同じ）。成績表の並び順の決定にだけ使い、公開ページには返さない
+ * rowToSubstitution と同じ）。成績表の並び順と守備位置の変遷の決定にだけ使い、記録そのものは公開ページに返さない
  */
 interface SubstitutionSource {
   inning: number;
@@ -77,6 +78,7 @@ interface SubstitutionSource {
   player_out_id: string;
   player_in_id: string;
   new_batting_order: number | null;
+  new_position: string | null;
   created_at: string | null;
 }
 
@@ -228,11 +230,13 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
       .order("inning")
       .order("play_number")
       .overrideTypes<PlaySource[], { merge: false }>(),
-    // 選手交代の記録は成績表の並び順の決定にだけ使う（個人成績を表示する設定のときだけ取得し、返さない）
+    // 選手交代の記録は成績表の並び順と守備位置の変遷の決定にだけ使う（個人成績を表示する設定のときだけ取得し、返さない）
     showPlayerStats
       ? admin
           .from("game_substitutions")
-          .select("inning, half, sub_type, player_out_id, player_in_id, new_batting_order, created_at")
+          .select(
+            "inning, half, sub_type, player_out_id, player_in_id, new_batting_order, new_position, created_at"
+          )
           .eq("game_id", gameId)
           .order("created_at")
           .overrideTypes<SubstitutionSource[], { merge: false }>()
@@ -265,11 +269,35 @@ export async function getPublicGameData(gameId: string): Promise<PublicGamePaylo
         )
       : EMPTY_STAT_ORDER;
 
+  // 守備位置の変遷（スコアシートの表示用。個人成績を表示する設定のときだけ）
+  const positionHistory = showPlayerStats
+    ? buildPositionHistory(
+        lineupRes.data ?? [],
+        (subsRes?.data ?? []).map((s) => ({
+          inning: s.inning,
+          inning_half: s.half,
+          substitution_type: s.sub_type as Substitution["substitution_type"],
+          player_out_id: s.player_out_id,
+          player_in_id: s.player_in_id,
+          batting_order: s.new_batting_order,
+          position: s.new_position ?? undefined,
+          created_at: s.created_at ?? undefined,
+        }))
+      )
+    : null;
+
   // 出場登録は、個人成績を表示しない設定では返すプレーに出てくる選手だけにする
   const playBatterIds = new Set(plays.map((p) => p.batter_id));
   const lineups = (lineupRes.data ?? [])
     .filter((l) => showPlayerStats || playBatterIds.has(l.player_id))
-    .map((l) => ({ player_id: l.player_id, batting_order: l.batting_order ?? null }));
+    .map((l) => {
+      const history = positionHistory?.get(l.player_id);
+      return {
+        player_id: l.player_id,
+        batting_order: l.batting_order ?? null,
+        ...(history ? { position_history: history } : {}),
+      };
+    });
 
   // 返す出場登録にいる選手だけを取得する（列は id・名前・背番号のみ）
   const playerIds = Array.from(new Set(lineups.map((l) => l.player_id)));

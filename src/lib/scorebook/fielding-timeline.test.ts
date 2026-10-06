@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPositionHistory,
   fieldingNumberOf,
+  formatPositionHistory,
   isSubstitutionBeforePlay,
   resolveFieldersByPlay,
 } from "./fielding-timeline";
@@ -184,5 +186,62 @@ describe("守備成績をプレー時点の守備位置で付ける（stats-calc
     const onlyBefore = plays.slice(0, 5);
     expect(calculateFieldingStats(onlyBefore, "1b", LINEUP)).toEqual({ putouts: 2, assists: 0, errors: 1 });
     expect(calculateFieldingStats(onlyBefore, "c", LINEUP)).toEqual({ putouts: 1, assists: 0, errors: 0 });
+  });
+});
+
+describe("buildPositionHistory（守備位置の変遷）", () => {
+  const lineups = LINEUP.map((e) => ({
+    player_id: e.player_id,
+    batting_order: e.batting_order,
+    position: e.position,
+    is_starter: true,
+  }));
+
+  it("守備位置の変更（1回の操作）と控えとの交代を、交代のイニングで追加する", () => {
+    const rotation = positionChange(2, [
+      ["p", "CF"],
+      ["cf", "RF"],
+      ["rf", "P"],
+    ]).map((s) => ({ ...s, inning: 4 }));
+    const defensive: Substitution = {
+      ...BASE,
+      inning: 5,
+      id: "def",
+      substitution_type: "defensive",
+      player_out_id: "p",
+      player_in_id: "bench",
+      batting_order: 1,
+      position: "CF",
+      created_at: at(3),
+    };
+    // 旧形式の2人の交換（6回: 一塁⇔三塁）
+    const legacy: Substitution = {
+      ...BASE,
+      inning: 6,
+      id: "legacy",
+      substitution_type: "position_swap",
+      player_out_id: "1b",
+      player_in_id: "3b",
+      position: "1B",
+      created_at: at(4),
+    };
+    const history = buildPositionHistory(lineups, [...rotation, defensive, legacy]);
+    expect(history.get("p")).toEqual([
+      { position: "P", inning: null },
+      { position: "CF", inning: 4 },
+    ]);
+    expect(history.get("rf")).toEqual([
+      { position: "RF", inning: null },
+      { position: "P", inning: 4 },
+    ]);
+    expect(history.get("bench")).toEqual([{ position: "CF", inning: 5 }]);
+    expect(history.get("1b")).toEqual([
+      { position: "1B", inning: null },
+      { position: "3B", inning: 6 },
+    ]);
+    expect(history.get("c")).toEqual([{ position: "C", inning: null }]);
+
+    expect(formatPositionHistory(history.get("p") ?? [], "short")).toBe("1投→8中(4回)");
+    expect(formatPositionHistory(history.get("rf") ?? [])).toBe("9 右翼 → 1 投手（4回）");
   });
 });

@@ -3,7 +3,12 @@
 import DiamondCell, { type PickoffErrorMark } from "./DiamondCell";
 import type { GameLineup } from "@/types";
 import type { PlayByPlay, RunnerState, Substitution } from "@/types/scorebook";
-import { PLAY_RESULTS } from "@/lib/constants/baseball";
+import { PLAY_RESULTS, formatPositionShort } from "@/lib/constants/baseball";
+import {
+  buildPositionHistory,
+  formatPositionHistory,
+  type PositionStint,
+} from "@/lib/scorebook/fielding-timeline";
 import { isAtBatContinuingResult, isWildPitchResult } from "@/lib/scorebook/play-kinds";
 
 /**
@@ -26,6 +31,11 @@ interface ScoresheetGridProps {
    * 「↓」付きの行として表示する（早稲田式の慣例）。省略時はスタメンのみ
    */
   substitutions?: Substitution[];
+  /**
+   * 選手ごとの守備位置の変遷（公開ページのように交代記録を渡さない場合に、サーバー側で求めたものを渡す）。
+   * 省略時は lineup と substitutions から求める
+   */
+  positionHistory?: ReadonlyMap<string, PositionStint[]>;
 }
 
 /** スコアシートの1行（スタメン、または途中出場の選手） */
@@ -249,9 +259,18 @@ export default function ScoresheetGrid({
   plays,
   totalInnings,
   substitutions = [],
+  positionHistory,
 }: ScoresheetGridProps) {
   // 表示する行（スタメンを打順順に、途中出場は同じ打順の下に）
   const rows = buildRows(lineup, substitutions);
+  // 守備位置の変遷（"1投→8中(4回)"）。変遷がない選手は行の守備位置（番号付き）
+  const history = positionHistory ?? buildPositionHistory(lineup, substitutions);
+  const positionText = (row: ScoresheetRow): string => {
+    const stints = history.get(row.player_id);
+    return stints && stints.length > 0
+      ? formatPositionHistory(stints, "short")
+      : formatPositionShort(row.position);
+  };
 
   // イニング一覧
   const innings = Array.from({ length: totalInnings }, (_, i) => i + 1);
@@ -413,10 +432,10 @@ export default function ScoresheetGrid({
                         {row.battingOrder}. <span className="text-xs">{row.name}</span>
                       </span>
                     )}
-                    {(row.number != null || row.position || row.exitInning !== null) && (
+                    {(row.number != null || positionText(row) || row.exitInning !== null) && (
                       <span className="text-[10px] text-gray-400">
                         {row.number != null && `#${row.number}`}
-                        {row.position && ` ${row.position}`}
+                        {positionText(row) && ` ${positionText(row)}`}
                         {/* 退いた選手: 退いたイニング */}
                         {row.exitInning !== null && (
                           <span className="ml-1 text-gray-500">({row.exitInning}回退)</span>
