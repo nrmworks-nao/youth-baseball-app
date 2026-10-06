@@ -113,9 +113,11 @@ export interface Substitution {
   inning: number;
   inning_half: InningHalf;
   /**
-   * 交代の種類。position_swap は出場中の選手同士の守備位置の入れ替え
-   * （player_out_id と player_in_id の守備位置を交換する。打順・出場状態は変わらない。
-   *   交換後に投手（P）になった選手がいればその選手が現在の投手になる）
+   * 交代の種類。position_swap は出場中の選手同士の守備位置の変更（打順・出場状態は変わらない。
+   * 投手（P）になった選手がいればその選手が現在の投手になる）。
+   * - 新形式（2026-10-06〜）: 1人1行。player_out_id = player_in_id = 動く選手、position = 新しい守備位置。
+   *   1回の操作（最大5人）の行は created_at が同じ（src/lib/scorebook/position-change.ts）
+   * - 旧形式: player_out_id と player_in_id（≠）の2人の守備位置を交換する
    */
   substitution_type: "pinch_hitter" | "pinch_runner" | "defensive" | "pitcher" | "position_swap";
   player_out_id: string;

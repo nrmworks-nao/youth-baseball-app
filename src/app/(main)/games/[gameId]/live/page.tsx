@@ -43,6 +43,7 @@ import {
   toInningScoreTable,
   undoLastPlay,
   rebuildStateFromPlays,
+  replaySubstitutions,
 } from "@/lib/scorebook/game-engine";
 import type {
   StolenBaseSelection,
@@ -62,13 +63,22 @@ import { PickoffForm } from "@/components/features/scorebook/pickoff-form";
 import {
   PITCH_COUNT_LIMIT,
   PITCH_COUNT_WARNING_THRESHOLD,
+  POSITIONS,
 } from "@/lib/constants/baseball";
+import {
+  MAX_POSITION_CHANGES,
+  buildPositionChangeSubstitutions,
+  groupSubstitutions,
+  validatePositionChanges,
+  type PositionChangeInput,
+} from "@/lib/scorebook/position-change";
 import { aggregateAllStats, toPlayerGameStats } from "@/lib/scorebook/stats-calculator";
 import {
   savePlayByPlay,
   getPlayByPlays,
   getSubstitutions,
-  saveSubstitution,
+  saveSubstitutionGroup,
+  deleteSubstitutions,
   finalizeGameStats,
   deletePlayByPlay,
   updatePlayByPlayRuns,
@@ -719,7 +729,8 @@ interface SubstitutionModalProps {
   currentPitcherId: string;
   /** 開いたときの交代タイプ（攻撃時は代打、守備時は投手交代） */
   defaultType: Substitution["substitution_type"];
-  onConfirm: (sub: Omit<Substitution, "id" | "created_at">) => void;
+  /** 1回の操作の交代（守備位置の変更は1人1行、控えとの交代は1行）。まとめて1つの交代として保存する */
+  onConfirm: (subs: Array<Omit<Substitution, "id" | "created_at">>) => void;
   onCancel: () => void;
 }
 
@@ -728,16 +739,22 @@ const SUB_TYPE_OPTIONS: Array<{ value: Substitution["substitution_type"]; label:
   { value: "pinch_runner", label: "代走" },
   { value: "defensive", label: "守備交代" },
   { value: "pitcher", label: "投手交代" },
-  { value: "position_swap", label: "ポジション交換" },
+  { value: "position_swap", label: "守備位置の変更" },
+];
+
+/** 守備位置の変更の入力行の初期値（2人の交換から始め、最大5行まで追加できる） */
+const INITIAL_POSITION_CHANGE_ROWS: PositionChangeInput[] = [
+  { playerId: "", newPosition: "" },
+  { playerId: "", newPosition: "" },
 ];
 
 /**
- * 選手交代・ポジション交換のモーダル
+ * 選手交代・守備位置の変更のモーダル
  *
  * - 代打・代走・守備交代: 出場中の選手（退く）と控え選手（入る）を入れ替える
  * - 投手交代: 入る選手は控え選手のほか、出場中の選手も選べる。出場中の選手を選ぶと
- *   その選手が投手になり、今の投手はその選手の守備位置に移る（ポジション交換として記録）
- * - ポジション交換: 出場中の選手2人の守備位置を入れ替える（打順はそのまま）
+ *   その選手が投手になり、今の投手はその選手の守備位置に移る（守備位置の変更2人分として記録）
+ * - 守備位置の変更: 出場中の選手の守備位置を最大5人分まとめて変える（ローテーション・複数組の交換。打順はそのまま）
  */
 function SubstitutionModal({
   lineup,
@@ -758,14 +775,23 @@ function SubstitutionModal({
     defaultType === "pitcher" && pitcherIsActive ? currentPitcherId : ""
   );
   const [playerInId, setPlayerInId] = useState("");
+  // 守備位置の変更の入力行
+  const [changeRows, setChangeRows] = useState<PositionChangeInput[]>(INITIAL_POSITION_CHANGE_ROWS);
+  // 確定を押した後は未選択の行のエラーも表示する（押す前は選び終えた行のエラーだけ表示する）
+  const [showAllErrors, setShowAllErrors] = useState(false);
+  // 行の上限を超えて追加しようとしたときの案内
+  const [rowLimitNotice, setRowLimitNotice] = useState(false);
 
-  const isSwapType = subType === "position_swap";
+  const isPositionChange = subType === "position_swap";
   const outEntry = activeLineup.find((e) => e.player_id === playerOutId);
   const inActiveEntry = activeLineup.find((e) => e.player_id === playerInId);
-  // 出場中の選手同士の入れ替え（ポジション交換、または出場中の選手を投手にする投手交代）
-  const isSwap = isSwapType || (subType === "pitcher" && inActiveEntry !== undefined);
+  // 出場中の選手を投手にする投手交代（守備位置の変更2人分として記録する）
+  const isPitcherSwap = subType === "pitcher" && inActiveEntry !== undefined;
   const otherActive = activeLineup.filter((e) => e.player_id !== playerOutId);
-  const canConfirm = !!playerOutId && !!playerInId && playerOutId !== playerInId;
+  const canConfirmSub = !!playerOutId && !!playerInId && playerOutId !== playerInId;
+
+  const validation = validatePositionChanges(activeLineup, changeRows);
+  const entryById = new Map(activeLineup.map((e) => [e.player_id, e]));
 
   const changeType = (type: Substitution["substitution_type"]) => {
     setSubType(type);
@@ -774,34 +800,72 @@ function SubstitutionModal({
     if (type === "pitcher" && pitcherIsActive) setPlayerOutId(currentPitcherId);
   };
 
-  const handleConfirm = () => {
-    if (!canConfirm) return;
-    const base = {
-      game_id: gameId,
-      team_id: teamId,
-      inning: currentInning,
-      inning_half: currentHalf,
-      player_out_id: playerOutId,
-      player_in_id: playerInId,
-    };
-    if (isSwap) {
-      // 守備位置の交換。position には入る側（player_in）の新しい守備位置を残す
-      onConfirm({ ...base, substitution_type: "position_swap", position: outEntry?.position });
+  const updateRow = (index: number, patch: Partial<PositionChangeInput>) => {
+    setChangeRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const addRow = () => {
+    if (changeRows.length >= MAX_POSITION_CHANGES) {
+      setRowLimitNotice(true);
       return;
     }
-    onConfirm({
-      ...base,
-      substitution_type: subType,
-      batting_order: outEntry?.batting_order,
-      position: outEntry?.position,
-    });
+    setChangeRows((prev) => [...prev, { playerId: "", newPosition: "" }]);
+  };
+
+  const removeRow = (index: number) => {
+    setRowLimitNotice(false);
+    setChangeRows((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const base = {
+    game_id: gameId,
+    team_id: teamId,
+    inning: currentInning,
+    inning_half: currentHalf,
+  };
+
+  const handleConfirm = () => {
+    if (isPositionChange) {
+      setShowAllErrors(true);
+      if (!validation.isValid) return;
+      onConfirm(buildPositionChangeSubstitutions(base, changeRows));
+      return;
+    }
+    if (!canConfirmSub) return;
+    if (isPitcherSwap && outEntry && inActiveEntry) {
+      // 出場中の選手どうしの守備位置の交換（2人分の守備位置の変更）
+      onConfirm(
+        buildPositionChangeSubstitutions(base, [
+          { playerId: outEntry.player_id, newPosition: inActiveEntry.position },
+          { playerId: inActiveEntry.player_id, newPosition: outEntry.position },
+        ])
+      );
+      return;
+    }
+    onConfirm([
+      {
+        ...base,
+        player_out_id: playerOutId,
+        player_in_id: playerInId,
+        substitution_type: subType,
+        batting_order: outEntry?.batting_order,
+        position: outEntry?.position,
+      },
+    ]);
   };
 
   const formatEntry = (e: LineupEntry) => `#${e.player_number} ${e.player_name} (${e.position})`;
 
+  // 行のエラーを表示するか（確定を押した後、または選手と守備位置を選び終えた行）
+  const rowErrorsToShow = (index: number): string[] => {
+    const row = changeRows[index];
+    const complete = !!row.playerId && !!row.newPosition;
+    return showAllErrors || complete ? validation.rowErrors[index] ?? [] : [];
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/50" role="dialog" aria-modal="true" aria-label="選手交代">
-      <div className="w-full rounded-t-2xl bg-white p-4 pb-8">
+      <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pb-8">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-base font-bold text-gray-900">選手交代</h3>
           <button onClick={onCancel} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-gray-500" aria-label="閉じる">
@@ -809,7 +873,7 @@ function SubstitutionModal({
           </button>
         </div>
 
-        {!isSwapType && benchPlayers.length === 0 && (
+        {!isPositionChange && benchPlayers.length === 0 && (
           <p role="alert" className="mb-3 rounded-lg bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
             控え選手がいません。試合の編集画面で控え選手を登録すると交代できます。
             {subType === "pitcher" && "出場中の選手を投手にする交代はできます。"}
@@ -832,8 +896,11 @@ function SubstitutionModal({
               </button>
             ))}
           </div>
-          {isSwapType && (
-            <p className="mt-1.5 text-xs text-gray-500">出場中の選手2人の守備位置を入れ替えます（打順はそのまま）。</p>
+          {isPositionChange && (
+            <p className="mt-1.5 text-xs text-gray-500">
+              出場中の選手の守備位置を、{MAX_POSITION_CHANGES}人までまとめて変更します（打順はそのまま）。
+              変更後も守備位置が1人ずつになるように選んでください（例: 投手→中堅、中堅→右翼、右翼→投手）。
+            </p>
           )}
           {subType === "pitcher" && (
             <p className="mt-1.5 text-xs text-gray-500">
@@ -842,89 +909,171 @@ function SubstitutionModal({
           )}
         </div>
 
-        {/* 退く選手 / 選手A */}
-        <div className="mb-3">
-          <label className="mb-1.5 block text-xs font-medium text-gray-600">
-            {isSwapType ? "選手A" : "退く選手"}
-          </label>
-          <select
-            value={playerOutId}
-            onChange={(e) => setPlayerOutId(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
-          >
-            <option value="">選択してください</option>
-            {activeLineup.map((e) => (
-              <option key={e.player_id} value={e.player_id}>
-                {formatEntry(e)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {isPositionChange ? (
+          <div className="mb-4 space-y-3">
+            {changeRows.map((row, i) => {
+              const errors = rowErrorsToShow(i);
+              const entry = entryById.get(row.playerId);
+              return (
+                <fieldset
+                  key={i}
+                  className={`rounded-lg border p-2 ${errors.length > 0 ? "border-red-300 bg-red-50" : "border-gray-200"}`}
+                >
+                  <legend className="px-1 text-xs font-medium text-gray-600">{i + 1}行目</legend>
+                  <div className="flex items-end gap-2">
+                    <label className="min-w-0 flex-1">
+                      <span className="mb-1 block text-[11px] text-gray-500">選手（出場中）</span>
+                      <select
+                        value={row.playerId}
+                        onChange={(e) => updateRow(i, { playerId: e.target.value })}
+                        className="min-h-[44px] w-full rounded-lg border border-gray-300 px-2 text-sm focus:border-green-500 focus:outline-none"
+                      >
+                        <option value="">選択してください</option>
+                        {activeLineup.map((e) => (
+                          <option key={e.player_id} value={e.player_id}>
+                            {formatEntry(e)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="w-28 shrink-0">
+                      <span className="mb-1 block text-[11px] text-gray-500">新しい守備位置</span>
+                      <select
+                        value={row.newPosition}
+                        onChange={(e) => updateRow(i, { newPosition: e.target.value })}
+                        className="min-h-[44px] w-full rounded-lg border border-gray-300 px-2 text-sm focus:border-green-500 focus:outline-none"
+                      >
+                        <option value="">選択</option>
+                        {POSITIONS.map((p) => (
+                          <option key={p.value} value={p.value}>
+                            {p.value}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {changeRows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeRow(i)}
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-gray-400 hover:text-red-600"
+                        aria-label={`${i + 1}行目を削除`}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  {entry && row.newPosition && errors.length === 0 && (
+                    <p className="mt-1 text-xs text-blue-800">
+                      {entry.player_name}: {entry.position} → {row.newPosition}
+                    </p>
+                  )}
+                  {errors.length > 0 && (
+                    <ul role="alert" className="mt-1 space-y-0.5 text-xs text-red-700">
+                      {errors.map((message) => (
+                        <li key={message}>{i + 1}行目: {message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </fieldset>
+              );
+            })}
+            <button
+              type="button"
+              onClick={addRow}
+              className="min-h-[44px] w-full rounded-lg border border-dashed border-gray-300 text-sm font-medium text-gray-600"
+            >
+              ＋ 行を追加（{changeRows.length}/{MAX_POSITION_CHANGES}人）
+            </button>
+            {rowLimitNotice && (
+              <p role="alert" className="text-xs text-red-700">
+                一度に変更できるのは{MAX_POSITION_CHANGES}人までです。6人目以降は、確定してから別の変更として登録してください。
+              </p>
+            )}
+            {showAllErrors && validation.generalErrors.length > 0 && (
+              <ul role="alert" className="space-y-0.5 text-xs text-red-700">
+                {validation.generalErrors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* 退く選手 */}
+            <div className="mb-3">
+              <label className="mb-1.5 block text-xs font-medium text-gray-600">退く選手</label>
+              <select
+                value={playerOutId}
+                onChange={(e) => setPlayerOutId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+              >
+                <option value="">選択してください</option>
+                {activeLineup.map((e) => (
+                  <option key={e.player_id} value={e.player_id}>
+                    {formatEntry(e)}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* 入る選手 / 選手B */}
-        <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-gray-600">
-            {isSwapType ? "選手B" : "入る選手"}
-          </label>
-          <select
-            value={playerInId}
-            onChange={(e) => setPlayerInId(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
-          >
-            <option value="">選択してください</option>
-            {isSwapType ? (
-              otherActive.map((e) => (
-                <option key={e.player_id} value={e.player_id}>
-                  {formatEntry(e)}
-                </option>
-              ))
-            ) : subType === "pitcher" ? (
-              <>
-                <optgroup label="控え選手">
-                  {benchPlayers.map((p) => (
+            {/* 入る選手 */}
+            <div className="mb-4">
+              <label className="mb-1.5 block text-xs font-medium text-gray-600">入る選手</label>
+              <select
+                value={playerInId}
+                onChange={(e) => setPlayerInId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+              >
+                <option value="">選択してください</option>
+                {subType === "pitcher" ? (
+                  <>
+                    <optgroup label="控え選手">
+                      {benchPlayers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          #{p.number ?? "-"} {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="出場中の選手（守備位置を入れ替え）">
+                      {otherActive.map((e) => (
+                        <option key={e.player_id} value={e.player_id}>
+                          {formatEntry(e)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  benchPlayers.map((p) => (
                     <option key={p.id} value={p.id}>
                       #{p.number ?? "-"} {p.name}
                     </option>
-                  ))}
-                </optgroup>
-                <optgroup label="出場中の選手（守備位置を入れ替え）">
-                  {otherActive.map((e) => (
-                    <option key={e.player_id} value={e.player_id}>
-                      {formatEntry(e)}
-                    </option>
-                  ))}
-                </optgroup>
-              </>
-            ) : (
-              benchPlayers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  #{p.number ?? "-"} {p.name}
-                </option>
-              ))
-            )}
-          </select>
-        </div>
+                  ))
+                )}
+              </select>
+            </div>
 
-        {/* 交換内容の確認 */}
-        {isSwap && outEntry && inActiveEntry && (
-          <div className="mb-4 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
-            <p>
-              {outEntry.player_name}: {outEntry.position} → {inActiveEntry.position}
-            </p>
-            <p>
-              {inActiveEntry.player_name}: {inActiveEntry.position} → {outEntry.position}
-            </p>
-          </div>
+            {/* 交換内容の確認 */}
+            {isPitcherSwap && outEntry && inActiveEntry && (
+              <div className="mb-4 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                <p>
+                  {outEntry.player_name}: {outEntry.position} → {inActiveEntry.position}
+                </p>
+                <p>
+                  {inActiveEntry.player_name}: {inActiveEntry.position} → {outEntry.position}
+                </p>
+              </div>
+            )}
+          </>
         )}
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" onClick={onCancel}>キャンセル</Button>
           <Button
             onClick={handleConfirm}
-            disabled={!canConfirm}
+            disabled={!isPositionChange && !canConfirmSub}
             className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
           >
-            {isSwap ? "交換" : "交代"}
+            {isPositionChange ? "変更を登録" : isPitcherSwap ? "交換" : "交代"}
           </Button>
         </div>
       </div>
@@ -1529,6 +1678,12 @@ export default function LiveScoreBookPage() {
   const [error, setError] = useState<string | null>(null);
   const [gameData, setGameData] = useState<Game | null>(null);
   const [benchPlayers, setBenchPlayers] = useState<BenchPlayer[]>([]);
+  // 選手交代の記録（記録順）。取り消しで直前の交代（1回の操作の行）をまとめて戻すのに使う
+  const [allSubs, setAllSubs] = useState<Substitution[]>([]);
+  // 交代の取り消しで打順表を作り直すための、スタメン・出場登録（控えを含む）・控え選手の全員
+  const [startingLineup, setStartingLineup] = useState<LineupEntry[]>([]);
+  const [rosterEntries, setRosterEntries] = useState<LineupEntry[]>([]);
+  const [allBenchPlayers, setAllBenchPlayers] = useState<BenchPlayer[]>([]);
   const [isPublic, setIsPublic] = useState(false);
   const [shareToken, setShareToken] = useState<string | undefined>(undefined);
   // 開始できない場合の案内（終了済み・中止）
@@ -1621,17 +1776,18 @@ export default function LiveScoreBookPage() {
           .sort((a, b) => (a.batting_order ?? 99) - (b.batting_order ?? 99));
         const bench = lineups.filter((l) => !l.is_starter);
 
-        setBenchPlayers(
-          bench
-            .filter((l) => l.players != null)
-            .map((l) => ({
-              id: l.player_id,
-              name: l.players?.name ?? "不明",
-              // この試合の背番号（game_number）があればそちらを表示
-              number: l.game_number ?? l.players?.number ?? null,
-              position: l.position ?? null,
-            }))
-        );
+        const benchList: BenchPlayer[] = bench
+          .filter((l) => l.players != null)
+          .map((l) => ({
+            id: l.player_id,
+            name: l.players?.name ?? "不明",
+            // この試合の背番号（game_number）があればそちらを表示
+            number: l.game_number ?? l.players?.number ?? null,
+            position: l.position ?? null,
+          }));
+        setAllBenchPlayers(benchList);
+        setBenchPlayers(benchList);
+        setAllSubs(subs);
 
         const lineupEntries: LineupEntry[] = starters.map((l) => ({
           player_id: l.player_id,
@@ -1642,6 +1798,18 @@ export default function LiveScoreBookPage() {
           batting_order: l.batting_order ?? 0,
           is_active: true,
         }));
+        setStartingLineup(lineupEntries);
+        setRosterEntries([
+          ...lineupEntries,
+          ...benchList.map((p) => ({
+            player_id: p.id,
+            player_name: p.name,
+            player_number: p.number ?? 0,
+            position: p.position ?? "",
+            batting_order: 0,
+            is_active: false,
+          })),
+        ]);
 
         if (game.status === "completed") {
           // 終了済みの試合をライブ入力で開き直すと得点欄を初期化してしまうため開始しない
@@ -1669,6 +1837,9 @@ export default function LiveScoreBookPage() {
           const state = rebuildStateFromPlays(game, lineups, plays, subs);
           setGameState(state);
           setAllPlays(plays);
+          // 交代で既に入った選手は控えの候補から外す
+          const enteredIds = new Set(state.currentBattingOrder.map((e) => e.player_id));
+          setBenchPlayers(benchList.filter((p) => !enteredIds.has(p.id)));
           return;
         }
 
@@ -2488,6 +2659,44 @@ export default function LiveScoreBookPage() {
   );
 
   // ---- Undo ----
+  // 直前の操作がプレーか選手交代かを記録時刻で判定し、新しい方を取り消す。
+  // 選手交代は1回の操作の行（複数人の守備位置の変更など）をまとめて取り消す
+  const subGroups = groupSubstitutions(allSubs);
+  const lastSubGroup = subGroups.length > 0 ? subGroups[subGroups.length - 1] : null;
+  const lastRecordedPlay = allPlays.length > 0 ? allPlays[allPlays.length - 1] : null;
+  const undoTargetsSubstitution =
+    !!lastSubGroup &&
+    (!lastRecordedPlay?.created_at ||
+      !lastSubGroup[0].created_at ||
+      lastSubGroup[0].created_at > lastRecordedPlay.created_at);
+
+  const performSubstitutionUndo = useCallback(async () => {
+    if (!gameState || !lastSubGroup || isSaving) return;
+    const ids = lastSubGroup.map((s) => s.id).filter((id): id is string => !!id);
+    if (ids.length !== lastSubGroup.length) return;
+    setIsSaving(true);
+    try {
+      await deleteSubstitutions(ids);
+      const remaining = allSubs.filter((s) => !s.id || !ids.includes(s.id));
+      const newState = replaySubstitutions(
+        gameState,
+        startingLineup,
+        remaining,
+        rosterEntries,
+        allPlays
+      );
+      setGameState(newState);
+      setAllSubs(remaining);
+      // 取り消した交代で入っていた控え選手を控えの候補に戻す
+      const enteredIds = new Set(newState.currentBattingOrder.map((e) => e.player_id));
+      setBenchPlayers(allBenchPlayers.filter((p) => !enteredIds.has(p.id)));
+    } catch (err) {
+      setError(`取り消しに失敗しました。再試行してください。${describeSaveError(err)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [gameState, lastSubGroup, isSaving, allSubs, startingLineup, rosterEntries, allPlays, allBenchPlayers]);
+
   const performUndo = useCallback(async () => {
     if (!gameState || allPlays.length === 0 || isSaving) return;
     const lastPlay = allPlays[allPlays.length - 1];
@@ -2533,26 +2742,39 @@ export default function LiveScoreBookPage() {
     : null;
 
   const handleUndo = useCallback(() => {
-    if (!gameState || allPlays.length === 0 || isSaving) return;
+    if (!gameState || isSaving) return;
+    if (undoTargetsSubstitution) {
+      void performSubstitutionUndo();
+      return;
+    }
+    if (allPlays.length === 0) return;
     if (undoDiscardsOpponentRuns > 0) {
       setShowUndoConfirm(true);
       return;
     }
     void performUndo();
-  }, [gameState, allPlays.length, isSaving, undoDiscardsOpponentRuns, performUndo]);
+  }, [
+    gameState,
+    allPlays.length,
+    isSaving,
+    undoTargetsSubstitution,
+    performSubstitutionUndo,
+    undoDiscardsOpponentRuns,
+    performUndo,
+  ]);
 
   // ---- 選手交代ハンドラ ----
+  // 1回の操作の交代（守備位置の変更は1人1行、控えとの交代は1行）を1つの INSERT 文でまとめて保存し、記録順に適用する
   const handleSubstitution = useCallback(
-    async (sub: Omit<Substitution, "id" | "created_at">) => {
-      if (!gameState) return;
+    async (subs: Array<Omit<Substitution, "id" | "created_at">>) => {
+      if (!gameState || subs.length === 0) return;
       setIsSaving(true);
       try {
-        await saveSubstitution(sub);
-        const substituted = recordSubstitution(gameState, {
-          ...sub,
-          id: undefined,
-          created_at: undefined,
-        });
+        const saved = await saveSubstitutionGroup(subs);
+        let substituted = gameState;
+        for (const sub of saved) {
+          substituted = recordSubstitution(substituted, sub);
+        }
         // 投手交代では新しい投手の球数を保存済みのプレー記録から数え直す
         // （エンジンは 0 に戻すだけなので、再登板の場合もここで正しい値になる）
         const newState =
@@ -2563,21 +2785,18 @@ export default function LiveScoreBookPage() {
               }
             : substituted;
         // エンジンは選手名を持たないため、控えリストから名前・背番号を補完する
-        const bench = benchPlayers.find((p) => p.id === sub.player_in_id);
-        setGameState(
-          bench
-            ? {
-                ...newState,
-                currentBattingOrder: newState.currentBattingOrder.map((e) =>
-                  e.player_id === sub.player_in_id && !e.player_name
-                    ? { ...e, player_name: bench.name, player_number: bench.number ?? 0 }
-                    : e
-                ),
-              }
-            : newState
-        );
-        // 控えリストから除外
-        setBenchPlayers((prev) => prev.filter((p) => p.id !== sub.player_in_id));
+        const benchById = new Map(benchPlayers.map((p) => [p.id, p]));
+        setGameState({
+          ...newState,
+          currentBattingOrder: newState.currentBattingOrder.map((e) => {
+            const bench = e.player_name ? undefined : benchById.get(e.player_id);
+            return bench ? { ...e, player_name: bench.name, player_number: bench.number ?? 0 } : e;
+          }),
+        });
+        setAllSubs((prev) => [...prev, ...saved]);
+        // 入った選手を控えリストから除外
+        const enteredIds = new Set(saved.map((s) => s.player_in_id));
+        setBenchPlayers((prev) => prev.filter((p) => !enteredIds.has(p.id)));
       } catch (err) {
         setError(`保存に失敗しました。再試行してください。${describeSaveError(err)}`);
       } finally {
@@ -3188,7 +3407,7 @@ export default function LiveScoreBookPage() {
               攻撃時・守備時で共通のボタン） */}
           <button
             onClick={handleUndo}
-            disabled={inputLocked || allPlays.length === 0}
+            disabled={inputLocked || (allPlays.length === 0 && allSubs.length === 0)}
             className="min-h-[44px] rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 disabled:opacity-40"
           >
             入力取消

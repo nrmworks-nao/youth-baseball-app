@@ -280,15 +280,35 @@ function substitutionToRow(
   };
 }
 
-/** 選手交代を INSERT */
-export async function saveSubstitution(sub: Omit<Substitution, "id" | "created_at">) {
+/**
+ * 1回の操作の選手交代（複数人の守備位置の変更など）を1つの INSERT 文でまとめて保存する
+ * （全行が保存されるか、1行も保存されないかのどちらか。同じ文の行は created_at が同じになり、
+ *   それを1つの交代として扱う。src/lib/scorebook/position-change.ts）
+ */
+export async function saveSubstitutionGroup(
+  subs: Array<Omit<Substitution, "id" | "created_at">>
+): Promise<Substitution[]> {
   const { data, error } = await supabase
     .from("game_substitutions")
-    .insert(substitutionToRow(sub))
-    .select()
-    .single();
+    .insert(subs.map(substitutionToRow))
+    .select();
   if (error) throw error;
-  return rowToSubstitution(data as SubstitutionRow);
+  return (data as SubstitutionRow[]).map(rowToSubstitution);
+}
+
+/** 選手交代記録を削除する（1回の操作の行をまとめて取り消す。1つの DELETE 文） */
+export async function deleteSubstitutions(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { data, error } = await supabase
+    .from("game_substitutions")
+    .delete()
+    .in("id", ids)
+    .select("id");
+  if (error) throw error;
+  // RLS で削除できなかった行はエラーにならず0件になるため、件数で確かめる（画面だけ戻るのを防ぐ）
+  if ((data ?? []).length !== ids.length) {
+    throw Object.assign(new Error("substitution delete mismatch"), { code: "42501" });
+  }
 }
 
 /** 選手交代記録を全取得 */
@@ -297,7 +317,8 @@ export async function getSubstitutions(gameId: string): Promise<Substitution[]> 
     .from("game_substitutions")
     .select("*")
     .eq("game_id", gameId)
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
   if (error) throw error;
   return (data as SubstitutionRow[]).map(rowToSubstitution);
 }

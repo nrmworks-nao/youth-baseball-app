@@ -1310,15 +1310,46 @@ function swapPositions(
 }
 
 /**
+ * 出場中の選手1人の守備位置を変える（複数人の守備位置の変更の1行。position-change.ts）
+ *
+ * 打順・出場状態はそのままで守備位置だけ変える。投手（P）になった選手がいれば
+ * currentPitcherId をその選手にし、投球数は新しい投手の分から数え直す。
+ * 1回の操作の行（グループ）を順に適用すると、途中では守備位置が重なるが、最後の行まで適用すると
+ * 出場中の全選手の守備位置が1人ずつになる（validatePositionChanges で保存前に確かめている）。
+ * 選手が出場中でない・新しい守備位置がなければ何もしない。
+ */
+function changePosition(state: LiveGameState, playerId: string, newPosition: string | undefined): LiveGameState {
+  if (!newPosition) return state;
+  const target = state.currentBattingOrder.find((e) => e.player_id === playerId && e.is_active);
+  if (!target) return state;
+
+  const newBattingOrder = state.currentBattingOrder.map((entry) =>
+    entry.player_id === playerId && entry.is_active ? { ...entry, position: newPosition } : entry
+  );
+  const pitcherChanged = newPosition === "P" && playerId !== state.currentPitcherId;
+
+  return {
+    ...state,
+    currentBattingOrder: newBattingOrder,
+    currentPitcherId: pitcherChanged ? playerId : state.currentPitcherId,
+    pitchCountInGame: pitcherChanged ? 0 : state.pitchCountInGame,
+  };
+}
+
+/**
  * 選手交代を記録する
  */
 export function recordSubstitution(
   state: LiveGameState,
   sub: Substitution
 ): LiveGameState {
-  // 出場中の選手同士のポジション交換は打順を変えずに守備位置だけ入れ替える
+  // 出場中の選手同士の守備位置の変更は打順を変えずに守備位置だけ変える。
+  // 新形式（1人1行。player_out_id = player_in_id）はその選手を new_position へ、
+  // 旧形式（2026-10-06 以前の2人の交換）は2人の守備位置を交換する
   if (sub.substitution_type === "position_swap") {
-    return swapPositions(state, sub.player_out_id, sub.player_in_id);
+    return sub.player_out_id === sub.player_in_id
+      ? changePosition(state, sub.player_in_id, sub.position)
+      : swapPositions(state, sub.player_out_id, sub.player_in_id);
   }
 
   const newBattingOrder = state.currentBattingOrder.map((entry) => {
@@ -1741,8 +1772,14 @@ export function rebuildStateFromPlays(
     }
   }
 
-  // 現在の投手は最後のプレーの投手（投手交代後のプレーがあればその投手）
-  const currentPitcherId = lastPlay?.pitcher_id ?? state.currentPitcherId;
+  // 現在の投手は最後のプレーの投手（投手交代後のプレーがあればその投手）。
+  // 最後のプレーより後に交代（投手交代・守備位置の変更）を記録していれば、交代を適用した後の投手
+  const lastSubAt = subs.length > 0 ? subs[subs.length - 1].created_at : undefined;
+  const subAfterLastPlay =
+    !!lastSubAt && (!lastPlay?.created_at || lastSubAt > lastPlay.created_at);
+  const currentPitcherId = subAfterLastPlay
+    ? state.currentPitcherId
+    : lastPlay?.pitcher_id ?? state.currentPitcherId;
 
   // 進行中の打席のカウント（投球は打席確定時にまとめて保存するため、games に都度保存した値から復元する）。
   // 3アウトのまま復元する場合（試合終了条件を満たした最後の半イニング）は打席が無いので 0
@@ -1768,6 +1805,55 @@ export function rebuildStateFromPlays(
     // 相手投手（名前・投球数）はプレー記録の相手投手交代から復元する
     ...deriveOpponentPitcher(plays),
     playNumber: (lastPlay?.play_number ?? 0) + 1,
+  };
+}
+
+// ============================================================
+// replaySubstitutions
+// ============================================================
+
+/**
+ * スタメンに交代記録を順に適用し直した打順表・投手を現在の状態に反映する（選手交代の取り消し用）
+ *
+ * 打順表（currentBattingOrder）・現在の投手・投手の投球数だけを置き換え、イニング・カウント・走者・
+ * 得点・打者インデックスはそのままにする。交代の取り消しでは出場中の並びの位置が変わらない
+ * （守備位置の変更は並びを変えず、控えとの交代は退いた選手の直後に入るため）。
+ *
+ * @param startingLineup スタメン（is_active = true、守備位置はスタメンの守備位置）
+ * @param subs 適用する交代記録（記録順）
+ * @param knownPlayers 名前・背番号を補う選手（控えを含む出場登録）
+ * @param plays 投手の投球数を数え直すプレー記録
+ */
+export function replaySubstitutions(
+  state: LiveGameState,
+  startingLineup: LineupEntry[],
+  subs: Substitution[],
+  knownPlayers: LineupEntry[],
+  plays: PlayByPlay[]
+): LiveGameState {
+  let replayed = createInitialState(
+    state.gameId,
+    state.teamId,
+    startingLineup,
+    state.totalInnings,
+    state.isHome
+  );
+  for (const sub of subs) {
+    replayed = recordSubstitution(replayed, sub);
+  }
+  const known = new Map(knownPlayers.map((e) => [e.player_id, e]));
+  const currentBattingOrder = replayed.currentBattingOrder.map((e) => {
+    if (e.player_name) return e;
+    const registered = known.get(e.player_id);
+    return registered
+      ? { ...e, player_name: registered.player_name, player_number: registered.player_number }
+      : e;
+  });
+  return {
+    ...state,
+    currentBattingOrder,
+    currentPitcherId: replayed.currentPitcherId,
+    pitchCountInGame: calcPitchCountForPitcher(plays, replayed.currentPitcherId),
   };
 }
 
