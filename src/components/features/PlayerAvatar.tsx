@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import { AvatarThumbnail } from "@/components/features/AvatarThumbnail";
+import { useAvatarImageUrl } from "@/hooks/useAvatarImageUrls";
 import { useSignedImageUrl } from "@/hooks/useSignedImageUrl";
 
 interface PlayerAvatarProps {
@@ -11,6 +13,11 @@ interface PlayerAvatarProps {
   };
   size?: "sm" | "md" | "lg" | "xl";
   showNumber?: boolean;
+  /**
+   * true のとき元の写真を表示する（選手ページの写真など）。
+   * 既定（false）は一覧表示用のサムネイル（ないときは元の写真）を使う
+   */
+  original?: boolean;
 }
 
 const sizeClasses = {
@@ -38,20 +45,31 @@ export function PlayerAvatar({
   player,
   size = "md",
   showNumber = false,
+  original = false,
 }: PlayerAvatarProps) {
   const initial = player.name.charAt(0);
-  // avatars バケットの URL は署名URLへ解決（解決中はイニシャル表示にフォールバック）
-  const photoUrl = useSignedImageUrl(player.card_photo_url);
+  // avatars バケットの URL は署名URLへ解決（解決中はイニシャル表示にフォールバック）。
+  // 使わない方の写真を解決しないよう、URL を渡さない方のフックには null を渡す
+  const photoUrl = useSignedImageUrl(original ? player.card_photo_url : null);
+  const thumbnailSources = useAvatarImageUrl(original ? null : player.card_photo_url);
+  const imageClassName = `${sizeClasses[size]} rounded-full object-cover border-2 border-gray-200`;
 
   return (
     <div className="relative flex-shrink-0">
-      {photoUrl ? (
+      {thumbnailSources ? (
+        <AvatarThumbnail
+          sources={thumbnailSources}
+          alt={player.name}
+          size={sizePx[size]}
+          className={imageClassName}
+        />
+      ) : photoUrl ? (
         <Image
           src={photoUrl}
           alt={player.name}
           width={sizePx[size]}
           height={sizePx[size]}
-          className={`${sizeClasses[size]} rounded-full object-cover border-2 border-gray-200`}
+          className={imageClassName}
         />
       ) : (
         <div

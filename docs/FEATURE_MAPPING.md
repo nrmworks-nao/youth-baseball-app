@@ -135,7 +135,7 @@
 | F-KIDS-005 | バッジ・称号システム | ✅ 実装済 | `src/app/(main)/kids/badges/page.tsx`、`src/app/(main)/settings/badges/page.tsx`、`src/lib/supabase/queries/kids.ts`、`src/lib/supabase/badges.ts` | プリセットバッジ・カスタムバッジ作成・バッジ図鑑対応 |
 | F-KIDS-006 | マイ目標チャレンジ | ✅ 実装済 | `src/app/(main)/kids/goals/[playerId]/page.tsx`、`src/lib/supabase/queries/kids.ts` | 目標設定・進捗追跡・応援コメント対応 |
 | F-KIDS-007 | チームチャレンジ | ✅ 実装済 | `src/app/(main)/kids/team-challenge/page.tsx`、`src/lib/supabase/queries/kids.ts` | チームチャレンジ作成・進捗バー表示対応。作成時の開始日（`start_date`）を JST の今日（`formatJstDateInput`）で記録（2026-09-23 第3弾。従来は UTC の日付） |
-| F-KIDS-008 | チームメンバー図鑑 | ✅ 実装済 | `src/app/(main)/kids/members/page.tsx` | 選手一覧・カード形式表示対応 |
+| F-KIDS-008 | チームメンバー図鑑 | ✅ 実装済 | `src/app/(main)/kids/members/page.tsx`、`src/components/features/kids/PlayerCard.tsx` | 選手一覧・カード形式表示対応。一覧（`PlayerCard` の compact）の顔写真は一覧用サムネイル（2026-10-06 第10弾、ADR-0095） |
 | F-KIDS-009 | ベストプレー集 | ✅ 実装済 | `src/app/(main)/kids/best-plays/page.tsx`、`src/lib/supabase/queries/kids.ts` | 一覧・手動追加フォーム（director / coach / is_admin）に加え、試合成績からの自動ピックアップ（猛打賞・決勝打・無失点投球・複数盗塁）を成績保存時に実行。手動追加で試合を選ばなかったときの日付を JST の今日（`formatJstDateInput`）に修正（2026-09-23 第3弾。従来は UTC の日付） |
 
 ### 3.8 アルバム
@@ -194,7 +194,7 @@
 | 機能名 | 実装パス | 備考 |
 |-------|---------|------|
 | お気に入りチーム | `src/lib/supabase/queries/inter-team.ts`（`getFavoriteTeams`等） | チーム検索画面でのお気に入り登録・閲覧機能。仕様書 F-INTER-002 の拡張実装 |
-| メンバー一覧（選手／保護者・スタッフ） | `src/app/(main)/members/page.tsx` | 選手タブ: 並び替え（1st／2nd。学年・背番号・名前と昇順／降順）と学年の絞り込み。保護者・スタッフタブ: 並び替え（役割・名前）と役割の絞り込み。2026-10-05 第6弾で「名前で検索...」の検索欄（両タブ共通）と選手タブの「ポジション」絞り込みを削除した。2026-10-06 第5弾で選手の比較処理を `src/lib/utils/player-sort.ts`（`comparePlayersBy`、既定の並び順〔学年の降順 → 名前の昇順〕の定数）に切り出し、参加者リストと共用した（挙動は変更なし）。2026-10-06 第7弾で選手カードの名前の右に取り組み中の課題の件数バッジを追加（在籍中の監督・コーチ・サイト管理者だけに表示。F-STAT-006・ADR-0091） |
+| メンバー一覧（選手／保護者・スタッフ） | `src/app/(main)/members/page.tsx` | 選手タブ: 並び替え（1st／2nd。学年・背番号・名前と昇順／降順）と学年の絞り込み。保護者・スタッフタブ: 並び替え（役割・名前）と役割の絞り込み。2026-10-05 第6弾で「名前で検索...」の検索欄（両タブ共通）と選手タブの「ポジション」絞り込みを削除した。2026-10-06 第5弾で選手の比較処理を `src/lib/utils/player-sort.ts`（`comparePlayersBy`、既定の並び順〔学年の降順 → 名前の昇順〕の定数）に切り出し、参加者リストと共用した（挙動は変更なし）。2026-10-06 第7弾で選手カードの名前の右に取り組み中の課題の件数バッジを追加（在籍中の監督・コーチ・サイト管理者だけに表示。F-STAT-006・ADR-0091）。2026-10-06 第10弾で選手カードの顔写真を一覧用サムネイル（`AvatarThumbnail`・`useAvatarImageUrls`。長辺 320px、`loading="lazy"`・`decoding="async"`・56×56 指定、サムネイルがなければ元の写真）に変更。サムネイルはアップロード時にブラウザで作成し、既存写真は `scripts/generate-avatar-thumbnails.mjs` で作成（ADR-0095） |
 | チームメンバースタッフ詳細 | `src/app/(main)/members/staff/[memberId]/page.tsx` | スタッフ個別詳細画面 |
 | モバイル下部タブの「メンバー」 | `src/app/(main)/layout.tsx`（`TAB_ITEMS`） | 2026-10-05 第5弾。下部タブを ホーム／カレンダー／連絡／メンバー／メニュー の5つにした。遷移先はメニューの「メンバー」と同じ `/members`（メニュー側に表示条件がないため全員に表示）。アクティブ判定は他のタブと同じ（パスが一致、または `/members/` で始まる） |
 | 月次ふりかえり自動生成 CRON | `src/app/api/cron/monthly-review/route.ts` | Vercel Cron で月初実行想定 |

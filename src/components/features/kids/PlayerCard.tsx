@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
 import { useSignedImageUrl } from "@/hooks/useSignedImageUrl";
+import { useAvatarImageUrl } from "@/hooks/useAvatarImageUrls";
+import { AvatarThumbnail } from "@/components/features/AvatarThumbnail";
 
 const StatsRadarChart = dynamic(
   () => import("@/components/features/charts/RadarChart").then((m) => ({ default: m.StatsRadarChart })),
@@ -49,8 +51,10 @@ export function PlayerCard({
   className,
 }: PlayerCardProps) {
   const rank = RANK_CONFIG[cardRank];
-  // avatars バケットの URL は署名URLへ解決（解決中は背番号表示にフォールバック）
-  const resolvedPhotoUrl = useSignedImageUrl(photoUrl);
+  // avatars バケットの URL は署名URLへ解決（解決中は背番号表示にフォールバック）。
+  // 一覧用の小さい表示（compact）はサムネイル、カード表示は元の写真を使う
+  const resolvedPhotoUrl = useSignedImageUrl(compact ? null : photoUrl);
+  const thumbnailSources = useAvatarImageUrl(compact ? photoUrl : null);
 
   if (compact) {
     return (
@@ -73,12 +77,11 @@ export function PlayerCard({
         <div className="flex items-center gap-3">
           {/* 顔写真 */}
           <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-white bg-gray-200 shadow-sm">
-            {resolvedPhotoUrl ? (
-              <Image
-                src={resolvedPhotoUrl}
+            {thumbnailSources ? (
+              <AvatarThumbnail
+                sources={thumbnailSources}
                 alt={name}
-                width={56}
-                height={56}
+                size={56}
                 className="h-full w-full object-cover"
               />
             ) : (

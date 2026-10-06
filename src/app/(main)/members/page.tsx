@@ -10,7 +10,8 @@ import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { Badge } from "@/components/ui/badge";
 import { OpenTaskCountBadge } from "@/components/features/player-tasks/open-task-count-badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
+import { useAvatarImageUrls } from "@/hooks/useAvatarImageUrls";
+import { AvatarThumbnail } from "@/components/features/AvatarThumbnail";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getOpenTaskCountsByTeam } from "@/lib/supabase/queries/player-tasks";
@@ -189,10 +190,8 @@ export default function MembersPage() {
     return list;
   }, [staffMembers, filterRole, staffSort1, staffSort2, staffSort1Dir, staffSort2Dir, sortStaff]);
 
-  // 選手顔写真の URL を署名URLへ一括解決（avatars バケット、legacy URL はパススルー）
-  const photoUrlMap = useSignedImageUrls(
-    players.flatMap((p) => (p.card_photo_url ? [p.card_photo_url] : []))
-  );
+  // 選手顔写真のサムネイル・元の写真の URL を署名URLへ一括解決（avatars バケット、legacy URL はパススルー）
+  const getPhotoSources = useAvatarImageUrls(players.map((p) => p.card_photo_url));
 
   if (teamLoading || isLoading) return <Loading className="min-h-screen" />;
   if (error) return <ErrorDisplay message={error} onRetry={loadData} />;
@@ -312,63 +311,65 @@ export default function MembersPage() {
             />
           ) : (
             <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-2 lg:gap-4 lg:p-6 2xl:grid-cols-3">
-              {filteredPlayers.map((player) => (
-                <Link key={player.id} href={`/players/${player.id}`}>
-                  <div className="relative overflow-hidden rounded-xl border-2 border-gray-200 bg-white p-3 transition-transform active:scale-[0.98]">
-                    <div className="flex items-center gap-3">
-                      {/* 顔写真 */}
-                      <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-gray-100 bg-gray-200 shadow-sm">
-                        {player.card_photo_url && photoUrlMap[player.card_photo_url] ? (
-                          <Image
-                            src={photoUrlMap[player.card_photo_url]}
-                            alt={player.name}
-                            width={56}
-                            height={56}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : player.card_photo_url ? (
-                          // 署名URL解決中のプレースホルダー
-                          <div className="h-full w-full animate-pulse bg-gray-200" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-gray-400">
-                            {player.number ?? "?"}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        {/* 課題の件数は名前の右に置く（背番号・ポジション・学年の行の幅を狭めない。長い名前は省略表示） */}
-                        <div className="flex items-center gap-1.5">
-                          <span className="min-w-0 text-sm font-bold text-gray-900 truncate block">
-                            {player.name}
-                          </span>
-                          {openTaskCounts !== null && (
-                            <OpenTaskCountBadge count={openTaskCounts.get(player.id) ?? 0} />
+              {filteredPlayers.map((player) => {
+                const photoSources = getPhotoSources(player.card_photo_url);
+                return (
+                  <Link key={player.id} href={`/players/${player.id}`}>
+                    <div className="relative overflow-hidden rounded-xl border-2 border-gray-200 bg-white p-3 transition-transform active:scale-[0.98]">
+                      <div className="flex items-center gap-3">
+                        {/* 顔写真 */}
+                        <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 border-gray-100 bg-gray-200 shadow-sm">
+                          {photoSources ? (
+                            <AvatarThumbnail
+                              sources={photoSources}
+                              alt={player.name}
+                              size={56}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : player.card_photo_url ? (
+                            // 署名URL解決中のプレースホルダー
+                            <div className="h-full w-full animate-pulse bg-gray-200" />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-gray-400">
+                              {player.number ?? "?"}
+                            </div>
                           )}
                         </div>
-                        {player.name_kana && (
-                          <span className="text-[10px] text-gray-400 truncate block">
-                            {player.name_kana}
-                          </span>
-                        )}
-                        <div className="flex items-center gap-2 text-xs text-gray-500">
-                          {player.number != null && <span>#{player.number}</span>}
-                          {player.position && <span>{player.position}</span>}
-                          {player.grade && <span>{player.grade}年</span>}
+                        <div className="flex-1 min-w-0">
+                          {/* 課題の件数は名前の右に置く（背番号・ポジション・学年の行の幅を狭めない。長い名前は省略表示） */}
+                          <div className="flex items-center gap-1.5">
+                            <span className="min-w-0 text-sm font-bold text-gray-900 truncate block">
+                              {player.name}
+                            </span>
+                            {openTaskCounts !== null && (
+                              <OpenTaskCountBadge count={openTaskCounts.get(player.id) ?? 0} />
+                            )}
+                          </div>
+                          {player.name_kana && (
+                            <span className="text-[10px] text-gray-400 truncate block">
+                              {player.name_kana}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-2 text-xs text-gray-500">
+                            {player.number != null && <span>#{player.number}</span>}
+                            {player.position && <span>{player.position}</span>}
+                            {player.grade && <span>{player.grade}年</span>}
+                          </div>
                         </div>
+                        <svg
+                          className="h-4 w-4 flex-shrink-0 text-gray-400"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={2}
+                          stroke="currentColor"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+                        </svg>
                       </div>
-                      <svg
-                        className="h-4 w-4 flex-shrink-0 text-gray-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        strokeWidth={2}
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
-                      </svg>
                     </div>
-                  </div>
-                </Link>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           )}
         </>

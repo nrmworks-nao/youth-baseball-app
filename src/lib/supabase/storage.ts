@@ -1,6 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { computeCardImageSize } from "@/lib/utils/card-image-resize";
+import {
+  AVATAR_CACHE_CONTROL_SECONDS,
+  computeAvatarThumbnailSize,
+  encodeAvatarThumbnail,
+  getAvatarThumbnailPath,
+} from "@/lib/utils/avatar-thumbnail";
 
 /** 選手顔写真の保存先バケット（private、パス先頭セグメントは teamId） */
 const AVATARS_BUCKET = "avatars";
@@ -189,6 +195,63 @@ async function resizeImage(file: File): Promise<Blob> {
   });
 }
 
+/**
+ * 画像（Blob）から一覧表示用のサムネイルを作る（長辺 320px・WebP、書き出せないときは JPEG）。
+ * canvas で描き直すため EXIF（位置情報など）は残らない。デコードできない形式（Safari 以外の HEIC など）は例外。
+ */
+async function createAvatarThumbnail(source: Blob): Promise<Blob> {
+  const objectUrl = URL.createObjectURL(source);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+      image.src = objectUrl;
+    });
+    const size = computeAvatarThumbnailSize(img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context not available");
+    // PNG の透明部分が JPEG（WebP 非対応時）で黒くならないよう白で塗ってから描く
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, size.width, size.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, size.width, size.height);
+    return await encodeAvatarThumbnail(
+      (type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality))
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * avatars バケットの元の写真（originalPath）に対応するサムネイルを作って保存する。
+ * 例外は投げない（サムネイルがなくても表示側が元の写真に切り替えるため、元の写真の登録を止めない）。
+ * 作成・保存に失敗したときは、差し替え前の写真のサムネイルが残って表示されないよう削除を試みる
+ * （Storage の DELETE ポリシーで消せない場合〔前回のアップロード者以外の保護者〕は残るが、その場合も例外にしない）。
+ */
+async function uploadAvatarThumbnail(originalPath: string, source: Blob): Promise<void> {
+  const thumbPath = getAvatarThumbnailPath(originalPath);
+  try {
+    const thumb = await createAvatarThumbnail(source);
+    const { error } = await supabase.storage.from(AVATARS_BUCKET).upload(thumbPath, thumb, {
+      upsert: true,
+      contentType: thumb.type,
+      cacheControl: AVATAR_CACHE_CONTROL_SECONDS,
+    });
+    if (error) throw error;
+  } catch (err) {
+    console.error("サムネイルの作成に失敗しました:", err);
+    const { error: removeError } = await supabase.storage
+      .from(AVATARS_BUCKET)
+      .remove([thumbPath]);
+    if (removeError) console.error("古いサムネイルの削除に失敗しました:", removeError);
+  }
+}
+
 /** 選手プロフィール画像をアップロード */
 export async function uploadPlayerPhoto(
   file: File,
@@ -204,11 +267,18 @@ export async function uploadPlayerPhoto(
   // RLS がパス先頭セグメントの teamId で判定するため {teamId}/{playerId}.{ext} 形式
   const path = `${teamId}/${playerId}.${ext}`;
 
-  const { error } = await supabase.storage
-    .from(AVATARS_BUCKET)
-    .upload(path, resized, { upsert: true, contentType: `image/${ext === "jpg" ? "jpeg" : ext}` });
+  // URL に登録時刻（?t=）が付き差し替えのたびに変わるため、キャッシュは長くしてよい
+  const { error } = await supabase.storage.from(AVATARS_BUCKET).upload(path, resized, {
+    upsert: true,
+    contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
+    cacheControl: AVATAR_CACHE_CONTROL_SECONDS,
+  });
 
   if (error) throw error;
+
+  // 一覧表示用のサムネイル（失敗しても元の写真の登録は続ける）。
+  // DB の URL を書き換える前に済ませ、一覧に古いサムネイルが出る時間を作らない
+  await uploadAvatarThumbnail(path, resized);
 
   // 注意: avatars バケットは private のため、この public URL 形式の文字列自体では
   // 画像を取得できない。「バケット+パスの識別子」として card_photo_url に保存し、
@@ -326,11 +396,16 @@ export async function uploadPlayerCardImage(
   // RLS がパス先頭セグメントの teamId で判定するため {teamId}/{playerId}-card.jpg 形式
   const path = `${teamId}/${playerId}-card.jpg`;
 
-  const { error } = await supabase.storage
-    .from(AVATARS_BUCKET)
-    .upload(path, jpeg, { upsert: true, contentType: "image/jpeg" });
+  const { error } = await supabase.storage.from(AVATARS_BUCKET).upload(path, jpeg, {
+    upsert: true,
+    contentType: "image/jpeg",
+    cacheControl: AVATAR_CACHE_CONTROL_SECONDS,
+  });
 
   if (error) throw error;
+
+  // 一覧表示用のサムネイル（失敗してもカード写真の登録は続ける）
+  await uploadAvatarThumbnail(path, jpeg);
 
   // card_photo_url と同じく、public URL 形式の文字列を「バケット+パスの識別子」として保存し、
   // 表示側で署名URLへ解決する（avatars バケットは private）

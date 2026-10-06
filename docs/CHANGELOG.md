@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第10弾（選手写真のサムネイル自動作成・一覧での遅延読み込み・キャッシュ延長）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・列の追加なし・RLS 変更なし）**。ADR-0095。
+
+### Added
+
+- **アップロード時のサムネイル自動作成**（`src/lib/supabase/storage.ts` の `uploadAvatarThumbnail`、新規 `src/lib/utils/avatar-thumbnail.ts`）: avatars バケットへの写真のアップロード（`uploadPlayerPhoto` = 選手詳細・マイページ・招待フローの選手写真、`uploadPlayerCardImage` = マイ選手カードの写真）で、元の写真はこれまでどおり保存し、それとは別に一覧用のサムネイルをブラウザで作って保存する
+  - 長い辺 320px（320px 以下は縮小しない）、WebP 品質 0.8。WebP を書き出せないブラウザ（iOS Safari など。`toBlob` が PNG を返す）は JPEG 品質 0.8（Content-Type は image/jpeg）
+  - ファイル名は元のファイル名（拡張子込み）+ `-thumb.webp`（例: `{teamId}/{playerId}.jpg-thumb.webp`）。拡張子の前に付けないのは、avatars の Storage RLS の「承認待ちの保護者が自分の子のパスに書き込める」枝が、2階層目の最初の `.` より前を playerId として判定しているため
+  - DB の URL を書き換える前にサムネイルを保存する（同じパスへの上書き）。作成・保存に失敗しても元の写真の登録は成功させ、差し替え前のサムネイルが残って表示されないよう削除を試みる
+  - 新しく保存する元の写真とサムネイルの Cache-Control を `max-age=31536000`（1年）にした（従来は既定の 3600）
+- **既存写真のサムネイル作成スクリプト**（新規 `scripts/generate-avatar-thumbnails.mjs`）: avatars バケットの既存の写真すべてについて、同じ規則のサムネイル（sharp で縮小。EXIF の向きを反映、メタデータなし）を追加する。元の写真・DB は変更しない。既にサムネイルがある写真は飛ばす（`--force` で作り直し）。`--dry-run`・`--team <teamId>` あり。service_role キーが必要（anon ロールのキーを渡すと止まる）。動作確認用に、1チーム分をそのチームの在籍メンバーとしてログインして実行することもできる
+- 単体テスト `src/lib/utils/avatar-thumbnail.test.ts`（サムネイルのパス・URL の決め方、縮小サイズ、WebP → JPEG の書き出しの切り替え）
+
+### Changed
+
+- **一覧ではサムネイルを表示**（新規 `src/hooks/useAvatarImageUrls.ts`・`src/components/features/AvatarThumbnail.tsx`）: 元の写真とサムネイルを同じ一括署名で解決し、サムネイルを `<img loading="lazy" decoding="async" width height>` でそのまま表示する（next/image の最適化を通さない。署名URLが毎回変わるため Vercel の画像最適化が毎回キャッシュミスになり、元の写真〔数MBのこともある〕を取得し直していた）。サムネイルがない（署名できない）・読み込めない（`onError`）ときは元の写真に切り替える
+  - サムネイルにした画面: メンバー画面の選手カード、`PlayerAvatar` を使う一覧・小さい表示（イベントの参加者リスト、ランキング、ベストプレー、表彰、マイページのお子さま一覧、成長記録・振り返りの見出し）、キッズのチームメンバー図鑑（`PlayerCard` の compact 表示）
+  - 元の写真のまま: 選手詳細ページの写真（`PlayerAvatar` の `original`）・写真の変更欄と拡大表示（`PlayerPhotoUpload`）、選手カード（`PlayerCard` の通常表示、マイ選手カード）
+- ホーム・試合のスタメンには選手写真の表示がないため変更なし
+
+### 測定（メンバー画面・テスト用チームの12人に 4000×3000px・約2.7MB の JPEG。Playwright、390×844・DPR 3、Slow 4G 相当〔RTT 150ms・下り 1.6Mbps〕、キャッシュなし）
+
+- 変更前（本番）: 写真12枚はすべて `/_next/image` 経由（毎回 `x-vercel-cache: MISS`）。画像の要求から表示まで 0.4〜1.1 秒、ブラウザが受け取る画像は合計約 10KB。メンバー画面を開いてから全員の写真が出るまで中央値 5.0 秒
+- 変更後（ローカルの本番ビルド・本番 Supabase）: サムネイル12枚を Supabase から直接取得。要求から表示まで約 0.27 秒、画像は合計約 31KB、全員の写真が出るまで中央値 4.3 秒
+
 ## [Unreleased] - 2026-10-06 第9弾（ライブ入力の守備位置の変更を最大5人まで・守備成績をプレー時点の守備位置で集計・守備位置の番号表示）
 
 > `main` 直接コミット（1〜3 は別コミット）。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。複数人の守備位置の変更は既存の `game_substitutions` の列だけで保存する。ADR-0093。

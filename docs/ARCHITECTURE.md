@@ -100,13 +100,15 @@ youth-baseball-app/
 │   │       ├── measurements/    # 身体測定・体力測定（F-STAT-001/002、ADR-0073）: 入力フォーム（measurement-form.tsx・fitness-record-form.tsx〔新規記録と修正で共用〕）、削除の確認（delete-record-dialog.tsx）、履歴の行（record-history-row.tsx〔修正できる人だけ押せる行〕）、体力測定の最新結果（fitness-latest-grid.tsx〔7種目・4列×2行〕）・推移グラフ（fitness-trend-charts.tsx）・履歴（fitness-history-table.tsx〔7列・表の中だけ横スクロール〕）、成長ダッシュボードの最新結果カード（latest-body-measurement-card.tsx〔身長・体重〕・latest-fitness-score-card.tsx〔新体力テスト得点のレーダーチャートと記録・得点〕。F-STAT-005、ADR-0077）
 │   │       ├── player-tasks/    # 選手の課題（F-STAT-006、ADR-0075）: 成長ダッシュボードの「取り組み中の課題」（open-tasks-section.tsx）、課題画面のカード（task-card.tsx〔コメント入力・クリアボタン、登録者本人の編集〔その場の入力欄〕・削除ボタン、「（編集済み）」表示〕）、文字数カウンタ（char-counter.tsx）
 │   │       ├── ranking/         # ランキングの選手ごとの成績の内訳カード（ranking-breakdown-card.tsx、F-RANK-001）
-│   │       ├── PlayerAvatar.tsx
+│   │       ├── AvatarThumbnail.tsx # 一覧用の写真（サムネイルを lazy / async の img で表示し、読み込めなければ元の写真に切り替える。ADR-0095）
+│   │       ├── PlayerAvatar.tsx  # 選手の丸い顔写真（既定はサムネイル、original 指定で元の写真）
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
 │   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
-│   │   └── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
+│   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
+│   │   └── useAvatarImageUrls.ts # avatars の写真のサムネイルと元の写真の署名URLを一括解決（ADR-0095）
 │   ├── lib/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
@@ -150,13 +152,14 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計（守備経過の E を失策として集計、ADR-0087）
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ（share.ts: 「LINEで共有」の本文・URL の組み立てと、イベント修正時の変更判定 getEventShareChanges。ADR-0084）
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore〔握力・上体起こし・長座体前屈・シャトルラン・50m走・立ち幅とび・ソフトボール投げの7種目〕・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077 / ADR-0088。単体テスト fitness-score.test.ts〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore〔握力・上体起こし・長座体前屈・シャトルラン・50m走・立ち幅とび・ソフトボール投げの7種目〕・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077 / ADR-0088。単体テスト fitness-score.test.ts〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、avatar-thumbnail.ts〔avatars の写真の一覧用サムネイルの規則。パス・URL の決め方 getAvatarThumbnailPath / getAvatarThumbnailUrl、長辺 320px の縮小サイズ computeAvatarThumbnailSize、WebP → JPEG の書き出し encodeAvatarThumbnail、Cache-Control 1年。ADR-0095。単体テスト avatar-thumbnail.test.ts〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
 │   └── migrations/              # DBマイグレーション（フェーズ別）
 ├── scripts/                     # 運用スクリプト（ワンオフ・service_role 実行）
-│   └── migrate-player-photos.mjs # 既存選手写真の team-assets→avatars 移設（冪等・--delete ガード付き）
+│   ├── migrate-player-photos.mjs # 既存選手写真の team-assets→avatars 移設（冪等・--delete ガード付き）
+│   └── generate-avatar-thumbnails.mjs # avatars の既存写真の一覧用サムネイル作成（冪等・--dry-run / --team / --force。元の写真・DB は変えない、ADR-0095）
 ├── public/                      # 静的ファイル・PWAアセット
 ├── docs/                        # プロジェクトドキュメント
 ├── CLAUDE.md                    # Claude Code プロジェクト指示書
@@ -363,6 +366,26 @@ youth-baseball-app/
   ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
     game_scorebook_images.image_url 等）は public URL 形式の文字列を
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）
+```
+
+#### avatars の写真の一覧用サムネイル（ADR-0095）
+
+```
+アップロード（uploadPlayerPhoto / uploadPlayerCardImage、src/lib/supabase/storage.ts）
+  → 元の写真を avatars/{teamId}/{ファイル名} に保存（upsert、Cache-Control 1年）
+  → uploadAvatarThumbnail: canvas で長辺 320px に縮小 → WebP 0.8（書き出せなければ JPEG 0.8）
+    → avatars/{teamId}/{ファイル名}-thumb.webp に保存（upsert、Cache-Control 1年）
+    ※ 失敗しても例外にしない（古いサムネイルの削除を試みる）
+  → players の URL 列（?t=登録時刻 付き）を更新
+
+一覧の表示（メンバー画面・PlayerAvatar・PlayerCard の compact）
+  → useAvatarImageUrls(urls)（src/hooks/useAvatarImageUrls.ts）
+    → getAvatarThumbnailUrl で元の URL からサムネイルの URL を決め、両方を useSignedImageUrls で一括署名
+      （存在しないサムネイルは署名がエラーになりマップに入らない → 元の写真を使う）
+  → AvatarThumbnail: <img loading="lazy" decoding="async" width height>（next/image を通さない）
+    → 読み込みエラー時は元の写真に切り替える
+選手詳細ページの写真・拡大表示・選手カードは元の写真（next/image / data URL）のまま
+既存写真のサムネイル: scripts/generate-avatar-thumbnails.mjs（service_role、sharp で同じ規則）
 ```
 
 #### マイ選手カードの写真・画像化・共有（F-KIDS-001、ADR-0074）
@@ -1172,7 +1195,7 @@ DB 側の表記ゆれ解消:
 | `team-assets` | public（継続） | チームロゴ・バナー（`{teamId}/logo.{ext}`・`{teamId}/banner.{ext}`）・商品画像（`shop/{productId}/...`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT / INSERT / UPDATE / DELETE は、ブランディング枝が在籍中の director / is_admin、`shop/` 枝がサイト管理者（`is_site_admin()`）に限定（`20260831000003` で新設、`20260901000001` で SELECT 追加と `shop/` 枝を追加、`20260928000003` で `shop/` 枝を在籍中の is_admin からサイト管理者に変更）。SELECT を書き込み主体のみに絞るのは、移設待ちの旧選手顔写真（`{teamId}/players/*`）が storage API の list で列挙されるのを防ぐため。**public バケットのため HEIC/HEIF は受け付けず、必ずクロッパー（canvas 再エンコード = EXIF 除去）経由でアップロードする（ADR-0039）**。選手顔写真の保存先としての利用は廃止（`avatars` へ移行、ADR-0022。既存写真は `scripts/migrate-player-photos.mjs` で移設） |
 | `post-images` | public（継続） | 連絡投稿の画像（`posts/{teamId}/{timestamp}_{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。アップロードは在籍中かつ投稿権限のあるロール（`posts` の `posts_insert` と同一集合。`20260912000003` 適用後は**在籍中のチームメンバー全員**）、削除は owner または在籍中の director / is_admin（`posts_delete` と整合）。ポリシーは `20260831000002` で新設（それ以前は1本も存在せず画像添付が常に RLS エラーだった）。アップロード前に `stripExif` で EXIF/GPS を除去。private 化は別途検討（TODO。バケット自体はマイグレーション外で作成されたもの。ADR-0035） |
 | `event-attachments` | public（`20260910000001` で作成） | イベントの添付画像（`{teamId}/{eventId}/{random}.{ext}`） | 閲覧は公開（公開URLは RLS を通らない）。Storage API 経由の SELECT は在籍チームメンバーのみ。INSERT は在籍中かつイベント編集権限のあるロール（`20260912000003` 適用後は parent 以外の全ロール + is_admin）、DELETE は owner または在籍中のイベント編集権限のあるロール。`teamId` は第1セグメントで text 比較。アップロード前に `stripExif` で EXIF/GPS を除去する（HEIC / HEIF は変換できず EXIF が残る）。2026-09-28 第8弾で作成時からも添付できるようになった（練習なしを除く全種別）。public のため URL を知っていればチーム外からも閲覧できる点は既知の課題（別作業、ADR-0072） |
-| `avatars` | private | 選手顔写真（アイコン画像 `avatars/{teamId}/{playerId}.{ext}`、マイ選手カード専用の写真 `avatars/{teamId}/{playerId}-card.jpg`〔常に JPEG に描き直して保存、ADR-0074〕） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
+| `avatars` | private | 選手顔写真（アイコン画像 `avatars/{teamId}/{playerId}.{ext}`、マイ選手カード専用の写真 `avatars/{teamId}/{playerId}-card.jpg`〔常に JPEG に描き直して保存、ADR-0074〕）と、それぞれの一覧用サムネイル `{元のファイル名}-thumb.webp`（長辺 320px。WebP、書き出せないブラウザでは中身が JPEG。2026-10-06 以降の保存分は Cache-Control 1年、ADR-0095） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
 | `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは在籍中の director / coach / is_admin（`20260901000002` で is_admin を追加し、UI の `canManageScorebook` と一致させた）。削除は owner または director / coach / is_admin。アップロードは private バケット行きだが、画面側で HEIC を含む形式チェックと `stripExif` を実施 |
 

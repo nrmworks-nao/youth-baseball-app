@@ -103,13 +103,13 @@ export function PlayerPhotoUpload({
           aria-haspopup="dialog"
           className="relative cursor-zoom-in rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:cursor-default"
         >
-          <PlayerAvatar player={avatarPlayer} size={size} />
+          <PlayerAvatar player={avatarPlayer} size={size} original />
           {uploadingOverlay}
         </button>
       ) : (
         // 写真が未設定（または表示できない）ときは操作できない表示のみ
         <div className="relative">
-          <PlayerAvatar player={avatarPlayer} size={size} />
+          <PlayerAvatar player={avatarPlayer} size={size} original />
           {uploadingOverlay}
         </div>
       )}

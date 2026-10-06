@@ -529,7 +529,7 @@ export default function PlayerDashboardPage() {
                     }}
                   />
                 ) : (
-                  <PlayerAvatar player={player} size="lg" showNumber />
+                  <PlayerAvatar player={player} size="lg" showNumber original />
                 )}
                 <div>
                   <div className="text-lg font-bold text-gray-900">
