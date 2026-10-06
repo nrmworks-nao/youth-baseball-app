@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils/cn";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { useAuthUser } from "@/hooks/useAuthUser";
 import { PushSubscriptionSync } from "@/components/push-subscription-sync";
 import { INTER_TEAM_PERMISSION_GROUPS, usePermission } from "@/hooks/usePermission";
 import { ACCOUNTING_MANAGER_GROUPS, getRoleLabel } from "@/lib/utils/roles";
@@ -198,21 +199,23 @@ const SIDEBAR_ITEMS: {
 ];
 
 function useCurrentUserDisplay(currentMembership: { permission_group: string; is_admin: boolean } | null | undefined) {
-  const [displayName, setDisplayName] = useState<string>("");
+  // 表示名を出すだけなので、認証の確認は共有のユーザー ID（通信しない getSession）を使う
+  const { userId } = useAuthUser();
+  // 取得した表示名はユーザー ID とペアで持ち、別のユーザーになったら前の名前を出さない
+  const [displayNameState, setDisplayNameState] = useState<{ userId: string; name: string } | null>(null);
 
   useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
     async function fetch() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || cancelled) return;
         const { data } = await supabase
           .from("users")
           .select("display_name")
-          .eq("id", user.id)
+          .eq("id", userId)
           .single();
         if (!cancelled && data?.display_name) {
-          setDisplayName(data.display_name);
+          setDisplayNameState({ userId: userId!, name: data.display_name });
         }
       } catch {
         // ignore
@@ -220,7 +223,9 @@ function useCurrentUserDisplay(currentMembership: { permission_group: string; is
     }
     fetch();
     return () => { cancelled = true; };
-  }, []);
+  }, [userId]);
+  const displayName =
+    userId && displayNameState?.userId === userId ? displayNameState.name : "";
 
   const roleLabel = currentMembership
     ? getRoleLabel(currentMembership.permission_group)
@@ -445,18 +450,20 @@ function TeamBrandingHeader({
 
 function useUnreadPostCount() {
   const { currentTeam } = useCurrentTeam();
-  const [count, setCount] = useState(0);
+  const { userId } = useAuthUser();
+  // 件数はチーム・ユーザーとペアで持ち、チームやユーザーが変わったら前の件数を出さない
+  const [countState, setCountState] = useState<{ key: string; count: number } | null>(null);
+  const key = currentTeam && userId ? `${currentTeam.id}:${userId}` : null;
 
   useEffect(() => {
-    if (!currentTeam) return;
+    if (!currentTeam || !userId) return;
     let cancelled = false;
+    const fetchKey = `${currentTeam.id}:${userId}`;
 
     async function fetch() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || cancelled) return;
-        const c = await getUnreadCount(currentTeam!.id, user.id);
-        if (!cancelled) setCount(c);
+        const c = await getUnreadCount(currentTeam!.id, userId!);
+        if (!cancelled) setCountState({ key: fetchKey, count: c });
       } catch {
         // ignore
       }
@@ -465,23 +472,23 @@ function useUnreadPostCount() {
     // ポーリング: 60秒ごとに再取得
     const interval = setInterval(fetch, 60000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [currentTeam]);
+  }, [currentTeam, userId]);
 
-  return count;
+  return key && countState?.key === key ? countState.count : 0;
 }
 
 function useUnreadNotificationCount() {
-  const [count, setCount] = useState(0);
+  const { userId } = useAuthUser();
+  const [countState, setCountState] = useState<{ userId: string; count: number } | null>(null);
 
   useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
 
     async function fetchCount() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || cancelled) return;
-        const c = await getUnreadNotificationCount(user.id);
-        if (!cancelled) setCount(c);
+        const c = await getUnreadNotificationCount(userId!);
+        if (!cancelled) setCountState({ userId: userId!, count: c });
       } catch {
         // ignore
       }
@@ -489,9 +496,9 @@ function useUnreadNotificationCount() {
     fetchCount();
     const interval = setInterval(fetchCount, 60000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, []);
+  }, [userId]);
 
-  return count;
+  return userId && countState?.userId === userId ? countState.count : 0;
 }
 
 /**

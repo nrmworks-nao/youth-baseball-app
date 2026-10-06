@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第11弾（アプリ全体の表示速度の改善）
+
+> `main` 直接コミット（1〜5 は別コミット）。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。画面の見た目・権限・動作は変えず、速さだけを変える。測定は Playwright（390×844・DPR 3、Slow 4G 相当〔RTT 150ms・下り 1.6Mbps〕と制限なし、キャッシュなし、3回の中央値。本番・テスト用チーム）。
+
+### Changed（1. 認証の確認〔getUser〕の回数を減らす）
+
+- **ログイン中のユーザー ID の共有**（新規 `src/lib/supabase/auth-user-store.ts`・`src/hooks/useAuthUser.ts`）: 通信しない `getSession()` で1回だけ取得し、`onAuthStateChange` でログアウト・別ユーザーでのログインに追従するストア。画面内のどこで使っても認証の確認は1回。**表示・絞り込み用で、権限の判断には使わない**（権限はサーバー側の RLS・API の `getUser()` のまま。ADR-0096）
+- **レイアウト**（`src/app/(main)/layout.tsx`）: 画面上部の名前表示（`useCurrentUserDisplay`）・連絡の未読数（`useUnreadPostCount`）・通知の未読数（`useUnreadNotificationCount`）が、それぞれ `supabase.auth.getUser()` を呼んでいたのをやめ、共有のユーザー ID を使うようにした。`getUser()` は認証のロックを握ったまま Supabase Auth へ通信し、その間ほかのクエリが全部待たされていた（1画面あたり4〜5回、Slow 4G で約0.75秒）。表示名・未読数はユーザー（・チーム）とペアで持ち、ユーザーが変わったら前の値を出さない
+- 単体テスト `src/lib/supabase/auth-user-store.test.ts`
+
 ## [Unreleased] - 2026-10-06 第10弾（選手写真のサムネイル自動作成・一覧での遅延読み込み・キャッシュ延長）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・列の追加なし・RLS 変更なし）**。ADR-0095。

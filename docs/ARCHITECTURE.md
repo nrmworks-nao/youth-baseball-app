@@ -107,11 +107,13 @@ youth-baseball-app/
 │   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
+│   │   ├── useAuthUser.ts       # ログイン中のユーザー ID（表示・絞り込み用。getSession 1回 + onAuthStateChange を共有、ADR-0096）
 │   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
 │   │   └── useAvatarImageUrls.ts # avatars の写真のサムネイルと元の写真の署名URLを一括解決（ADR-0095）
 │   ├── lib/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
+│   │   │   ├── auth-user-store.ts # 表示用のユーザー ID を共有するストア（useAuthUser の中身。単体テストあり、ADR-0096）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
 │   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定）
