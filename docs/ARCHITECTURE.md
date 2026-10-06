@@ -87,7 +87,7 @@ youth-baseball-app/
 │   │   └── page.tsx             # ルートリダイレクト
 │   ├── components/
 │   │   ├── team-theme.tsx       # チームカラーを <html> の CSS 変数へ適用（描画なし、ADR-0040）
-│   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui）
+│   │   ├── ui/                  # 汎用UIコンポーネント（shadcn/ui。intent-prefetch-link.tsx はタップを始めたときだけ先読みする Link〔下部タブ・選手カード〕）
 │   │   │   ├── image-lightbox.tsx # 画像の拡大表示（ピンチ/ホイール/ダブルタップのズーム・パン対応、ADR-0042。表示中は背面スクロール停止・フォーカスをダイアログ内に保持。選手の顔写真の全画面表示でも使用、ADR-0063）
 │   │   │   └── image-cropper.tsx  # アップロード前のクロッピング（canvas 再エンコードで EXIF 除去）
 │   │   └── features/            # 機能別コンポーネント（scorebook/: BSO インジケータ・暴投／捕逸／牽制悪送球による進塁の入力フォーム pitch-advance-form.tsx・牽制死の走者選択 pickoff-form.tsx、home/: ライブスコアボード、share/: 「LINEで共有」ダイアログ line-share-dialog.tsx 等）

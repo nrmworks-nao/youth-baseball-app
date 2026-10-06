@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { IntentPrefetchLink } from "@/components/ui/intent-prefetch-link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -686,7 +687,8 @@ export default function MainLayout({
                   pathname.startsWith(item.href + "/");
                 const showBadge = item.href === "/posts" && unreadPostCount > 0;
                 return (
-                  <Link
+                  // 自動の先読みはせず、タップを始めたときだけ先読みする（遅い回線で本来の通信と帯域を奪い合わない）
+                  <IntentPrefetchLink
                     key={item.href}
                     href={item.href}
                     className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5"
@@ -705,7 +707,7 @@ export default function MainLayout({
                     >
                       {item.label}
                     </span>
-                  </Link>
+                  </IntentPrefetchLink>
                 );
               })}
             </div>

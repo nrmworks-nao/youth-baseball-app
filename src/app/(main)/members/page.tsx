@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { IntentPrefetchLink } from "@/components/ui/intent-prefetch-link";
 import Image from "next/image";
 import { ArrowUp, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -314,7 +315,8 @@ export default function MembersPage() {
               {filteredPlayers.map((player) => {
                 const photoSources = getPhotoSources(player.card_photo_url);
                 return (
-                  <Link key={player.id} href={`/players/${player.id}`}>
+                  // 自動の先読みはせず、タップを始めたときだけ先読みする（選手の人数分の先読みで一覧の通信を遅らせない）
+                  <IntentPrefetchLink key={player.id} href={`/players/${player.id}`}>
                     <div className="relative overflow-hidden rounded-xl border-2 border-gray-200 bg-white p-3 transition-transform active:scale-[0.98]">
                       <div className="flex items-center gap-3">
                         {/* 顔写真 */}
@@ -367,7 +369,7 @@ export default function MembersPage() {
                         </svg>
                       </div>
                     </div>
-                  </Link>
+                  </IntentPrefetchLink>
                 );
               })}
             </div>

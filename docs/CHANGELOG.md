@@ -31,6 +31,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **表示名の取得を1回に**（`src/app/(main)/layout.tsx`）: 画面上部の名前表示（`TeamBrandingHeader`）とサイドバーがそれぞれ `users?select=display_name` を問い合わせていたのを、レイアウトで1回取得してヘッダーに渡すようにした
 - 単体テスト `src/lib/supabase/current-team-store.test.ts`（1回だけの取得、あとから mount した部品、裏での取り直しと参照の維持、refresh、チームの切り替え〔保存してあるチームの変更〕、別ユーザーでのログイン・ログアウト、再試行）
 
+### Changed（4. 下部タブ・選手カードの自動の先読み〔プリフェッチ〕をやめる）
+
+- **タップを始めたときだけ先読みするリンク**（新規 `src/components/ui/intent-prefetch-link.tsx` の `IntentPrefetchLink`）: `prefetch={false}` の `next/link` に、`onTouchStart`・`onMouseEnter` で `router.prefetch(href)` を呼ぶ処理を足したもの（`prefetch={false}` の `next/link` はマウスを乗せたときの先読みもしないため）
+- **下部タブ**（`src/app/(main)/layout.tsx`。ホーム・カレンダー・連絡・メンバー・メニュー）と**メンバー画面の選手カード**（`src/app/(main)/members/page.tsx`）を `IntentPrefetchLink` にした。以前は画面に入ったリンクを全部先読みし（下部タブ5画面分の画面データと JavaScript 約90KB、選手カードは人数分）、Slow 4G では本来の通信と帯域を奪い合っていた。タップ・クリックでの移動先・見た目は同じ
+- ヘッダーの通知ベル・PC 用サイドバー（スマホでは非表示のため先読みされない）・保護者・スタッフのカードは今のまま
+
 ## [Unreleased] - 2026-10-06 第10弾（選手写真のサムネイル自動作成・一覧での遅延読み込み・キャッシュ延長）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・列の追加なし・RLS 変更なし）**。ADR-0095。
