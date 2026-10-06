@@ -35,7 +35,6 @@ import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
 import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
-import { logout } from "@/lib/line/liff";
 import {
   ONBOARDING_PATH,
   PENDING_APPROVAL_PATH,
@@ -314,6 +313,8 @@ function SidebarLogoutButton() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      // LINE ログイン用ライブラリ（@line/liff、約29KB）はログアウトの操作をしたときだけ読み込む
+      const { logout } = await import("@/lib/line/liff");
       await logout();
       window.location.href = "/login";
     } catch {

@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **レイアウト**（`src/app/(main)/layout.tsx`）: 画面上部の名前表示（`useCurrentUserDisplay`）・連絡の未読数（`useUnreadPostCount`）・通知の未読数（`useUnreadNotificationCount`）が、それぞれ `supabase.auth.getUser()` を呼んでいたのをやめ、共有のユーザー ID を使うようにした。`getUser()` は認証のロックを握ったまま Supabase Auth へ通信し、その間ほかのクエリが全部待たされていた（1画面あたり4〜5回、Slow 4G で約0.75秒）。表示名・未読数はユーザー（・チーム）とペアで持ち、ユーザーが変わったら前の値を出さない
 - 単体テスト `src/lib/supabase/auth-user-store.test.ts`
 
+### Changed（2. LINE ログイン用ライブラリをログアウトの操作のときだけ読み込む）
+
+- **レイアウト・メニューのログアウト**（`src/app/(main)/layout.tsx` の `SidebarLogoutButton`、`src/app/(main)/menu/page.tsx`）: `@/lib/line/liff` の `logout` を静的に import していたため、LINE ログイン用ライブラリ（`@line/liff`、gzip 約29KB）が全画面の最初の JavaScript に入っていた。ログアウトのボタンを押したときに `import("@/lib/line/liff")` で読み込むようにした（ログアウトの処理・遷移先は同じ）。メニューは下部タブからプリフェッチされるため、メニューも同じにした
+- ログイン画面・承認待ち画面・マイページ（LINE 連携）は最初から必要なため今のまま
+
 ## [Unreleased] - 2026-10-06 第10弾（選手写真のサムネイル自動作成・一覧での遅延読み込み・キャッシュ延長）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・列の追加なし・RLS 変更なし）**。ADR-0095。

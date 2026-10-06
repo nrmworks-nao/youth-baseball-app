@@ -24,7 +24,6 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { Loading } from "@/components/ui/loading";
 import { cn } from "@/lib/utils/cn";
-import { logout } from "@/lib/line/liff";
 
 type MenuItem = {
   href: string;
@@ -76,6 +75,8 @@ export default function MenuPage() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      // LINE ログイン用ライブラリ（@line/liff、約29KB）はログアウトの操作をしたときだけ読み込む
+      const { logout } = await import("@/lib/line/liff");
       await logout();
       window.location.href = "/login";
     } catch {
