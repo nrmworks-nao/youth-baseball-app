@@ -10,12 +10,11 @@ import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { Badge } from "@/components/ui/badge";
 import { OpenTaskCountBadge } from "@/components/features/player-tasks/open-task-count-badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getOpenTaskCountsByTeam } from "@/lib/supabase/queries/player-tasks";
-import { canManagePlayerTasksRole, getRoleLabel } from "@/lib/utils/roles";
+import { getRoleLabel } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -75,17 +74,13 @@ export default function MembersPage() {
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { isSiteAdmin, isLoading: siteAdminLoading } = useSiteAdmin();
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
 
-  // 選手ごとの取り組み中の課題の件数（null = 非表示: 取得中・取得失敗・閲覧権限なし）。
-  // RLS の player_tasks_select で全選手分を読めるのは在籍中の監督・コーチ・サイト管理者だけ
-  // （canManagePlayerTasksRole と同じ条件。チーム管理者 is_admin だけでは不可）。それ以外の人は
-  // 自分の子供の分しか読めず他の選手が誤って 0 件に見えるため、クエリも投げずバッジを出さない。
+  // 選手ごとの取り組み中の課題の件数（null = 非表示: 取得中・取得失敗）。
+  // 件数だけを返す SECURITY DEFINER 関数 get_open_player_task_counts で取得するため、
+  // 役割に関係なく在籍中のメンバー全員に表示する（課題の中身の閲覧範囲は player_tasks の RLS のまま）。
+  // 取得に成功して Map にキーがない選手は 0 件、取得に失敗したら（関数が未作成など）全員バッジなし。
   const [openTaskCounts, setOpenTaskCounts] = useState<Map<string, number> | null>(null);
-  const canViewTaskCounts =
-    !siteAdminLoading &&
-    canManagePlayerTasksRole(currentMembership?.permission_group ?? null, isSiteAdmin);
 
   const loadData = useCallback(async () => {
     if (!currentTeam) return;
@@ -147,19 +142,19 @@ export default function MembersPage() {
   const teamId = currentTeam?.id ?? null;
   useEffect(() => {
     setOpenTaskCounts(null);
-    if (!teamId || !canViewTaskCounts) return;
+    if (!teamId) return;
     let cancelled = false;
     getOpenTaskCountsByTeam(teamId)
       .then((counts) => {
         if (!cancelled) setOpenTaskCounts(counts);
       })
       .catch(() => {
-        // 件数は補助表示のため、取得に失敗したら非表示のままにする
+        // 件数は補助表示のため、取得に失敗したら（関数が未作成の PGRST202 など）非表示のままにする
       });
     return () => {
       cancelled = true;
     };
-  }, [teamId, canViewTaskCounts]);
+  }, [teamId]);
 
   // スタッフソート関数
   const sortStaff = useCallback((a: StaffMember, b: StaffMember, key: StaffSortKey, dir: SortDirection): number => {

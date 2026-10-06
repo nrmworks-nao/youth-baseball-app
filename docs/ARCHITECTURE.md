@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
+> 最終更新: 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
@@ -131,7 +131,7 @@ youth-baseball-app/
 │   │   │       ├── kids.ts
 │   │   │       ├── members.ts
 │   │   │       ├── notifications.ts
-│   │   │       ├── player-tasks.ts # 選手の課題（getPlayerTasks / getOpenPlayerTasks / createPlayerTask / clearPlayerTask / updatePlayerTask / deletePlayerTask / addPlayerTaskComment / getMyPlayerTaskAccess、PLAYER_TASK_MAX_LENGTH）
+│   │   │       ├── player-tasks.ts # 選手の課題（getPlayerTasks / getOpenPlayerTasks / getOpenTaskCountsByTeam〔件数だけ。DB 関数 get_open_player_task_counts の RPC〕 / createPlayerTask / clearPlayerTask / updatePlayerTask / deletePlayerTask / addPlayerTaskComment / getMyPlayerTaskAccess、PLAYER_TASK_MAX_LENGTH）
 │   │   │       ├── players.ts
 │   │   │       ├── posts.ts
 │   │   │       ├── product-requests.ts
@@ -429,6 +429,23 @@ youth-baseball-app/
               / deletePlayerTask（クリア済みも可。確認ダイアログ。コメントは CASCADE）
       → 成功したら getPlayerTasks で読み込み直す（編集中の課題がクリア済み・削除済みなら編集を閉じる）
 ```
+
+#### メンバー画面の選手カードの課題の件数（F-STAT-006、ADR-0092）
+
+```
+メンバー画面 /members（選手タブ）
+  → getPlayers / getActiveMembers（一覧本体）
+  → 別の useEffect で getOpenTaskCountsByTeam(teamId)（役割による出し分けなし。在籍中のメンバー全員）
+      → supabase.rpc("get_open_player_task_counts", { p_team_id })
+          SECURITY DEFINER。cleared_at IS NULL の課題を player_id ごとに数える。
+          呼び出した人がそのチームの在籍中メンバーでなければ 0 行。件数と選手 ID 以外は返さない
+      → toOpenTaskCountMap（src/lib/utils/player-task-status.ts。型ガードで検証して Map<player_id, 件数>）
+  → 成功: 各選手カードの名前の右に OpenTaskCountBadge「課題 N」（Map にない選手は「課題 0」）
+  → 失敗（関数が未作成の PGRST202・形式違いなど）: バッジを出さない（一覧の他の表示はそのまま）
+```
+
+- 課題の中身（本文・コメント・登録者）は引き続き `player_tasks` の RLS で、監督・コーチ・サイト管理者とその選手の保護者だけが読める。件数だけを関数で全メンバーに見せる
+- 「取り組み中」の条件（`cleared_at IS NULL`）は、件数は DB 関数、課題画面のタブは `isOpenPlayerTask`、選手ダッシュボードは `getOpenPlayerTasks` の `.is("cleared_at", null)` にある。変えるときは全部合わせる
 
 - 書き込みはすべてクライアントから RLS 越しに行う（API Route は使わない）。登録者・投稿者・クリア者はログイン中のユーザーで、RLS が `auth.uid()` と一致することを要求する
 - 日時（`created_at` / `cleared_at` / `updated_at`）はトリガで DB の `now()` に上書きされるため、クライアントの時刻は表示に影響しない。`updated_at` は本文を変えたときだけ入り、画面は「（編集済み）」を出す
@@ -1006,7 +1023,7 @@ DB 側の表記ゆれ解消:
 | `player_game_stats` | 選手の試合成績 | Phase 3 |
 | `player_measurements` | 身体測定記録。RLS: SELECT は監督・コーチ・チーム管理者（チーム内）と保護者（自分の子）。INSERT / UPDATE / DELETE は、在籍中の director / coach / `is_admin`、または在籍中の保護者の自分の子（`user_children` と `team_members` を JOIN し、紐づけのチーム = 記録の `team_id`）で、かつ選手の所属チーム = 記録の `team_id`（`EXISTS … players`）。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073） | Phase 3 |
 | `player_fitness_records` | 体力測定記録（`(player_id, measured_at)` の一意制約あり。一括入力の UPSERT で使用）。種目ごとの列（`sprint_50m` / `throw_distance` / `softball_throw`〔ソフトボール投げ。`20261005000005` で追加し、既存の `throw_distance` の値を移行〕 / `standing_jump` / `sit_ups` / `shuttle_run` / `flexibility` / `grip_strength`）。RLS: SELECT はチームメンバー全員。INSERT / UPDATE / DELETE は在籍中の director / coach / `is_admin` だけ（保護者は不可）で、かつ選手の所属チーム = 記録の `team_id`。UPDATE は USING と WITH CHECK の両方（`20260928000006`、ADR-0073）。一括入力 API は service_role で RLS を通らず、API 側で同じ条件を確認する | Phase 3 |
-| `player_tasks` | 選手の課題（F-STAT-006）。本文1〜1000文字、`cleared_at` / `cleared_by` は両方 NULL か両方 NULL 以外。`created_by` / `cleared_by` は `users` への FK（ON DELETE 指定なし。アプリに `users` 行の削除経路がないため）。RLS: SELECT は在籍中の director / coach と、`user_children` でその選手に紐づく（紐づけのチーム = 課題の `team_id`）在籍中のメンバー。INSERT は本人を登録者とし在籍中の director / coach・同じチームの選手・未クリア。UPDATE はクリア専用（USING: 在籍中の director / coach かつ未クリア、WITH CHECK: `cleared_by = auth.uid()`）。DELETE なし。`is_admin` は条件にしない。トリガ `player_tasks_guard_update`（クリア以外の列の変更・クリア済みの更新を拒否し、`cleared_at` を `now()` に）と `player_tasks_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075）。**2026-10-04 第2弾で変更**（`20261004000002`、ADR-0076）: 役割条件を「在籍中かつ（director / coach または `public.is_site_admin()`）」に。`updated_at`（本文を編集したときだけ `now()`、未編集は NULL）を追加。編集用 UPDATE（`player_tasks_update_edit`。USING: 登録者本人・未クリア・役割条件、WITH CHECK: 登録者本人かつ未クリア）と DELETE（`player_tasks_delete`。登録者本人かつ役割条件、クリア済みも可）を追加。`player_tasks_guard_update` は本文の編集（登録者本人のみ。`updated_at` を `now()` に）とクリアのどちらか一方だけを許し、他の列の変更・クリア済みの更新・同時変更を拒否。登録時のトリガ関数は `player_tasks_set_insert_times`（`created_at` を `now()`、`updated_at` を NULL に） | 追加（2026-10-04） |
+| `player_tasks` | 選手の課題（F-STAT-006）。本文1〜1000文字、`cleared_at` / `cleared_by` は両方 NULL か両方 NULL 以外。`created_by` / `cleared_by` は `users` への FK（ON DELETE 指定なし。アプリに `users` 行の削除経路がないため）。RLS: SELECT は在籍中の director / coach と、`user_children` でその選手に紐づく（紐づけのチーム = 課題の `team_id`）在籍中のメンバー。INSERT は本人を登録者とし在籍中の director / coach・同じチームの選手・未クリア。UPDATE はクリア専用（USING: 在籍中の director / coach かつ未クリア、WITH CHECK: `cleared_by = auth.uid()`）。DELETE なし。`is_admin` は条件にしない。トリガ `player_tasks_guard_update`（クリア以外の列の変更・クリア済みの更新を拒否し、`cleared_at` を `now()` に）と `player_tasks_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075）。**2026-10-04 第2弾で変更**（`20261004000002`、ADR-0076）: 役割条件を「在籍中かつ（director / coach または `public.is_site_admin()`）」に。`updated_at`（本文を編集したときだけ `now()`、未編集は NULL）を追加。編集用 UPDATE（`player_tasks_update_edit`。USING: 登録者本人・未クリア・役割条件、WITH CHECK: 登録者本人かつ未クリア）と DELETE（`player_tasks_delete`。登録者本人かつ役割条件、クリア済みも可）を追加。`player_tasks_guard_update` は本文の編集（登録者本人のみ。`updated_at` を `now()` に）とクリアのどちらか一方だけを許し、他の列の変更・クリア済みの更新・同時変更を拒否。登録時のトリガ関数は `player_tasks_set_insert_times`（`created_at` を `now()`、`updated_at` を NULL に）。**2026-10-06 第8弾**（`20261006000003`、ADR-0092）: 取り組み中の課題の件数だけを返す DB 関数 `public.get_open_player_task_counts(p_team_id uuid) RETURNS TABLE (player_id uuid, open_count integer)`（SECURITY DEFINER・STABLE・`SET search_path = public`。呼び出した人がそのチームの在籍中メンバーでなければ 0 行。EXECUTE は authenticated のみ）を追加。テーブルの RLS は変更なし | 追加（2026-10-04） |
 | `player_task_comments` | 選手の課題へのコメント（F-STAT-006）。本文1〜1000文字。RLS: SELECT は親の課題が見える人（`player_tasks` の RLS に委ねる）。INSERT は本人を投稿者とし在籍中の director / coach・同じチームの未クリアの課題（`20261004000002` でサイト管理者を追加）。UPDATE / DELETE なし（親の課題の削除で CASCADE）。トリガ `player_task_comments_set_created_at`（`created_at` を `now()` に）（`20261004000001`、ADR-0075） | 追加（2026-10-04） |
 | `badge_definitions` | バッジ定義（プリセット + カスタム） | Phase 4 |
 | `player_badges` | 選手のバッジ獲得記録 | Phase 4 |
@@ -1144,6 +1161,7 @@ DB 側の表記ゆれ解消:
 | `20261005000005_add_softball_throw.sql` | `player_fitness_records.softball_throw`（NUMERIC(5,1)、ソフトボール投げ・m）を追加し、既存の `throw_distance`（遠投）の値をすべて `softball_throw` に移して `throw_distance` を NULL にする（F-STAT-002、ADR-0085）。列の追加と移行は `information_schema.columns` で `softball_throw` が無いときだけ `DO` ブロックで行うため、再実行しても適用後に入力した遠投は移らない。**追加系: 本番に適用してから push**（ADR-0082。本番適用済み） |
 | `20261006000001_allow_parent_create_games.sql` | 試合登録を保護者もできるようにする（F-SCR-003、ADR-0089）。既存の `games_insert` / `game_lineups_insert` は変えず、`games_insert_parent`（在籍中の parent が `created_by = auth.uid()` の自チームの試合だけ INSERT）と `game_lineups_insert_parent`（在籍中の parent が、自分が登録した同じチームの試合に、そのチームの選手だけ INSERT）を `DROP POLICY IF EXISTS` → `CREATE POLICY` で追加（冪等、`TO authenticated`）。UPDATE / DELETE・ライブ入力系のポリシーは変更しない。**作成済み・本番未適用（ユーザーが本番に適用する）**。`20261006000002` で両ポリシーを削除し、在籍中メンバー用に置き換えた |
 | `20261006000002_allow_all_members_create_games.sql` | 試合登録を在籍中のメンバー全員（役割を問わない）ができるようにする（F-SCR-003、ADR-0090）。`20261006000001` の `games_insert_parent` / `game_lineups_insert_parent` を `DROP POLICY IF EXISTS` で削除し、`games_insert_member`（在籍中のメンバーが `created_by = auth.uid()` の自チームの試合だけ INSERT）と `game_lineups_insert_member`（在籍中のメンバーが、自分が登録した同じチームの試合に、そのチームの選手だけ INSERT）を `DROP POLICY IF EXISTS` → `CREATE POLICY` で作成（冪等、`TO authenticated`）。既存の `games_insert` / `game_lineups_insert`、UPDATE / DELETE・ライブ入力系・`player_game_stats` のポリシーは変更しない。0001 が未適用でも、0001 → 0002 の順でも 0002 だけでも同じ結果になる。**作成済み・本番未適用（ユーザーが本番に適用する）** |
+| `20261006000003_open_player_task_counts.sql` | メンバー画面の選手カードの課題の件数（F-STAT-006、ADR-0092）。DB 関数 `public.get_open_player_task_counts(p_team_id uuid) RETURNS TABLE (player_id uuid, open_count integer)` を `CREATE OR REPLACE` で追加（`LANGUAGE sql`・`STABLE`・`SECURITY DEFINER`・`SET search_path = public`）。`player_tasks` の `cleared_at IS NULL` の行を `player_id` ごとに数え、`auth.uid()` がそのチームの在籍中（`team_members.is_active = true`）のメンバーでなければ 0 行を返す。PUBLIC・anon から EXECUTE を剥がし、authenticated にだけ付ける。`player_tasks` / `player_task_comments` のテーブル・RLS は変更しない。冪等。**作成済み・本番未適用（ユーザーが本番に適用する）**。適用前はメンバー画面の課題の件数バッジが出ないだけで、画面の他の部分は表示される |
 
 ---
 
@@ -1193,6 +1211,7 @@ DB 側の表記ゆれ解消:
 - `team_members.is_admin`（チーム管理者）は DB トリガ `sync_is_admin_team_members` が `is_active AND (役員 OR is_admin_manual)` に自動計算する実効フラグで、アプリから直接更新しない。役員以外への付与・解除は `is_admin_manual` を更新する。在籍中のチーム管理者が0人になる UPDATE は `guard_last_admin_team_members` が拒否する（ADR-0069）
 - サイト管理者（`platform_admins`、判定は `is_site_admin()`）はチームに属さない全チーム横断の権限で、チーム管理者（`team_members.is_admin`）とは別。全チーム共通のデータ（ショップの商品・カテゴリ・画像・購入リンクと `team-assets` の `shop/` パス）の書き込みはサイト管理者だけに許し、「いずれかのチームのチーム管理者」を条件にしない（チームの役員が全チーム共通のデータを書き換えられるのを防ぐ）。サイト管理者の登録は SQL Editor からのみ行い、アプリからは書き込めない（ADR-0070）
 - サイト管理者が全チーム分を一覧する必要があり、他チームの `users` / `teams` の列（表示名・チーム名）も要る場合は、`users` / `teams` の RLS をサイト管理者向けに広げない（email / phone などの個人情報まで全チーム分見えてしまうため）。SECURITY DEFINER の DB 関数で、関数内で `is_site_admin()` を判定し（サイト管理者以外は 42501）、一覧に必要な列だけを返す。EXECUTE は authenticated のみにする（`get_product_requests_for_site_admin()`。ADR-0071）
+- RLS で中身を読めない人にも集計値（件数）だけは見せたい場合は、テーブルの RLS を広げず、集計値だけを返す SECURITY DEFINER の DB 関数にする。関数内で呼び出した人の在籍（`auth.uid()` と `team_members.is_active`）を確かめ、該当しなければ 0 行を返す。EXECUTE は authenticated のみにする（`get_open_player_task_counts`。ADR-0092）
 - 例外: 選手の課題（`player_tasks` / `player_task_comments`）は `permission_group` とサイト管理者（`public.is_site_admin()`）で判定し、チーム管理者（`team_members.is_admin`）を条件にしない（`usePermission.canManagePlayerTasks` は `hasPermission` を使わず `roles.ts` の `canManagePlayerTasksRole` で、在籍中の director / coach と、第3引数 `isSiteAdminFlag`〔`useSiteAdmin` の結果〕を見る。RLS も is_admin の枝を持たない。本文の編集・削除は加えて登録者本人。ADR-0075 / ADR-0076）
 - UPDATE ポリシーを操作ごとに複数置く場合、permissive なポリシーは OR で効くため、操作ごとの制限（どの列を誰が変えられるか、同時変更の禁止）は BEFORE UPDATE トリガで行う（`player_tasks_guard_update`、ADR-0076）
 - UI の権限ガード（`usePermission`）は `is_admin` を常に許可するため、対応する RLS / Storage ポリシーの主体条件にも `is_admin` を含める。含め忘れると「ボタンは押せるのに 42501／403 で失敗する」不整合になる（`scorebooks` の INSERT・`game_play_by_play` の書き込みで実際に発生）
@@ -1230,7 +1249,7 @@ DB 側の表記ゆれ解消:
 - `players.is_active = false` は「退団済み」と「承認制チームの承認待ちで新規作成された選手」の二義を持つ（`players` に `team_members.left_at` 相当の列がないため）。紐づけUI側で承認待ちメンバー（`team_members.is_active = false AND left_at IS NULL`）に紐づく選手を pending として区別し、紐づけの追加・変更・解除を不可にすることで、承認待ちの紐づけ誤解除による承認API（`user_children` 起点で選手を有効化）の孤児データ化を防止した（ADR-0034）
 - 子供の顔写真は private の `avatars` バケット（`{teamId}/{playerId}.{ext}`）で管理し、在籍チームメンバーのみ署名URL経由で閲覧可（ADR-0021 / ADR-0022。既存写真の `team-assets` からの移設は本番運用手順として残作業）
 - マイ選手カード（F-KIDS-001）の写真は同じ `avatars` バケットの `{teamId}/{playerId}-card.jpg` に、canvas で描き直した JPEG（EXIF なし）として保存する。カード画像（PNG）のダウンロード・共有は端末内で作り、Web Share API のファイル共有で OS の共有シートに渡す（LIFF の shareTargetPicker や公開 URL の共有は使わない）。操作できるのはその子の保護者と管理者（`is_admin` / 副会長）だけ（ADR-0074）
-- 選手の課題（`player_tasks` / `player_task_comments`、F-STAT-006）は、在籍中の監督・コーチ・サイト管理者と、その選手に `user_children` で紐づく在籍中の保護者だけが閲覧できる（他の選手の保護者・会長・会計・チーム管理者だけの人は不可）。画面でも閲覧権限がない人には課題ボタン・セクションを出さない（ADR-0075 / ADR-0076）
+- 選手の課題（`player_tasks` / `player_task_comments`、F-STAT-006）は、在籍中の監督・コーチ・サイト管理者と、その選手に `user_children` で紐づく在籍中の保護者だけが閲覧できる（他の選手の保護者・会長・会計・チーム管理者だけの人は不可）。画面でも閲覧権限がない人には課題ボタン・セクションを出さない（ADR-0075 / ADR-0076）。ただし選手ごとの取り組み中の課題の件数だけは、在籍中のメンバー全員がメンバー画面で見られる（DB 関数 `get_open_player_task_counts`。中身は返さない。ADR-0092）
 - 未ログイン（anon）が読める `players` の列は `id, name, number, position` だけ（列単位の GRANT。生年月日・写真・性別などは anon キーで REST を直接呼んでも読めない。`20261004000003`、ADR-0077）。さらに未ログイン向けの RLS `players_select_public` は `20261004000005` で削除したため（本番にはもともと無かった）、anon では1行も読めない。公開ページの選手名は公開試合 API がサーバー側（service role）で、その試合の出場登録の選手の id・名前・背番号だけを取得し、チームが選手名を表示しない設定（`teams.show_player_names = false`、既定値）なら名前を返さない（ADR-0079）
 - 招待コードからのチーム検索（`/api/teams/invite/[code]`）・他チームの基本情報（`/api/teams/basic-info`）・公開ページのデータ（`public-game.ts` / `public-team.ts`）はサーバー側（service role）で取得し、必要な列だけを返す。未ログインで `teams` を読める `teams_select_by_invite_code`（誰でも全チームの招待コードを読めた）と、出場登録・選手成績・プレー記録の公開ポリシー（個人成績を表示しない設定でも個人成績を読めた）は削除した（`20261005000001` / `20261005000002`、2026-10-05、ADR-0080）。未ログインで公開試合の `games` の全列を読めた `games_select_public` も削除した（`20261005000003`、ADR-0083）。チーム検索はビュー `team_search_directory`（anon / authenticated は権限なし）を service role の `/api/teams/search` だけが読む
 - アルバム写真（`albums`）・スコアブック画像（`scorebooks`）も private 化し、在籍チームメンバーのみ署名URL経由で閲覧可（`20260810000006` 適用後）

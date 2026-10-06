@@ -1,9 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { hasErrorCode } from "@/lib/utils/measurement-errors";
-import {
-  countOpenTasksByPlayer,
-  type PlayerTaskCountRow,
-} from "@/lib/utils/player-task-status";
+import { toOpenTaskCountMap } from "@/lib/utils/player-task-status";
 import type {
   PermissionGroup,
   PlayerTask,
@@ -18,6 +15,8 @@ import type {
  * - 登録・コメント追加・クリア: 在籍中の監督・コーチ・サイト管理者（チーム管理者 is_admin だけでは不可）
  * - 本文の編集（未クリアのみ）・削除（クリア済みも可）: 上の条件を満たす登録者本人のみ
  * - 閲覧: 在籍中の監督・コーチ・サイト管理者と、その選手に紐づく在籍中の保護者
+ * 例外として、取り組み中の課題の件数だけは在籍中のメンバー全員が SECURITY DEFINER 関数
+ * get_open_player_task_counts（20261006000003_open_player_task_counts.sql）で取得できる（getOpenTaskCountsByTeam）。
  */
 
 /** 課題・コメントの最大文字数（DB の CHECK 制約と同じ値。UI の入力上限とカウンタにも使う） */
@@ -194,35 +193,26 @@ export async function getOpenPlayerTasks(playerId: string): Promise<PlayerTask[]
   }));
 }
 
-/** getOpenTaskCountsByTeam の 1 回あたりの取得件数（PostgREST の既定の上限 1000 行に合わせる） */
-const OPEN_TASK_COUNT_PAGE_SIZE = 1000;
-
 /**
  * チームの選手ごとの取り組み中（未クリア）の課題の件数を取得する（メンバー画面の選手カード用）。
- * 選手ごとに問い合わせず、チーム分を 1 回のクエリでまとめて取得して数える
- * （1000 件を超える場合のみ続きをページングで取得する）。
- * 取り組み中の条件は isOpenPlayerTask（cleared_at IS NULL）と同じ。
  *
- * RLS（player_tasks_select）で全選手分を読めるのは在籍中の監督・コーチ・サイト管理者だけ。
- * それ以外の人が呼ぶと自分の子供の分しか返らず件数が誤って 0 に見えるため、
- * 呼び出し側で canManagePlayerTasksRole が true の人に限って呼ぶこと。
+ * player_tasks の RLS（player_tasks_select）で全選手分を読めるのは監督・コーチ・サイト管理者だけだが、
+ * 件数は在籍中のメンバー全員に見せるため、課題の中身は返さず件数だけを返す
+ * SECURITY DEFINER 関数 get_open_player_task_counts（20261006000003_open_player_task_counts.sql）を呼ぶ。
+ * 取り組み中の判定（cleared_at IS NULL）は関数側で行う。呼び出した人がそのチームの在籍中メンバーで
+ * なければ 0 行が返る。結果は選手ごとに 1 行のため、PostgREST の行数上限（1000）には実質かからない。
+ *
+ * 取り組み中の課題がない選手は Map のキーを持たない（表示側で 0 として扱う）。
+ * 関数の呼び出しに失敗した場合（マイグレーション適用前で関数がない PGRST202 など）や
+ * 戻り値の形が違う場合は例外を投げる。呼び出し側は「0 件」と区別してバッジを出さないこと。
  */
 export async function getOpenTaskCountsByTeam(teamId: string): Promise<Map<string, number>> {
-  const rows: PlayerTaskCountRow[] = [];
-  for (let from = 0; ; from += OPEN_TASK_COUNT_PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from("player_tasks")
-      .select("player_id, cleared_at")
-      .eq("team_id", teamId)
-      .is("cleared_at", null)
-      .order("id", { ascending: true })
-      .range(from, from + OPEN_TASK_COUNT_PAGE_SIZE - 1);
-    if (error) throw error;
-    const page = (data ?? []) as PlayerTaskCountRow[];
-    rows.push(...page);
-    if (page.length < OPEN_TASK_COUNT_PAGE_SIZE) break;
-  }
-  return countOpenTasksByPlayer(rows);
+  const { data, error } = await supabase.rpc("get_open_player_task_counts", {
+    p_team_id: teamId,
+  });
+  if (error) throw error;
+  const rows: unknown = data;
+  return toOpenTaskCountMap(rows);
 }
 
 /** 課題を登録する（登録者はログイン中のユーザー） */

@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-06 第8弾（選手カードの課題の数を在籍中のメンバー全員に表示）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB 関数の追加あり（マイグレーション `20261006000003_open_player_task_counts.sql`。**作成済み・本番未適用。ユーザーが本番に適用する**）。適用前に push しても、関数がないためメンバー画面の課題の数のバッジが出ないだけで、画面の他の部分は普通に表示される。`player_tasks` のテーブル・RLS は変更なし。ADR-0092（ADR-0091 の決定1・3 を置き換え）。
+
+### Changed
+
+- **選手カードの課題の件数を全員に表示**（F-STAT-006、`src/app/(main)/members/page.tsx`）: 第7弾では監督・コーチ・サイト管理者にだけ出していた「課題 N」のバッジを、役割に関係なく在籍中のメンバー全員（会長・副会長・部長・会計・広報・保護者など）に表示するようにした。`canManagePlayerTasksRole` / `useSiteAdmin` による出し分けと、それに使っていた import・変数を削除
+- **件数の取得方法**（`src/lib/supabase/queries/player-tasks.ts` の `getOpenTaskCountsByTeam`）: `player_tasks` を直接読んで数える方法から、件数だけを返す DB 関数 `get_open_player_task_counts` を `supabase.rpc` で呼ぶ方法に変えた
+  - 戻り値は `src/lib/utils/player-task-status.ts` の `toOpenTaskCountMap`（型ガード `isOpenPlayerTaskCountRow`）で検証して「選手 ID → 件数」の Map にする。関数の結果に出てこない選手は「課題 0」
+  - 関数の呼び出しに失敗したとき（関数が未作成の PGRST202 など）や戻り値の形が違うときは、全員「課題 0」ではなくバッジ自体を出さない（0 行が返った場合とは区別する）
+  - 「取り組み中」（`cleared_at IS NULL`）の判定は関数側で行う。`isOpenPlayerTask` は課題画面のタブ分けで引き続き使う
+  - 使われなくなった `countOpenTasksByPlayer` と `PlayerTaskCountRow` を削除し、単体テスト（`src/lib/utils/player-task-status.test.ts`）を `toOpenTaskCountMap` 用に入れ替えた
+
+### Added
+
+- **DB 関数**（`supabase/migrations/20261006000003_open_player_task_counts.sql`）: `public.get_open_player_task_counts(p_team_id uuid) RETURNS TABLE (player_id uuid, open_count integer)`。`SECURITY DEFINER`・`STABLE`・`SET search_path = public`。取り組み中の課題を選手ごとに数え、呼び出した人がそのチームの在籍中メンバーでなければ 0 行を返す。`EXECUTE` は `authenticated` のみ
+
+### 変更していないもの
+
+- `player_tasks` / `player_task_comments` のテーブルと RLS（課題の本文・コメント・登録者を読めるのは引き続き監督・コーチ・サイト管理者と、その選手の保護者だけ）
+- バッジの見た目・位置、課題画面・選手ダッシュボード
+
+### 確認
+
+- `npx tsc --noEmit`・`npx eslint src`・`npm run build`・`npm test` 通過
+
+---
+
 ## [Unreleased] - 2026-10-06 第7弾（メンバー画面の選手カードに取り組み中の課題の数を表示）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし（マイグレーションなし・RLS 変更なし）。ADR-0091。
