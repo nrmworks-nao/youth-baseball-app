@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **レイアウト・メニューのログアウト**（`src/app/(main)/layout.tsx` の `SidebarLogoutButton`、`src/app/(main)/menu/page.tsx`）: `@/lib/line/liff` の `logout` を静的に import していたため、LINE ログイン用ライブラリ（`@line/liff`、gzip 約29KB）が全画面の最初の JavaScript に入っていた。ログアウトのボタンを押したときに `import("@/lib/line/liff")` で読み込むようにした（ログアウトの処理・遷移先は同じ）。メニューは下部タブからプリフェッチされるため、メニューも同じにした
 - ログイン画面・承認待ち画面・マイページ（LINE 連携）は最初から必要なため今のまま
 
+### Changed（3. 所属チームの確認〔useCurrentTeam〕を共有する）
+
+- **所属チームのストア**（新規 `src/lib/supabase/current-team-store.ts`〔仕組み〕・`src/lib/supabase/current-team.ts`〔アプリで1つのストアと `refreshCurrentTeam`〕、`src/hooks/useCurrentTeam.ts` はストアを読むだけに）: 以前は `useCurrentTeam` を使う部品ごとに `getSession` + `team_members` を問い合わせていた（1画面で7回）。さらにレイアウトの確認が終わってから mount するページが、もう一度問い合わせる順番待ちがあった。1回の取得結果を全部品で共有し、取得済みならページは mount した時点で使える（読み込み中にならない）。使う側（64ファイル）の書き方・戻り値は同じ
+  - 鮮度: 画面の移動などで部品が mount したとき、前回の取得から2秒以上たっていれば裏で1回だけ取り直す（以前のページを開くたびの取得と同じ鮮度。表示は止めない）。取り直した結果が同じなら `teams` / `currentTeam` / `currentMembership` の参照を変えない（`currentTeam` を依存に持つページの読み込みが二重に走らない）
+  - チーム設定・権限の変更のあと: `updateTeam`・`updateRequireApproval`・`updateTeamRankingConfig`（`queries/teams.ts`）、`updateMemberRole`・`updateMemberAdminManual`・`deactivateMember`（`queries/members.ts`）、チーム設定画面のロゴ・バナー・公開ページの設定の保存で `refreshCurrentTeam()` を呼び、ヘッダーなどにすぐ反映する（取得中に呼ばれたら、終わったあとにもう一度取る）
+  - ログアウト・別ユーザーでのログイン: `onAuthStateChange` でユーザーが変わったら、前のユーザーのチーム・権限を消して取り直す（取得中の古い結果も捨てる）
+  - セッション未確立・所属なし（チーム作成直後）・通信エラー時の再試行は以前と同じ。`refetch` は表示を読み込み中に戻さず裏で取り直す（呼び出し箇所なし）
+- **表示名の取得を1回に**（`src/app/(main)/layout.tsx`）: 画面上部の名前表示（`TeamBrandingHeader`）とサイドバーがそれぞれ `users?select=display_name` を問い合わせていたのを、レイアウトで1回取得してヘッダーに渡すようにした
+- 単体テスト `src/lib/supabase/current-team-store.test.ts`（1回だけの取得、あとから mount した部品、裏での取り直しと参照の維持、refresh、チームの切り替え〔保存してあるチームの変更〕、別ユーザーでのログイン・ログアウト、再試行）
+
 ## [Unreleased] - 2026-10-06 第10弾（選手写真のサムネイル自動作成・一覧での遅延読み込み・キャッシュ延長）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・列の追加なし・RLS 変更なし）**。ADR-0095。

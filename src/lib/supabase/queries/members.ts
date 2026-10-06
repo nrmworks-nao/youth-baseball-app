@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { refreshCurrentTeam } from "@/lib/supabase/current-team";
 import { callApi } from "@/lib/supabase/api-client";
 import type { TeamMember } from "@/types";
 
@@ -143,6 +144,8 @@ export async function updateMemberRole(
   if (!data || data.length === 0) {
     throw new Error("更新できませんでした（権限がありません）");
   }
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }
 
 /**
@@ -171,6 +174,8 @@ export async function updateMemberAdminManual(
   if (!data || data.length === 0) {
     throw new Error("更新できませんでした（権限がありません）");
   }
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }
 
 /**
@@ -220,6 +225,8 @@ export async function deactivateMember(
   if (!data || data.length === 0) {
     throw new Error("退会処理ができませんでした（権限がありません）");
   }
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }
 
 /** 在籍中のチーム管理者の数をカウント */

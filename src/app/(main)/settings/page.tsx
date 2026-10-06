@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
+import { refreshCurrentTeam } from "@/lib/supabase/current-team";
 import {
   updateTeam,
   generateInviteCode,
@@ -64,6 +65,8 @@ async function uploadTeamImage(
     .update({ [column]: publicUrl })
     .eq("id", teamId);
   if (updateError) throw updateError;
+  // 共有している所属チーム（ヘッダーのロゴ・バナー）を取り直す
+  refreshCurrentTeam();
 
   return publicUrl;
 }
@@ -221,6 +224,7 @@ export default function SettingsPage() {
         .select("id");
       // supabase-js はエラーを throw しないため、エラー・更新0件（権限なし）を失敗として扱う
       if (error || !data || data.length === 0) throw new Error("update failed");
+      refreshCurrentTeam();
     } catch {
       setPublicSettings((prev) => ({ ...prev, public_page_enabled: !newValue })); // ロールバック
       setSaveMessage("保存に失敗しました");
@@ -242,6 +246,7 @@ export default function SettingsPage() {
         .select("id");
       // supabase-js はエラーを throw しないため、エラー・更新0件（権限なし）を失敗として扱う
       if (error || !data || data.length === 0) throw new Error("update failed");
+      refreshCurrentTeam();
     } catch {
       setPublicSettings((prev) => ({ ...prev, [key]: !newValue })); // ロールバック
       setSaveMessage("保存に失敗しました");

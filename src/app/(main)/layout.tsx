@@ -345,15 +345,15 @@ function SidebarLogoutButton() {
 
 function TeamBrandingHeader({
   unreadNotificationCount,
-  currentMembership,
+  userLabel,
 }: {
   unreadNotificationCount: number;
-  currentMembership: { permission_group: string; is_admin: boolean } | null | undefined;
+  /** 名前・役割の表示（表示名の取得はレイアウトで1回だけ行い、サイドバーと共用する） */
+  userLabel: string;
 }) {
   const { currentTeam } = useCurrentTeam();
   const teamName = currentTeam?.name || "";
   const initial = teamName.charAt(0);
-  const userLabel = useCurrentUserDisplay(currentMembership);
   const hasBanner = Boolean(currentTeam?.banner_url);
   // バナー画像の上は写真 + black/20 オーバーレイなので従来どおり白文字。
   // チームカラーのグラデーションが背景のときだけ、淡い色でも読めるよう
@@ -666,7 +666,7 @@ export default function MainLayout({
           {/* ヘッダー（チームブランディング対応） */}
           <TeamBrandingHeader
             unreadNotificationCount={unreadNotificationCount}
-            currentMembership={currentMembership}
+            userLabel={userLabel}
           />
 
           {/* Web Push の購読をサーバーと同期（通知を許可済みの端末のみ。表示なし） */}

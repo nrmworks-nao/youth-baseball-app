@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { refreshCurrentTeam } from "@/lib/supabase/current-team";
 import type { InviteTeamInfo, Team, TeamMember, RankingConfig } from "@/types";
 
 /** 自分の所属チーム一覧 */
@@ -81,6 +82,8 @@ export async function updateRequireApproval(
     .update({ require_approval: value })
     .eq("id", teamId);
   if (error) throw error;
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }
 
 /** チーム情報取得 */
@@ -106,6 +109,8 @@ export async function updateTeam(
 ) {
   const { error } = await supabase.from("teams").update(data).eq("id", teamId);
   if (error) throw error;
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }
 
 /** ランキング表示設定更新（F-RANK-002、RLS: director / vice_president / is_admin） */
@@ -118,4 +123,6 @@ export async function updateTeamRankingConfig(
     .update({ ranking_config: config })
     .eq("id", teamId);
   if (error) throw error;
+  // 共有している所属チーム（ヘッダー・権限の判定など）を取り直す
+  refreshCurrentTeam();
 }

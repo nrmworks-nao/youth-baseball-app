@@ -104,7 +104,7 @@ youth-baseball-app/
 │   │       ├── PlayerAvatar.tsx  # 選手の丸い顔写真（既定はサムネイル、original 指定で元の写真）
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
-│   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得
+│   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得（アプリで1つのストアを共有。ADR-0097）
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
 │   │   ├── useAuthUser.ts       # ログイン中のユーザー ID（表示・絞り込み用。getSession 1回 + onAuthStateChange を共有、ADR-0096）
@@ -114,6 +114,8 @@ youth-baseball-app/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
 │   │   │   ├── auth-user-store.ts # 表示用のユーザー ID を共有するストア（useAuthUser の中身。単体テストあり、ADR-0096）
+│   │   │   ├── current-team-store.ts # 所属チームを共有するストアの仕組み（1回だけの取得・mount 時の裏での取り直し・ユーザーが変わったら破棄。単体テストあり、ADR-0097）
+│   │   │   ├── current-team.ts  # アプリで1つの所属チームのストアと refreshCurrentTeam（チーム設定・権限の変更のあとに呼ぶ）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
 │   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定）
