@@ -3503,3 +3503,25 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0096、CHANGELOG 2026-10-06 第11弾
+
+---
+
+## ADR-0098: メンバー画面の保護者・スタッフ一覧は、team_members に users をリレーションで結合して1回で取得する（ADR-0006 の例外）
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-06
+
+### コンテキスト
+
+- メンバー画面は ADR-0006（分割クエリパターン）に従い、`team_members` を取得してから `users` を `in` で取得してマージしていたため、問い合わせが2段階になっていた（Slow 4G で1往復分、約0.2秒）。
+- `team_members.user_id → users.id` は単純な多対一で、`getPendingMembers` / `getTeamMembers` では既に `users(...)` の結合を使っている。
+
+### 決定
+
+- `getActiveMembers` で `users(id, display_name, avatar_url)` を結合し、戻り値を専用の型 `ActiveMemberRow`（`users` は null 可）にする。
+- users の RLS は結合でも同じく適用され、見えない行は `null` になる（分割取得で見つからない場合と同じく「名前未設定」）。本番のテスト用チームで、監督・コーチの両方について分割取得と同じ内容になることを確認した。
+- 多対多・複雑な結合は引き続き ADR-0006 に従う。
+
+### 関連
+
+- ADR-0006、CHANGELOG 2026-10-06 第11弾

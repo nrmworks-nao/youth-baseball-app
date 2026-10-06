@@ -241,21 +241,41 @@ export async function countAdmins(teamId: string): Promise<number> {
   return count ?? 0;
 }
 
+/** getActiveMembers の行（表示名・アイコンを結合済み。users の RLS で見えないユーザーは null） */
+export type ActiveMemberRow = Pick<
+  TeamMember,
+  | "id"
+  | "team_id"
+  | "user_id"
+  | "permission_group"
+  | "is_admin"
+  | "is_active"
+  | "experience"
+  | "motivation"
+  | "created_at"
+> & {
+  users: { id: string; display_name: string; avatar_url: string | null } | null;
+};
+
 /**
  * アクティブメンバー全員の取得（保護者・スタッフ一覧用）
  *
- * getTeamMembers と違い users をリレーションで結合しない（画面側で分割取得してマージする）。
+ * 表示名・アイコンは users をリレーションで結合して同じ問い合わせで取る（以前は画面側で users を
+ * 分割取得してマージしており、メンバー画面の問い合わせが2段階になっていた。ADR-0098）。
+ * users の行は users の RLS で見える範囲だけ結合され、見えない行は users が null になる（分割取得と同じ結果）。
  * 保護者（parent）も含める点が getStaffMembers と異なる。
  */
-export async function getActiveMembers(teamId: string) {
+export async function getActiveMembers(teamId: string): Promise<ActiveMemberRow[]> {
   const { data, error } = await supabase
     .from("team_members")
-    .select("id, team_id, user_id, permission_group, is_admin, is_active, experience, motivation, created_at")
+    .select(
+      "id, team_id, user_id, permission_group, is_admin, is_active, experience, motivation, created_at, users(id, display_name, avatar_url)"
+    )
     .eq("team_id", teamId)
     .eq("is_active", true)
     .order("created_at", { ascending: true });
   if (error) throw error;
-  return data as TeamMember[];
+  return (data ?? []) as unknown as ActiveMemberRow[];
 }
 
 /** parent以外のアクティブメンバー取得（スタッフ用） */

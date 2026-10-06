@@ -17,7 +17,6 @@ import { getPlayers } from "@/lib/supabase/queries/players";
 import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getOpenTaskCountsByTeam } from "@/lib/supabase/queries/player-tasks";
 import { getRoleLabel } from "@/lib/utils/roles";
-import { supabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 import {
   comparePlayersBy,
@@ -89,8 +88,9 @@ export default function MembersPage() {
     setIsLoading(true);
     setError(null);
     try {
-      // 分割クエリパターン: players, team_members, users を個別取得してマージ
-      // 保護者・スタッフタブには一般の保護者（parent）も表示するため、アクティブメンバー全員を取得する
+      // 選手と、保護者・スタッフ（表示名・アイコンを結合済み）を1段階で同時に取得する。
+      // 保護者・スタッフタブには一般の保護者（parent）も表示するため、アクティブメンバー全員を取得する。
+      // 選手の写真の署名付きURLは一覧の表示後に別に解決する（一覧の文字の表示を待たせない）
       const [playerList, staffList] = await Promise.all([
         getPlayers(currentTeam.id),
         getActiveMembers(currentTeam.id),
@@ -98,36 +98,18 @@ export default function MembersPage() {
 
       setPlayers(playerList.filter((p) => p.is_active));
 
-      // メンバーのuser_idを収集してusers情報を取得
-      const userIds = staffList.map((m) => m.user_id);
-      if (userIds.length > 0) {
-        const { data: usersData } = await supabase
-          .from("users")
-          .select("id, display_name, avatar_url")
-          .in("id", userIds);
-
-        const usersMap = new Map(
-          (usersData || []).map((u: { id: string; display_name: string; avatar_url?: string }) => [u.id, u])
-        );
-
-        const merged: StaffMember[] = staffList.map((m) => {
-          const user = usersMap.get(m.user_id);
-          return {
-            id: m.id,
-            team_id: m.team_id,
-            user_id: m.user_id,
-            permission_group: m.permission_group,
-            is_admin: m.is_admin,
-            experience: m.experience,
-            motivation: m.motivation,
-            display_name: user?.display_name || "名前未設定",
-            avatar_url: user?.avatar_url,
-          };
-        });
-        setStaffMembers(merged);
-      } else {
-        setStaffMembers([]);
-      }
+      const merged: StaffMember[] = staffList.map((m) => ({
+        id: m.id,
+        team_id: m.team_id,
+        user_id: m.user_id,
+        permission_group: m.permission_group,
+        is_admin: m.is_admin,
+        experience: m.experience,
+        motivation: m.motivation,
+        display_name: m.users?.display_name || "名前未設定",
+        avatar_url: m.users?.avatar_url ?? undefined,
+      }));
+      setStaffMembers(merged);
     } catch {
       setError("データの取得に失敗しました");
     } finally {
