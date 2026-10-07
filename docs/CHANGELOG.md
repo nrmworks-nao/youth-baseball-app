@@ -29,6 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - 画像の取得の失敗はどの状態も 0 件。本番での修正後の測定は作業報告に記載
 
+### Changed（2. 参加者リストの選手の並び順）
+
+- **参加者リストの「部員」カード**（F-CAL-003、`src/app/(main)/calendar/[eventId]/members/page.tsx`）: 回答あり（参加・欠席・未定のいずれか）の選手を先、未回答の選手を後にし、その中を学年の降順 → 名前の昇順で並べるようにした（以前は回答の有無によらず学年 → 名前）。回答ありの中では参加・欠席・未定の種類では並べ替えない
+- 比較関数 `compareAttendancePlayers`（新規 `src/lib/utils/attendance-player-sort.ts`）。学年と名前の比較は `src/lib/utils/player-sort.ts` の `comparePlayersDefault` をそのまま使う。メンバー画面の並び順は変更なし。単体テスト `src/lib/utils/attendance-player-sort.test.ts`
+
 ## [Unreleased] - 2026-10-06 第11弾（アプリ全体の表示速度の改善）
 
 > `main` 直接コミット（1〜5 は別コミット）。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。画面の見た目・権限・動作は変えず、速さだけを変える。測定は Playwright（390×844・DPR 3、Slow 4G 相当〔RTT 150ms・下り 1.6Mbps〕と制限なし、キャッシュなし、3回の中央値。本番・テスト用チーム）。

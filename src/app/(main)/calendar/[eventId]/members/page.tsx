@@ -19,7 +19,7 @@ import { getPlayers } from "@/lib/supabase/queries/players";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
-import { comparePlayersDefault } from "@/lib/utils/player-sort";
+import { compareAttendancePlayers } from "@/lib/utils/attendance-player-sort";
 import { AVATAR_EAGER_COUNT } from "@/lib/utils/avatar-thumbnail";
 import type { Event, Player } from "@/types";
 
@@ -84,7 +84,8 @@ interface PlayerListItem {
  *
  * 出欠対象 = チームの在籍中の選手全員（targetPlayers）。回答がない選手は「未回答」。
  * 対象外（退団済み等）でも回答行がある選手は、回答の記録を残すため一覧に含める。
- * 並び順は学年の降順 → 名前の昇順（メンバー画面の選手タブの既定と同じ比較）。回答状態では並べ替えない。
+ * 並び順は 回答あり（参加・欠席・未定）→ 未回答 の順で、その中は学年の降順 → 名前の昇順
+ * （メンバー画面の選手タブの既定と同じ比較）。回答ありの中では参加・欠席・未定の種類では並べ替えない。
  */
 function buildPlayerList(
   targetPlayers: Player[],
@@ -122,7 +123,12 @@ function buildPlayerList(
     });
   }
 
-  return items.sort(comparePlayersDefault);
+  return items.sort((a, b) =>
+    compareAttendancePlayers(
+      { ...a, hasResponse: a.status !== "no_response" },
+      { ...b, hasResponse: b.status !== "no_response" }
+    )
+  );
 }
 
 function StatusBadge({ status }: { status: PlayerListStatus }) {
@@ -284,7 +290,7 @@ export default function MembersPage() {
             <p className="py-4 text-center text-sm text-gray-400">対象の選手がいません</p>
           ) : (
             <div className="space-y-2">
-              {/* 回答の有無・内容によらず 学年 → 名前 の順に並べる */}
+              {/* 回答あり → 未回答 の順、その中は 学年 → 名前 の順に並べる（参加・欠席・未定の種類では並べ替えない） */}
               {playerList.map((item, index) => (
                 <PlayerRow key={item.key} item={item} eager={index < AVATAR_EAGER_COUNT} />
               ))}

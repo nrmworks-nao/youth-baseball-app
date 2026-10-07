@@ -916,8 +916,10 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
   → 部員セクション: buildPlayerList(在籍選手, player_id ありの出欠行)
       在籍選手ごとに出欠行を突き合わせ、行がなければ「未回答」
       在籍選手以外で出欠行がある選手（回答後に退団）も追加
-      → comparePlayersDefault（src/lib/utils/player-sort.ts。学年の降順 → 名前の昇順、
-        メンバー画面の選手タブと共用）で並べる。回答の状態では並べ替えない
+      → compareAttendancePlayers（src/lib/utils/attendance-player-sort.ts。2026-10-07 第12弾）で並べる:
+        回答あり（参加・欠席・未定）→ 未回答 の順、その中は comparePlayersDefault
+        （src/lib/utils/player-sort.ts。学年の降順 → 名前の昇順、メンバー画面の選手タブと共用）。
+        回答ありの中では参加・欠席・未定の種類では並べ替えない
     → 見出しの集計「参加・欠席・未定・未回答 N」
 
 カレンダー（src/app/(main)/calendar/page.tsx）
