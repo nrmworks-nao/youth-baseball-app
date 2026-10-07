@@ -392,7 +392,7 @@ function PlayerRow({
           {item.number != null && (
             <span className="ml-1 text-xs text-gray-400">#{item.number}</span>
           )}
-          {/* 出欠回答時のコメント（未入力なら非表示） */}
+          {/* 選手のコメント（選手の行の note。未入力なら非表示） */}
           {item.attendance?.note && (
             <p className="mt-0.5 break-words text-xs text-gray-500">{item.attendance.note}</p>
           )}
@@ -469,7 +469,7 @@ function ParentRow({
               </span>
             )}
           </div>
-          {/* 出欠回答時のコメント（未入力なら非表示） */}
+          {/* 保護者のコメント（保護者自身の行の note。未入力なら非表示） */}
           {attendance.note && (
             <p className="mt-0.5 break-words text-xs text-gray-500">{attendance.note}</p>
           )}

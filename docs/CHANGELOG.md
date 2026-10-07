@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-07 第13弾（出欠のコメントを保護者と選手で分ける）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。ADR-0100。
+
+### Changed
+
+- **出欠回答の画面**（F-CAL-003、`src/app/(main)/calendar/[eventId]/attendance/page.tsx`）: コメント欄が1つだけで、保護者自身の行（`player_id` なし）の `note` にだけ保存していた（選手の行の `note` は常に空。子供が2人以上でもコメントは保護者の行に1つ）。保護者自身のコメント欄（保護者自身の行の `note`）と、子供ごとのコメント欄（その選手の行の `note`）に分けた。変更画面では保存済みのコメントを各欄に入れた状態で開く（子供の欄は、別の保護者が入力したコメントも復元する。選手の行は保護者間で共有のため）
+- **コメントを消せるように**（新規 `src/lib/utils/attendance-note.ts` の `toAttendanceNote`、`src/lib/supabase/queries/events.ts` の `upsertUserAttendance` / `upsertPlayerAttendance`）: 以前は空のコメントを `undefined`（更新しない）で送っていたため、コメントを消して登録しても前のコメントが残っていた。前後の空白を除いて空なら `null` で保存する。単体テスト `src/lib/utils/attendance-note.test.ts`
+- **参加者リスト**（`src/app/(main)/calendar/[eventId]/members/page.tsx`）: 保護者のカードは保護者のコメント（今までどおり）、選手のカードは選手のコメントを、同じ形で名前の下に表示する（選手のカードは以前から選手の行の `note` を表示する作りだったが、保存されることがなかった）。ほかにコメントを表示している画面はない（イベント詳細の出欠集計は人数のみ）
+- 既存のコメント（本番では保護者自身の行に 36 件、選手の行には 0 件）は移動・削除せず、保護者のコメントのまま表示する。選手のコメントの閲覧範囲は出欠の行と同じ（`event_attendances` の既存の RLS）
+- 確認: 本番のテスト用チームに保護者のテストユーザー（ybapp-test-parent@example.com、子供はテスト選手03・14）を作り、Playwright で保護者・子供2人のコメントの登録・変更・消去と、参加者リストでの表示の分かれ方、変更画面の初期値を確認した
+
 ## [Unreleased] - 2026-10-07 第12弾（一覧の選手写真の表示速度の回復）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。avatars バケットは private のまま、署名URLで在籍メンバーだけが見られる方式は変えない。ADR-0099。

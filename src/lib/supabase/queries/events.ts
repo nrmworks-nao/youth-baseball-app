@@ -295,13 +295,14 @@ export async function deleteEventAttachment(attachmentId: string, imageUrl: stri
  *
  * 選手1人につき1行（(event_id, player_id) の部分 UNIQUE インデックスで保証）。
  * 別の保護者が回答済みの場合はその行を上書きする（保護者間で回答を共有）。
+ * note は選手のコメント（null で消す。省略〔undefined〕なら変更しない）。
  */
 export async function upsertPlayerAttendance(data: {
   event_id: string;
   team_id: string;
   player_id: string;
   status: string;
-  note?: string;
+  note?: string | null;
   responded_by: string;
 }) {
   // player_id ベースの upsert
@@ -344,13 +345,16 @@ export async function upsertPlayerAttendance(data: {
   }
 }
 
-/** 出欠登録（保護者自身） */
+/**
+ * 出欠登録（保護者自身）
+ * note は保護者自身のコメント（null で消す。省略〔undefined〕なら変更しない）。
+ */
 export async function upsertUserAttendance(data: {
   event_id: string;
   team_id: string;
   user_id: string;
   status: string;
-  note?: string;
+  note?: string | null;
   can_help_setup?: boolean;
   /** 保護者の役割チェック（スコアラー・救護係・投球数カウント） */
   can_score?: boolean;

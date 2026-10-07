@@ -921,6 +921,15 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
         （src/lib/utils/player-sort.ts。学年の降順 → 名前の昇順、メンバー画面の選手タブと共用）。
         回答ありの中では参加・欠席・未定の種類では並べ替えない
     → 見出しの集計「参加・欠席・未定・未回答 N」
+  → 出欠のコメント（2026-10-07 第13弾、ADR-0100）: 選手のカードは選手の行の note、
+    保護者のカードは保護者自身の行（player_id なし）の note を、名前の下に同じ形で表示
+
+出欠回答（src/app/(main)/calendar/[eventId]/attendance/page.tsx）
+  → 保護者自身: 出欠・役割・保護者のコメント → upsertUserAttendance（保護者自身の行。note = 保護者のコメント）
+  → 子供ごと: 出欠・その子のコメント → upsertPlayerAttendance（選手の行。note = 選手のコメント）
+    ※ コメントは toAttendanceNote（src/lib/utils/attendance-note.ts）で前後の空白を除き、空なら null
+      （空にすると保存済みのコメントを消す）。変更画面では各行の note を各欄に復元する
+      （子供の欄は別の保護者が入力したコメントも復元。選手の行は保護者間で共有）
 
 カレンダー（src/app/(main)/calendar/page.tsx）
   → getEventAttendanceCounts(teamId, eventIds)
@@ -1045,7 +1054,7 @@ DB 側の表記ゆれ解消:
 | `players` | 選手情報。`card_photo_url` はアイコン画像（丸い顔写真）、`card_image_url` はマイ選手カード専用の縦長（2:3）写真（HEIC/HEIF は切り抜き画面を省くため元の縦横比のまま。`20260928000007`、ADR-0074）。どちらも `avatars` の public URL 形式の文字列を保存し、表示時に署名URLへ解決する。`sex` は性別（任意、CHECK `'male'` / `'female'`。新体力テスト得点表の男女別換算に使う。`20261004000003`、ADR-0077）。anon のテーブル権限は列単位で `SELECT (id, name, number, position)` のみ（`20261004000003`、ADR-0077）。未ログイン向けの RLS `players_select_public` は `20261004000005` で削除したため anon では0行（公開ページの選手名は公開試合 API が service role で取得する、ADR-0079） | Phase 1 |
 | `user_children` | 保護者-選手紐づけ（多対多） | Phase 1 |
 | `events` | イベント・スケジュール。`end_at` は NULL = 終了時間「未定」（終日・練習なしは `start_at` と同じ 00:00 JST）。`location_map_url` / `meeting_place_map_url`（任意の地図リンク。text・NULL 可。CHECK `events_location_map_url_format` / `events_meeting_place_map_url_format`: 2000文字以下・空白/制御文字なし・https の Google マップのホスト〔maps.app.goo.gl / goo.gl/maps / (www.)google.com/maps / (www.)google.co.jp/maps / maps.google.com / maps.google.co.jp〕。アプリ側は正規化後のパスでさらに厳しく判定する。`20260928000005`、ADR-0072）。`rsvp_deadline` は廃止（未使用。列は残し、既存の値は NULL。アプリは読み書きしない） | Phase 2 |
-| `event_attendances` | 出欠回答（選手・保護者）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止。`status` の「参加」は現行の書き込み値 `present` と旧データの `attend` / `attending` が混在するため、読み取り側の判定は `src/lib/utils/attendance-status.ts` の `isAttendingStatus` / `ATTENDING_DB_STATUSES` に集約する（ADR-0049） | Phase 2 |
+| `event_attendances` | 出欠回答（選手・保護者）。`note` は行ごとのコメント（選手の行 = 選手のコメント、保護者自身の行 = 保護者のコメント。ADR-0100）。担当可能な役割のフラグ: `can_help_setup`〔準備・荷物の運搬〕／`can_score`〔スコアラー〕／`can_first_aid`〔救護係〕／`can_pitch_count`〔投球数カウント〕／`can_plate_umpire`〔球審〕／`can_base_umpire`〔塁審〕（いずれも BOOLEAN DEFAULT false。どの役割を出すかはイベント種別で決まる。ADR-0047）。`(event_id, player_id)` の部分 UNIQUE インデックスで選手の重複回答を防止。`status` の「参加」は現行の書き込み値 `present` と旧データの `attend` / `attending` が混在するため、読み取り側の判定は `src/lib/utils/attendance-status.ts` の `isAttendingStatus` / `ATTENDING_DB_STATUSES` に集約する（ADR-0049） | Phase 2 |
 | `posts` | 連絡投稿 | Phase 2 |
 | `post_comments` | 連絡コメント | Phase 2 |
 | `post_reactions` | 連絡いいね | Phase 2 |

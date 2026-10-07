@@ -20,6 +20,7 @@ import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
+import { toAttendanceNote } from "@/lib/utils/attendance-note";
 import type { Event } from "@/types";
 
 type UIAttendanceStatus = "attending" | "absent" | "undecided";
@@ -80,6 +81,7 @@ export default function AttendancePage() {
 
   // 保護者自身の出欠（ローカルstate）
   const [myLocalStatus, setMyLocalStatus] = useState<UIAttendanceStatus | null>(null);
+  // 保護者自身のコメント（保護者自身の行の note）
   const [myNote, setMyNote] = useState("");
   const [myCanHelpSetup, setMyCanHelpSetup] = useState(false);
   // 保護者の役割チェック（試合系イベントで「参加」のときだけ選択可）
@@ -94,6 +96,8 @@ export default function AttendancePage() {
   const [childLocalStatuses, setChildLocalStatuses] = useState<Record<string, UIAttendanceStatus | null>>({});
   // 子供ごとの回答済みフラグ（別の保護者による回答も含む）
   const [childAnswered, setChildAnswered] = useState<Record<string, boolean>>({});
+  // 子供ごとのコメント（その選手の行の note。別の保護者が入力した分も復元する）
+  const [childNotes, setChildNotes] = useState<Record<string, string>>({});
 
   // 送信状態
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -140,6 +144,7 @@ export default function AttendancePage() {
       if (childData.length > 0) {
         const statuses: Record<string, UIAttendanceStatus | null> = {};
         const answered: Record<string, boolean> = {};
+        const notes: Record<string, string> = {};
         for (const child of childData) {
           if (!child.players) continue;
           const att = (attendanceData as AttendanceRow[]).find(
@@ -147,9 +152,11 @@ export default function AttendancePage() {
           );
           statuses[child.players.id] = att ? toUiStatus(att.status) : null;
           answered[child.players.id] = att != null;
+          notes[child.players.id] = att?.note || "";
         }
         setChildLocalStatuses(statuses);
         setChildAnswered(answered);
+        setChildNotes(notes);
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -214,7 +221,8 @@ export default function AttendancePage() {
             team_id: currentTeam.id,
             user_id: userId,
             status: STATUS_MAP_TO_DB[myLocalStatus],
-            note: myNote.trim() || undefined,
+            // 保護者自身のコメント（空にしたら保存済みのコメントを消す）
+            note: toAttendanceNote(myNote),
             // 参加以外に変えた場合は手伝い・役割フラグを落とす（集計の不整合防止）
             // 併せて、イベント種別で表示していない役割も必ず false にする
             can_help_setup: canSetRoles && myCanHelpSetup,
@@ -236,6 +244,8 @@ export default function AttendancePage() {
               team_id: currentTeam.id,
               player_id: playerId,
               status: STATUS_MAP_TO_DB[status],
+              // 選手のコメント（空にしたら保存済みのコメントを消す）
+              note: toAttendanceNote(childNotes[playerId]),
               responded_by: userId,
             })
           );
@@ -336,7 +346,8 @@ export default function AttendancePage() {
             <textarea
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder:text-gray-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
               rows={2}
-              placeholder="コメント（任意）"
+              placeholder="保護者のコメント（任意）"
+              aria-label="保護者のコメント"
               value={myNote}
               onChange={(e) => setMyNote(e.target.value)}
             />
@@ -383,6 +394,17 @@ export default function AttendancePage() {
                         </Button>
                       ))}
                     </div>
+                    {/* 選手ごとのコメント（参加者リストの選手のカードに表示） */}
+                    <textarea
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm placeholder:text-gray-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/20"
+                      rows={2}
+                      placeholder={`${player.name}のコメント（任意）`}
+                      aria-label={`${player.name}のコメント`}
+                      value={childNotes[player.id] ?? ""}
+                      onChange={(e) =>
+                        setChildNotes((prev) => ({ ...prev, [player.id]: e.target.value }))
+                      }
+                    />
                   </div>
                 );
               })}
