@@ -20,6 +20,7 @@ import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
 import { comparePlayersDefault } from "@/lib/utils/player-sort";
+import { AVATAR_EAGER_COUNT } from "@/lib/utils/avatar-thumbnail";
 import type { Event, Player } from "@/types";
 
 type UIAttendanceStatus = "attending" | "absent" | "undecided";
@@ -284,8 +285,8 @@ export default function MembersPage() {
           ) : (
             <div className="space-y-2">
               {/* 回答の有無・内容によらず 学年 → 名前 の順に並べる */}
-              {playerList.map((item) => (
-                <PlayerRow key={item.key} item={item} />
+              {playerList.map((item, index) => (
+                <PlayerRow key={item.key} item={item} eager={index < AVATAR_EAGER_COUNT} />
               ))}
             </div>
           )}
@@ -354,7 +355,14 @@ export default function MembersPage() {
   );
 }
 
-function PlayerRow({ item }: { item: PlayerListItem }) {
+function PlayerRow({
+  item,
+  eager,
+}: {
+  item: PlayerListItem;
+  /** 写真を遅延読み込みにしない（最初に見える範囲の行） */
+  eager: boolean;
+}) {
   const isInactive = item.status !== "attending";
   const displayName = item.name || "不明";
 
@@ -369,6 +377,7 @@ function PlayerRow({ item }: { item: PlayerListItem }) {
           }}
           size="sm"
           showNumber
+          eager={eager}
         />
         <div className="min-w-0">
           <span className="text-sm text-gray-700">{displayName}</span>

@@ -27,6 +27,13 @@ export const AVATAR_THUMBNAIL_QUALITY = 0.8;
  */
 export const AVATAR_CACHE_CONTROL_SECONDS = "31536000";
 
+/**
+ * 一覧で遅延読み込みにしない（最初に見える範囲とみなす）写真の数。
+ * 390×844 の画面でメンバー画面は約 5 人、参加者リストは約 11 人が最初に見えるため、
+ * 多めに 12 人分を最初から読み込む（サムネイル・縮小済みの写真は 1 枚数 KB）
+ */
+export const AVATAR_EAGER_COUNT = 12;
+
 const AVATARS_PUBLIC_PATH = "/storage/v1/object/public/avatars/";
 
 /** 元の写真の Storage パスからサムネイルのパスを決める */

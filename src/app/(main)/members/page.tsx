@@ -13,6 +13,7 @@ import { OpenTaskCountBadge } from "@/components/features/player-tasks/open-task
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { useAvatarImageUrls } from "@/hooks/useAvatarImageUrls";
 import { AvatarThumbnail } from "@/components/features/AvatarThumbnail";
+import { AVATAR_EAGER_COUNT } from "@/lib/utils/avatar-thumbnail";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getActiveMembers } from "@/lib/supabase/queries/members";
 import { getOpenTaskCountsByTeam } from "@/lib/supabase/queries/player-tasks";
@@ -294,7 +295,7 @@ export default function MembersPage() {
             />
           ) : (
             <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-2 lg:gap-4 lg:p-6 2xl:grid-cols-3">
-              {filteredPlayers.map((player) => {
+              {filteredPlayers.map((player, index) => {
                 const photoSources = getPhotoSources(player.card_photo_url);
                 return (
                   // 自動の先読みはせず、タップを始めたときだけ先読みする（選手の人数分の先読みで一覧の通信を遅らせない）
@@ -309,6 +310,7 @@ export default function MembersPage() {
                               alt={player.name}
                               size={56}
                               className="h-full w-full object-cover"
+                              eager={index < AVATAR_EAGER_COUNT}
                             />
                           ) : player.card_photo_url ? (
                             // 署名URL解決中のプレースホルダー

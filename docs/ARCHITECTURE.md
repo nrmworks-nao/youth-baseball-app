@@ -100,15 +100,15 @@ youth-baseball-app/
 │   │       ├── measurements/    # 身体測定・体力測定（F-STAT-001/002、ADR-0073）: 入力フォーム（measurement-form.tsx・fitness-record-form.tsx〔新規記録と修正で共用〕）、削除の確認（delete-record-dialog.tsx）、履歴の行（record-history-row.tsx〔修正できる人だけ押せる行〕）、体力測定の最新結果（fitness-latest-grid.tsx〔7種目・4列×2行〕）・推移グラフ（fitness-trend-charts.tsx）・履歴（fitness-history-table.tsx〔7列・表の中だけ横スクロール〕）、成長ダッシュボードの最新結果カード（latest-body-measurement-card.tsx〔身長・体重〕・latest-fitness-score-card.tsx〔新体力テスト得点のレーダーチャートと記録・得点〕。F-STAT-005、ADR-0077）
 │   │       ├── player-tasks/    # 選手の課題（F-STAT-006、ADR-0075）: 成長ダッシュボードの「取り組み中の課題」（open-tasks-section.tsx）、課題画面のカード（task-card.tsx〔コメント入力・クリアボタン、登録者本人の編集〔その場の入力欄〕・削除ボタン、「（編集済み）」表示〕）、文字数カウンタ（char-counter.tsx）
 │   │       ├── ranking/         # ランキングの選手ごとの成績の内訳カード（ranking-breakdown-card.tsx、F-RANK-001）
-│   │       ├── AvatarThumbnail.tsx # 一覧用の写真（サムネイルを lazy / async の img で表示し、読み込めなければ元の写真に切り替える。ADR-0095）
-│   │       ├── PlayerAvatar.tsx  # 選手の丸い顔写真（既定はサムネイル、original 指定で元の写真）
+│   │       ├── AvatarThumbnail.tsx # 一覧用の写真（サムネイルは img でそのまま、ない・読み込めないときは元の写真を next/image の画像最適化で縮小して表示。最初に見える範囲〔eager〕以外は lazy。ADR-0095 / ADR-0099）
+│   │       ├── PlayerAvatar.tsx  # 選手の丸い顔写真（既定はサムネイル、original 指定で元の写真。eager で遅延読み込みにしない）
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
 │   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得（アプリで1つのストアを共有。ADR-0097）
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
 │   │   ├── useAuthUser.ts       # ログイン中のユーザー ID（表示・絞り込み用。getSession 1回 + onAuthStateChange を共有、ADR-0096）
-│   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ）
+│   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ。同じ描画の要求は1回の createSignedUrls にまとめる、ADR-0099）
 │   │   └── useAvatarImageUrls.ts # avatars の写真のサムネイルと元の写真の署名URLを一括解決（ADR-0095）
 │   ├── lib/
 │   │   ├── supabase/
@@ -124,6 +124,7 @@ youth-baseball-app/
 │   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）
 │   │   │   ├── ensure-user-profile.ts # ログイン時に public.users の行が無ければ作る ensureUserProfile（ON CONFLICT (id) DO NOTHING。/api/auth/email から呼ぶ。サーバーサイド専用、ADR-0081）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
+│   │   │   ├── signed-url-batch.ts # 署名URLの解決要求を次のタスクまで集めて1回の問い合わせにまとめる createBatchedImageUrlsResolver（単体テストあり、ADR-0099）
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
 │   │   │   ├── error-handler.ts # エラーハンドリング共通処理
@@ -360,8 +361,10 @@ youth-baseball-app/
     → parseStorageUrl: DB 保存の public URL 形式文字列を {bucket, path} にパース
       （対象は albums / avatars / scorebooks の3バケットのみ。
         対象外バケット（post-images / team-assets）・外部URLは同期的にパススルー）
-    → resolveImageUrl / resolveImageUrls（src/lib/supabase/storage.ts）
-      → Supabase Storage createSignedUrl / createSignedUrls
+    → 同じ描画で発生した要求を次のタスクまで集める（src/lib/supabase/signed-url-batch.ts、ADR-0099）
+      ※ 行ごとのコンポーネント（参加者リストの PlayerAvatar など）でも人数分の問い合わせにならない
+    → resolveImageUrls（src/lib/supabase/storage.ts）
+      → Supabase Storage createSignedUrls
         （バケットごとにバッチ署名、有効期限3600秒）
         ※ 署名はクライアントの anon key + セッションで実行され、
           storage.objects の SELECT RLS（在籍チームメンバーのみ）が適用される
@@ -385,9 +388,12 @@ youth-baseball-app/
 一覧の表示（メンバー画面・PlayerAvatar・PlayerCard の compact）
   → useAvatarImageUrls(urls)（src/hooks/useAvatarImageUrls.ts）
     → getAvatarThumbnailUrl で元の URL からサムネイルの URL を決め、両方を useSignedImageUrls で一括署名
-      （存在しないサムネイルは署名がエラーになりマップに入らない → 元の写真を使う）
-  → AvatarThumbnail: <img loading="lazy" decoding="async" width height>（next/image を通さない）
-    → 読み込みエラー時は元の写真に切り替える
+      （画面全体で createSignedUrls 1回。存在しないサムネイルは署名がエラーになりマップに入らない
+        → 画像を読み込んで失敗させる前に「サムネイルなし」と分かる）
+  → AvatarThumbnail（ADR-0099）
+    → サムネイルあり: <img decoding="async" width height>（next/image を通さない）
+    → サムネイルなし・読み込みエラー: 元の写真を next/image（画像最適化で表示サイズに縮小。1枚 1〜2KB）
+    → 一覧の先頭 AVATAR_EAGER_COUNT（12）人は loading="eager"、それ以降は loading="lazy"
 選手詳細ページの写真・拡大表示・選手カードは元の写真（next/image / data URL）のまま
 既存写真のサムネイル: scripts/generate-avatar-thumbnails.mjs（service_role、sharp で同じ規則）
 ```

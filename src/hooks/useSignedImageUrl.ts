@@ -4,10 +4,10 @@ import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/lib/supabase/client";
 import {
   parseStorageUrl,
-  resolveImageUrl,
   resolveImageUrls,
   SIGNED_URL_EXPIRES_IN,
 } from "@/lib/supabase/storage";
+import { createBatchedImageUrlsResolver } from "@/lib/supabase/signed-url-batch";
 
 /**
  * 署名URLを失効前に再署名するまでの時間（ミリ秒）。
@@ -17,8 +17,17 @@ import {
 const SIGNED_URL_REFRESH_MS = SIGNED_URL_EXPIRES_IN * 1000 * 0.9;
 
 /**
+ * 署名URLの解決（同じ描画で発生した要求を 1 回の createSignedUrls にまとめる）。
+ * 行ごとのコンポーネント（参加者リストの PlayerAvatar など）が人数分の問い合わせをしないようにする
+ */
+const resolveImageUrlsBatched = createBatchedImageUrlsResolver((urls) =>
+  resolveImageUrls(supabase, urls)
+);
+
+/**
  * 保存済みの画像 URL 文字列を表示用 URL に解決するフック。
  * - 対象バケット（albums / avatars / scorebooks）の URL は署名URLへ非同期解決
+ *   （同じ描画の他の要求とまとめて 1 回の createSignedUrls で解決する）
  * - 対象外バケット・外部URLは同期的にそのまま返す（パススルー。タイマー不要）
  * - 解決中・解決失敗時は null を返す（呼び出し側でプレースホルダー表示）
  * - 失効前（0.9×期限）に自動で再署名し、タブ復帰時にも経過時間を確認して再解決する
@@ -37,9 +46,10 @@ export function useSignedImageUrl(url: string | null | undefined): string | null
     let lastResolvedAt = 0;
 
     const resolve = () => {
-      resolveImageUrl(supabase, url)
-        .then((signed) => {
+      resolveImageUrlsBatched([url])
+        .then((map) => {
           if (cancelled) return;
+          const signed = map[url];
           if (signed) {
             lastResolvedAt = Date.now();
             // 再解決時は直前の署名URLを新しいものへ差し替えるだけ
@@ -82,7 +92,7 @@ export function useSignedImageUrl(url: string | null | undefined): string | null
  * 複数の保存済み画像 URL を表示用 URL に一括解決するフック。
  * 戻り値は 元URL → 表示用URL のマップ（未解決・解決失敗分はキーなし）。
  * - パススルー対象（対象外バケット・外部URL）は同期的にマップへ含める（タイマー不要）
- * - 署名対象はバケットごとにバッチ署名（createSignedUrls）で解決
+ * - 署名対象はバケットごとにバッチ署名（createSignedUrls）で解決（同じ描画の他の要求ともまとめる）
  * - urls は JSON.stringify で内容比較し、配列の参照が変わっても再解決しない
  * - 失効前（0.9×期限）に自動で再署名し、タブ復帰時にも経過時間を確認して再解決する
  */
@@ -110,7 +120,7 @@ export function useSignedImageUrls(urls: string[]): Record<string, string> {
     let lastResolvedAt = 0;
 
     const resolve = () => {
-      resolveImageUrls(supabase, signable)
+      resolveImageUrlsBatched(signable)
         .then((map) => {
           if (cancelled) return;
           lastResolvedAt = Date.now();

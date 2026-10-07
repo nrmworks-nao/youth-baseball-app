@@ -18,6 +18,8 @@ interface PlayerAvatarProps {
    * 既定（false）は一覧表示用のサムネイル（ないときは元の写真）を使う
    */
   original?: boolean;
+  /** true のとき一覧の写真を遅延読み込みにしない（最初に見える範囲の行） */
+  eager?: boolean;
 }
 
 const sizeClasses = {
@@ -46,6 +48,7 @@ export function PlayerAvatar({
   size = "md",
   showNumber = false,
   original = false,
+  eager = false,
 }: PlayerAvatarProps) {
   const initial = player.name.charAt(0);
   // avatars バケットの URL は署名URLへ解決（解決中はイニシャル表示にフォールバック）。
@@ -62,6 +65,7 @@ export function PlayerAvatar({
           alt={player.name}
           size={sizePx[size]}
           className={imageClassName}
+          eager={eager}
         />
       ) : photoUrl ? (
         <Image
