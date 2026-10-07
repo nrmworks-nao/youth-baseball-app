@@ -383,9 +383,10 @@ function PlayerRow({
   const displayName = item.name || "不明";
 
   return (
-    <div className="flex items-center justify-between rounded-lg px-2 py-1.5">
-      <div className="flex items-center gap-2">
-        <div className={dimClass}>
+    <div className="flex items-start justify-between gap-2 rounded-lg px-2 py-1.5">
+      {/* アイコンは縮めず行の上端にそろえる（長いコメントで細くつぶれないように） */}
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <div className={cn("h-8 w-8 shrink-0", dimClass)}>
           <PlayerAvatar
             player={{
               name: displayName,
@@ -439,11 +440,12 @@ function ParentRow({
   const showUmpireRoles = usesUmpireRoles(eventType);
 
   return (
-    <div className="flex items-center justify-between rounded-lg px-2 py-1.5">
-      <div className="flex items-center gap-2">
+    <div className="flex items-start justify-between gap-2 rounded-lg px-2 py-1.5">
+      {/* アイコンは縮めず行の上端にそろえる（長いコメントで細くつぶれないように） */}
+      <div className="flex min-w-0 flex-1 items-start gap-2">
         <div
           className={cn(
-            "flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600",
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600",
             dimClass
           )}
         >
