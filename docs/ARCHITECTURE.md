@@ -923,6 +923,8 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → 見出しの集計「参加・欠席・未定・未回答 N」
   → 出欠のコメント（2026-10-07 第13弾、ADR-0100）: 選手のカードは選手の行の note、
     保護者のカードは保護者自身の行（player_id なし）の note を、名前の下に同じ形で表示
+    （参加以外の行の opacity-50 はアバター・名前の行・回答バッジだけにかけ、コメントは回答内容に
+      かかわらず text-foreground。2026-10-07 第14弾）
 
 出欠回答（src/app/(main)/calendar/[eventId]/attendance/page.tsx）
   → 保護者自身: 出欠・役割・保護者のコメント → upsertUserAttendance（保護者自身の行。note = 保護者のコメント）

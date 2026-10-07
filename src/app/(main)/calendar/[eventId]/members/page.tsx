@@ -131,10 +131,18 @@ function buildPlayerList(
   );
 }
 
-function StatusBadge({ status }: { status: PlayerListStatus }) {
+function StatusBadge({ status, className }: { status: PlayerListStatus; className?: string }) {
   const config = STATUS_CONFIG[status];
   return (
-    <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", config.bgColor, config.color)}>
+    // 長いコメントで行が狭くなってもバッジの文字が折り返さないよう、縮めない
+    <span
+      className={cn(
+        "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium",
+        config.bgColor,
+        config.color,
+        className
+      )}
+    >
       {config.label}
     </span>
   );
@@ -369,36 +377,42 @@ function PlayerRow({
   /** 写真を遅延読み込みにしない（最初に見える範囲の行） */
   eager: boolean;
 }) {
-  const isInactive = item.status !== "attending";
+  // 参加以外は薄く表示する。コメントは回答内容にかかわらず読めるよう、薄くするのは
+  // アバター・名前の行・バッジだけ（行全体には opacity をかけない）
+  const dimClass = item.status !== "attending" ? "opacity-50" : undefined;
   const displayName = item.name || "不明";
 
   return (
-    <div className={cn("flex items-center justify-between rounded-lg px-2 py-1.5", isInactive && "opacity-50")}>
+    <div className="flex items-center justify-between rounded-lg px-2 py-1.5">
       <div className="flex items-center gap-2">
-        <PlayerAvatar
-          player={{
-            name: displayName,
-            card_photo_url: item.cardPhotoUrl,
-            number: item.number ?? undefined,
-          }}
-          size="sm"
-          showNumber
-          eager={eager}
-        />
+        <div className={dimClass}>
+          <PlayerAvatar
+            player={{
+              name: displayName,
+              card_photo_url: item.cardPhotoUrl,
+              number: item.number ?? undefined,
+            }}
+            size="sm"
+            showNumber
+            eager={eager}
+          />
+        </div>
         <div className="min-w-0">
-          <span className="text-sm text-gray-700">{displayName}</span>
-          {/* 学年（メンバー画面と同じ「N年」表記。未設定なら非表示） */}
-          {item.grade ? <span className="ml-2 text-xs text-gray-500">{item.grade}年</span> : null}
-          {item.number != null && (
-            <span className="ml-1 text-xs text-gray-400">#{item.number}</span>
-          )}
-          {/* 選手のコメント（選手の行の note。未入力なら非表示） */}
+          <div className={dimClass}>
+            <span className="text-sm text-gray-700">{displayName}</span>
+            {/* 学年（メンバー画面と同じ「N年」表記。未設定なら非表示） */}
+            {item.grade ? <span className="ml-2 text-xs text-gray-500">{item.grade}年</span> : null}
+            {item.number != null && (
+              <span className="ml-1 text-xs text-gray-400">#{item.number}</span>
+            )}
+          </div>
+          {/* 選手のコメント（選手の行の note。未入力なら非表示）。回答内容にかかわらず本文と同じ濃い色 */}
           {item.attendance?.note && (
-            <p className="mt-0.5 break-words text-xs text-gray-500">{item.attendance.note}</p>
+            <p className="mt-0.5 break-words text-xs text-foreground">{item.attendance.note}</p>
           )}
         </div>
       </div>
-      <StatusBadge status={item.status} />
+      <StatusBadge status={item.status} className={dimClass} />
     </div>
   );
 }
@@ -415,7 +429,9 @@ function ParentRow({
   /** 続柄（user_children.relationship。未設定なら非表示） */
   relationship?: string;
 }) {
-  const isInactive = status !== "attending";
+  // 参加以外は薄く表示する。コメントは回答内容にかかわらず読めるよう、薄くするのは
+  // アイコン・名前とバッジの行・回答バッジだけ（行全体には opacity をかけない）
+  const dimClass = status !== "attending" ? "opacity-50" : undefined;
   const displayName = attendance.users?.display_name || "不明";
   // 準備・スコアラーは試合系イベント共通、救護・投球数は公式戦、球審・塁審は練習試合のみ
   const showCommonRoles = isRoleEvent(eventType);
@@ -423,13 +439,18 @@ function ParentRow({
   const showUmpireRoles = usesUmpireRoles(eventType);
 
   return (
-    <div className={cn("flex items-center justify-between rounded-lg px-2 py-1.5", isInactive && "opacity-50")}>
+    <div className="flex items-center justify-between rounded-lg px-2 py-1.5">
       <div className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600">
+        <div
+          className={cn(
+            "flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-600",
+            dimClass
+          )}
+        >
           {displayName.charAt(0)}
         </div>
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn("flex flex-wrap items-center gap-1", dimClass)}>
             <span className="text-sm text-gray-700">{displayName}</span>
             {/* 続柄バッジ（父 / 母 など。user_children.relationship が未設定なら出さない） */}
             {relationship && (
@@ -469,13 +490,13 @@ function ParentRow({
               </span>
             )}
           </div>
-          {/* 保護者のコメント（保護者自身の行の note。未入力なら非表示） */}
+          {/* 保護者のコメント（保護者自身の行の note。未入力なら非表示）。回答内容にかかわらず本文と同じ濃い色 */}
           {attendance.note && (
-            <p className="mt-0.5 break-words text-xs text-gray-500">{attendance.note}</p>
+            <p className="mt-0.5 break-words text-xs text-foreground">{attendance.note}</p>
           )}
         </div>
       </div>
-      <StatusBadge status={status} />
+      <StatusBadge status={status} className={dimClass} />
     </div>
   );
 }
