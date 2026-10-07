@@ -508,7 +508,23 @@ youth-baseball-app/
       → storage.objects の INSERT ポリシー（20260831000002）:
         在籍中（is_active = TRUE）かつ posts_insert と同一ロール集合
   → createPost / updatePost（src/lib/supabase/queries/posts.ts、RLS 適用）
-  → sendNotification（LINE + アプリ内通知）
+  → 作成時のみ（いずれも画面から非同期・失敗許容で呼ぶ。DB のトリガーはない）:
+    → sendNotification（src/lib/notifications/send.ts）→ POST /api/notifications/line
+      → LINE グループ通知（team_line_config が有効なとき。本文は「[連絡] {meta.author_name}さんから:」）
+      → notifications テーブルに在籍メンバー全員分を INSERT（アプリ内通知。題名「新しい投稿: {題名}」、投稿者名なし）
+    → sendPushNotification（src/lib/notifications/push.ts）→ POST /api/push/send
+      → Web Push（題名「{チーム名}: 📝 新しい連絡」・本文は連絡の題名、投稿者名なし。送信者本人には送らない）
+  → 編集時は Web Push（「📝 連絡が更新されました」）のみ
+  → 投稿・編集のあとに LINE 共有ダイアログ（formatPostShareText、【連絡】・投稿者／更新者）
+
+カテゴリ「アプリ」（category = 'app'、2026-10-07 第15弾、ADR-0101）
+  → カテゴリの定義・選択肢・投稿者名は src/lib/utils/post-category.ts に集約
+    （POST_CATEGORIES / getSelectablePostCategories / getPostAuthorName / isAppPost）
+  → 選べるのはチーム管理者（team_members.is_admin）だけ（編集中の投稿がすでに「アプリ」なら今のカテゴリとして出す）
+  → posts.author_id は実際の投稿者のまま。一覧・詳細・ホーム・LINE 通知（meta.author_name）・LINE 共有の本文では
+    個人名の代わりに「アプリ」、アイコンはアプリのロゴ（/icons/icon-192x192.png）。
+    getPosts / getLatestPosts / getPost はアプリからの連絡の投稿者の users を引かない（users = null）
+  → 編集・削除の権限（canManagePostRole・RLS）、コメント・いいねは変えない
 
 投稿詳細（src/app/(main)/posts/[postId]）/ 投稿一覧の「…」メニュー
   → 表示判定: canManagePostRole（src/lib/utils/roles.ts）

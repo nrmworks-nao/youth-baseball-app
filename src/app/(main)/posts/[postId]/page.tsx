@@ -31,6 +31,7 @@ import { canManagePostRole } from "@/lib/utils/roles";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { LineShareDialog } from "@/components/features/share/line-share-dialog";
 import { formatPostShareText } from "@/lib/line/share";
+import { APP_AUTHOR_ICON_SRC, getPostAuthorName, isAppPost } from "@/lib/utils/post-category";
 
 interface PostData {
   id: string;
@@ -199,7 +200,9 @@ export default function PostDetailPage() {
     return <ErrorDisplay title="投稿が見つかりません" message="指定された投稿は存在しません。" />;
   }
 
-  const authorName = post.users?.display_name || "不明";
+  // アプリからの連絡は個人名・個人のアイコンの代わりに「アプリ」とアプリのロゴ（author_id は記録として残る）
+  const isFromApp = isAppPost(post.category);
+  const authorName = getPostAuthorName(post.category, post.users?.display_name);
   // 編集・削除は投稿者本人 or 管理者（director / is_admin）。条件は roles.ts に集約
   const canManagePost = canManagePostRole(
     post.author_id,
@@ -289,9 +292,19 @@ export default function PostDetailPage() {
             </div>
 
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-200 text-[10px] font-medium">
-                {authorName.charAt(0)}
-              </div>
+              {isFromApp ? (
+                <Image
+                  src={APP_AUTHOR_ICON_SRC}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="h-6 w-6 rounded-full"
+                />
+              ) : (
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-200 text-[10px] font-medium">
+                  {authorName.charAt(0)}
+                </div>
+              )}
               <span>{authorName}</span>
               <span>{formatDateTime(post.created_at)}</span>
             </div>
@@ -472,7 +485,7 @@ export default function PostDetailPage() {
             teamName: currentTeam?.name ?? "",
             title: post.title,
             body: post.body,
-            authorName: post.users?.display_name ?? "",
+            authorName: getPostAuthorName(post.category, post.users?.display_name, ""),
             postId: post.id,
           })}
           onClose={() => setShowShareDialog(false)}

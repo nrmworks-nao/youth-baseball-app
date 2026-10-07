@@ -298,7 +298,7 @@ export interface EventAttendance {
 export type PostPriority = "normal" | "important" | "urgent";
 
 // 投稿カテゴリ
-export type PostCategory = "practice" | "game" | "admin" | "accounting" | "other";
+export type PostCategory = "practice" | "game" | "admin" | "accounting" | "other" | "app";
 
 // 投稿
 export interface Post {

@@ -33,6 +33,12 @@ import { EventTypeBadge } from "@/components/features/calendar/event-type-badge"
 import { MapNameLink } from "@/components/features/calendar/map-name-link";
 import { cn } from "@/lib/utils/cn";
 import {
+  APP_AUTHOR_ICON_SRC,
+  POST_CATEGORY_CONFIG,
+  getPostAuthorName,
+  isAppPost,
+} from "@/lib/utils/post-category";
+import {
   getGameTypeLabel,
   getGameTypeVariant,
   GAME_RESULT_CONFIG,
@@ -44,13 +50,7 @@ import type {
   TeamChallenge,
 } from "@/types";
 
-const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
-  practice: { label: "練習", className: "bg-green-100 text-green-700" },
-  game: { label: "試合", className: "bg-orange-100 text-orange-700" },
-  admin: { label: "事務連絡", className: "bg-blue-100 text-blue-700" },
-  accounting: { label: "会計", className: "bg-purple-100 text-purple-700" },
-  other: { label: "その他", className: "bg-gray-100 text-gray-700" },
-};
+const CATEGORY_CONFIG = POST_CATEGORY_CONFIG;
 
 const PRIORITY_CONFIG: Record<
   PostPriority,
@@ -366,6 +366,16 @@ export default function HomePage() {
                     href={`/posts/${post.id}`}
                     className="flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
                   >
+                    {isAppPost(post.category) ? (
+                      // アプリからの連絡はアプリのロゴ
+                      <Image
+                        src={APP_AUTHOR_ICON_SRC}
+                        alt="アプリ"
+                        width={40}
+                        height={40}
+                        className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-lg"
+                      />
+                    ) : (
                     <div className="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-orange-50">
                       <svg
                         className="h-5 w-5 text-orange-600"
@@ -381,6 +391,7 @@ export default function HomePage() {
                         />
                       </svg>
                     </div>
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {post.priority !== "normal" && (
@@ -394,7 +405,8 @@ export default function HomePage() {
                         {post.title}
                       </p>
                       <p className="mt-0.5 text-xs text-gray-500">
-                        {post.users?.display_name ?? "不明"} · {formatPostDateTime(post.created_at)}（{formatPostDate(post.created_at)}）
+                        {/* アプリからの連絡は個人名の代わりに「アプリ」 */}
+                        {getPostAuthorName(post.category, post.users?.display_name)} · {formatPostDateTime(post.created_at)}（{formatPostDate(post.created_at)}）
                       </p>
                     </div>
                   </Link>

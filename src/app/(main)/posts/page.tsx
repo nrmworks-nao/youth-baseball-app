@@ -17,14 +17,9 @@ import { canManagePostRole } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority } from "@/types";
+import { POST_CATEGORY_CONFIG, getPostAuthorName } from "@/lib/utils/post-category";
 
-const CATEGORY_CONFIG: Record<string, { label: string; className: string }> = {
-  practice: { label: "練習", className: "bg-green-100 text-green-700" },
-  game: { label: "試合", className: "bg-orange-100 text-orange-700" },
-  admin: { label: "事務連絡", className: "bg-blue-100 text-blue-700" },
-  accounting: { label: "会計", className: "bg-purple-100 text-purple-700" },
-  other: { label: "その他", className: "bg-gray-100 text-gray-700" },
-};
+const CATEGORY_CONFIG = POST_CATEGORY_CONFIG;
 
 const PRIORITY_CONFIG: Record<
   PostPriority,
@@ -257,7 +252,8 @@ export default function PostsPage() {
             const isRead = readPostIds.has(post.id);
             const commentCount = post.post_comments?.[0]?.count ?? 0;
             const reactionCount = post.post_reactions?.[0]?.count ?? 0;
-            const authorName = post.users?.display_name || "不明";
+            // アプリからの連絡は個人名の代わりに「アプリ」
+            const authorName = getPostAuthorName(post.category, post.users?.display_name);
 
             return (
               <Link key={post.id} href={`/posts/${post.id}`}>

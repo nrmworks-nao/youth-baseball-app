@@ -1,7 +1,16 @@
 import { supabase } from "@/lib/supabase/client";
 import type { Post, PostPriority, PostCategory, LatestPost } from "@/types";
+import { isAppPost } from "@/lib/utils/post-category";
 
-type PostRow = { id: string; author_id: string; [key: string]: unknown };
+type PostRow = { id: string; author_id: string; category?: string | null; [key: string]: unknown };
+
+/**
+ * 表示名を引く投稿者 ID（アプリからの連絡は投稿者を画面に出さないため引かない。
+ * author_id は記録として残る）
+ */
+function displayAuthorIds(posts: PostRow[]): string[] {
+  return [...new Set(posts.filter((p) => !isAppPost(p.category)).map((p) => p.author_id).filter(Boolean))];
+}
 type UserRow = { id: string; display_name: string; avatar_url: string | null };
 
 /** 投稿一覧取得（分割クエリ：リレーション構文回避） */
@@ -43,7 +52,7 @@ export async function getPosts(teamId: string) {
   }
 
   // 4. 著者情報を取得
-  const authorIds = [...new Set(typedPosts.map((p) => p.author_id).filter(Boolean))];
+  const authorIds = displayAuthorIds(typedPosts);
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (authorIds.length > 0) {
     const { data: users } = await supabase
@@ -58,7 +67,7 @@ export async function getPosts(teamId: string) {
   // 5. マージ（UIが期待する形式に合わせる）
   return typedPosts.map((p) => ({
     ...p,
-    users: usersMap[p.author_id] || null,
+    users: (!isAppPost(p.category) && usersMap[p.author_id]) || null,
     post_comments: [{ count: commentCountMap[p.id] || 0 }],
     post_reactions: [{ count: reactionCountMap[p.id] || 0 }],
   }));
@@ -79,7 +88,7 @@ export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestP
   const typedPosts = posts as PostRow[];
 
   // 2. 著者情報を取得
-  const authorIds = [...new Set(typedPosts.map((p) => p.author_id).filter(Boolean))];
+  const authorIds = displayAuthorIds(typedPosts);
   let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
   if (authorIds.length > 0) {
     const { data: users } = await supabase
@@ -98,7 +107,7 @@ export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestP
     priority: p.priority as PostPriority,
     category: p.category as string,
     created_at: p.created_at as string,
-    users: usersMap[p.author_id] || null,
+    users: (!isAppPost(p.category) && usersMap[p.author_id]) || null,
   }));
 }
 
@@ -112,9 +121,9 @@ export async function getPost(postId: string) {
     .single();
   if (error) throw error;
 
-  // 2. 著者情報を取得
+  // 2. 著者情報を取得（アプリからの連絡は投稿者を画面に出さないため引かない）
   let users: { display_name: string; avatar_url: string | null } | null = null;
-  if (post.author_id) {
+  if (post.author_id && !isAppPost(post.category)) {
     const { data: userData } = await supabase
       .from("users")
       .select("id, display_name, avatar_url")

@@ -21,19 +21,12 @@ import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
+import { getPostAuthorName, getSelectablePostCategories } from "@/lib/utils/post-category";
 
 const PRIORITY_OPTIONS: { value: PostPriority; label: string; description: string }[] = [
   { value: "normal", label: "通常", description: "一般的な連絡" },
   { value: "important", label: "重要", description: "確認必須の連絡" },
   { value: "urgent", label: "緊急", description: "至急対応が必要" },
-];
-
-const CATEGORY_OPTIONS: { value: PostCategory; label: string }[] = [
-  { value: "practice", label: "練習" },
-  { value: "game", label: "試合" },
-  { value: "admin", label: "事務連絡" },
-  { value: "accounting", label: "会計" },
-  { value: "other", label: "その他" },
 ];
 
 export default function EditPostPage() {
@@ -46,6 +39,13 @@ export default function EditPostPage() {
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<PostPriority>("normal");
   const [category, setCategory] = useState<PostCategory>("other");
+  // 読み込んだ時点のカテゴリ（「アプリ」の投稿をチーム管理者以外が編集しても、今のカテゴリを保てるように）
+  const [savedCategory, setSavedCategory] = useState<string | null>(null);
+  // カテゴリの選択肢（「アプリ」はチーム管理者だけ）
+  const categoryOptions = getSelectablePostCategories({
+    isTeamAdmin: currentMembership?.is_admin ?? false,
+    currentCategory: savedCategory,
+  });
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,6 +87,7 @@ export default function EditPostPage() {
         setBody(postData.body);
         setPriority(postData.priority as PostPriority);
         setCategory(postData.category as PostCategory);
+        setSavedCategory(postData.category);
         setImageUrls(postData.image_urls ?? []);
       } catch (err) {
         setError(getErrorMessage(err));
@@ -178,7 +179,8 @@ export default function EditPostPage() {
           teamName: currentTeam?.name ?? "",
           title: updated.title,
           body: updated.body,
-          authorName: editorName,
+          // アプリからの連絡は更新者も「アプリ」
+          authorName: getPostAuthorName(category, editorName, ""),
           postId,
         })
       );
@@ -251,7 +253,7 @@ export default function EditPostPage() {
             カテゴリ
           </label>
           <div className="flex flex-wrap gap-2">
-            {CATEGORY_OPTIONS.map((opt) => (
+            {categoryOptions.map((opt) => (
               <button
                 key={opt.value}
                 className={cn(

@@ -22,19 +22,12 @@ import { sendNotification } from "@/lib/notifications/send";
 import { sendPushNotification } from "@/lib/notifications/push";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
+import { getPostAuthorName, getSelectablePostCategories, isAppPost } from "@/lib/utils/post-category";
 
 const PRIORITY_OPTIONS: { value: PostPriority; label: string; description: string }[] = [
   { value: "normal", label: "通常", description: "一般的な連絡" },
   { value: "important", label: "重要", description: "確認必須の連絡" },
   { value: "urgent", label: "緊急", description: "至急対応が必要" },
-];
-
-const CATEGORY_OPTIONS: { value: PostCategory; label: string }[] = [
-  { value: "practice", label: "練習" },
-  { value: "game", label: "試合" },
-  { value: "admin", label: "事務連絡" },
-  { value: "accounting", label: "会計" },
-  { value: "other", label: "その他" },
 ];
 
 export default function CreatePostPage() {
@@ -46,6 +39,10 @@ export default function CreatePostPage() {
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<PostPriority>("normal");
   const [category, setCategory] = useState<PostCategory>("other");
+  // カテゴリの選択肢（「アプリ」はチーム管理者だけ）
+  const categoryOptions = getSelectablePostCategories({
+    isTeamAdmin: currentMembership?.is_admin ?? false,
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
@@ -123,7 +120,8 @@ export default function CreatePostPage() {
         title: `新しい投稿: ${title.trim()}`,
         message_body: body.trim().slice(0, 100),
         link: "/posts",
-        meta: { author_name: user.user_metadata?.display_name ?? "" },
+        // アプリからの連絡は個人名の代わりに「アプリ」
+        meta: { author_name: getPostAuthorName(category, user.user_metadata?.display_name, "") },
       });
 
       // Web Push 通知（非同期・失敗許容。投稿者本人には送られない）
@@ -136,13 +134,16 @@ export default function CreatePostPage() {
         notificationType: "post",
       });
 
-      // 投稿者名は表示名（取得に失敗しても共有ダイアログは出す）
-      let authorName = user.user_metadata?.display_name ?? "";
-      try {
-        authorName = (await getProfile(user.id)).display_name || authorName;
-      } catch {
-        // 認証情報の表示名で代用する
+      // 投稿者名は表示名（取得に失敗しても共有ダイアログは出す）。アプリからの連絡は「アプリ」
+      let displayName = user.user_metadata?.display_name ?? "";
+      if (!isAppPost(category)) {
+        try {
+          displayName = (await getProfile(user.id)).display_name || displayName;
+        } catch {
+          // 認証情報の表示名で代用する
+        }
       }
+      const authorName = getPostAuthorName(category, displayName, "");
 
       setShareText(
         formatPostShareText({
@@ -226,7 +227,7 @@ export default function CreatePostPage() {
             カテゴリ
           </label>
           <div className="flex flex-wrap gap-2">
-            {CATEGORY_OPTIONS.map((opt) => (
+            {categoryOptions.map((opt) => (
               <button
                 key={opt.value}
                 className={cn(

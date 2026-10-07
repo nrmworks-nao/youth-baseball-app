@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-07 第15弾（連絡のカテゴリ「アプリ」）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。**DB の変更なし（マイグレーションなし・RLS 変更なし）**。`posts.category` は text で CHECK 制約がない（本番で確認）ため `'app'` はそのまま保存できる。ADR-0101。
+
+### Added
+
+- **カテゴリ「アプリ」**（F-COM-001、新規 `src/lib/utils/post-category.ts`、`src/types/index.ts` の `PostCategory`）: 値 `'app'`。新規投稿（`src/app/(main)/posts/create/page.tsx`）・編集（`src/app/(main)/posts/[postId]/edit/page.tsx`）のカテゴリの選択肢で「その他」の右に置く。選べるのはチーム管理者（`team_members.is_admin`）だけで、それ以外の人には出さない（編集中の投稿がすでに「アプリ」のときは、投稿者本人・監督が編集しても今のカテゴリを保てるよう出す）。カテゴリのラベル・色の定義（連絡一覧・ホーム）は `POST_CATEGORIES` に一本化した。連絡一覧にカテゴリでの絞り込みはない（以前から）
+- **アプリからの連絡としての表示**: 「アプリ」の連絡は、投稿者の名前とアイコンの代わりに「アプリ」とアプリのロゴ（`/icons/icon-192x192.png`）を表示する
+  - 連絡一覧（`src/app/(main)/posts/page.tsx`）: 投稿者名 →「アプリ」
+  - 連絡の詳細（`src/app/(main)/posts/[postId]/page.tsx`）: 投稿者の行のイニシャルのアイコン → アプリのロゴ、名前 →「アプリ」。「LINEで共有」の本文の「投稿者：」も「アプリ」
+  - ホームの「最新の連絡」（`src/app/(main)/home/page.tsx`）: 投稿者名 →「アプリ」、行頭の封筒のアイコン → アプリのロゴ
+  - 投稿時の通知: LINE グループ通知（`/api/notifications/line` に渡す `meta.author_name`）を「アプリ」に。投稿後の LINE 共有の本文の「投稿者：」も「アプリ」、編集後の「更新者：」も「アプリ」。アプリ内通知（題名「新しい投稿: …」）と Web Push（「📝 新しい連絡」・本文は題名）はもともと投稿者名を含まない
+  - 取得（`src/lib/supabase/queries/posts.ts` の `getPosts` / `getLatestPosts` / `getPost`）: アプリからの連絡は投稿者の表示名を引かず `users = null` にする（画面に個人名が出る余地をなくす）
+- `posts.author_id` には実際に投稿した人をこれまでどおり保存する（記録用。画面には出さない）。編集・削除の権限（投稿者本人・監督・チーム管理者、`canManagePostRole` と RLS）、コメント・いいね・既読は変更なし（コメントはコメントした人の名前で表示）
+- 単体テスト `src/lib/utils/post-category.test.ts`
+- 確認: 本番のテスト用チームで、テスト監督（チーム管理者）が「アプリ」で投稿し、Playwright で一覧・詳細・ホーム・LINE 共有の本文・通知 API への送信内容（ローカル）と、アプリ内通知の画面（本番デプロイ後）で「アプリ」と表示され個人名が出ないこと、いいね・コメントができること、コーチ（チーム管理者ではない）にはカテゴリ「アプリ」が出ないことを確認した。`author_id` は実際の投稿者（テスト監督）のまま
+
 ## [Unreleased] - 2026-10-07 第14弾（参加者リストのコメントを読みやすくする）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし。
