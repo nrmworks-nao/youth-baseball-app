@@ -19,13 +19,16 @@ import { getPlayers } from "@/lib/supabase/queries/players";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
-import { compareAttendancePlayers } from "@/lib/utils/attendance-player-sort";
+import {
+  compareAttendancePlayers,
+  type AttendancePlayerStatus,
+} from "@/lib/utils/attendance-player-sort";
 import { AVATAR_EAGER_COUNT } from "@/lib/utils/avatar-thumbnail";
 import type { Event, Player } from "@/types";
 
-type UIAttendanceStatus = "attending" | "absent" | "undecided";
-/** 部員の表示ステータス（回答していない選手は「未回答」） */
-type PlayerListStatus = UIAttendanceStatus | "no_response";
+/** 部員の表示ステータス（回答していない選手は「未回答」。並び順の比較と同じ型） */
+type PlayerListStatus = AttendancePlayerStatus;
+type UIAttendanceStatus = Exclude<PlayerListStatus, "no_response">;
 
 /** 「参加」以外の DB ステータス → UI ステータス（参加判定は attendance-status.ts に集約） */
 const STATUS_MAP_FROM_DB: Record<string, UIAttendanceStatus> = {
@@ -84,8 +87,8 @@ interface PlayerListItem {
  *
  * 出欠対象 = チームの在籍中の選手全員（targetPlayers）。回答がない選手は「未回答」。
  * 対象外（退団済み等）でも回答行がある選手は、回答の記録を残すため一覧に含める。
- * 並び順は 回答あり（参加・欠席・未定）→ 未回答 の順で、その中は学年の降順 → 名前の昇順
- * （メンバー画面の選手タブの既定と同じ比較）。回答ありの中では参加・欠席・未定の種類では並べ替えない。
+ * 並び順は 参加 → 欠席 → 未定（遅刻を含む）→ 未回答 のグループ順で、各グループの中は
+ * 学年の降順 → 名前の昇順（メンバー画面の選手タブの既定と同じ比較）。
  */
 function buildPlayerList(
   targetPlayers: Player[],
@@ -123,12 +126,7 @@ function buildPlayerList(
     });
   }
 
-  return items.sort((a, b) =>
-    compareAttendancePlayers(
-      { ...a, hasResponse: a.status !== "no_response" },
-      { ...b, hasResponse: b.status !== "no_response" }
-    )
-  );
+  return items.sort(compareAttendancePlayers);
 }
 
 function StatusBadge({ status, className }: { status: PlayerListStatus; className?: string }) {

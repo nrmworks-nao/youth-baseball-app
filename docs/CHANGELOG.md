@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-08 第18弾（参加者リストの選手を回答の種類ごとに並べる）
+
+> `main` 直接コミット。reviewer のレビューは 1 回目で APPROVE（Blocker / Critical / Warning すべて 0 件）。DB の変更なし。
+
+### Changed
+
+- **参加者リストの「部員」カードの並び順**（F-CAL-003、`src/app/(main)/calendar/[eventId]/members/page.tsx` の `buildPlayerList`）: 参加 → 欠席 → 未定 → 未回答 のグループ順にし、各グループの中は学年の降順 → 名前の昇順で並べるようにした（以前は「回答あり（参加・欠席・未定を区別しない）→ 未回答」で、その中を学年 → 名前）。グループは画面の回答バッジと同じ表示ステータス（`toUiStatus`）で決めるため、遅刻（`late`）は「未定」のグループに入る
+- 比較関数 `compareAttendancePlayers`（`src/lib/utils/attendance-player-sort.ts`）: 比較に使う項目を `hasResponse: boolean` から `status: AttendancePlayerStatus`（`"attending" | "absent" | "undecided" | "no_response"`）に変更し、ページの表示ステータスの型もこれに合わせた。学年と名前の比較は従来どおり `comparePlayersDefault`（学年の未設定は各グループの末尾）。単体テスト `src/lib/utils/attendance-player-sort.test.ts` を新しい並び順に合わせて更新（7 件）
+- 変更なし: 保護者カードの並び順、カード右上の集計、各行の表示（バッジ・薄い表示・コメント）、メンバー画面の並び順
+- 確認: vitest（全 180 件）・tsc・eslint・`npm run build`。実際の画面での表示は確認していない
+
 ## [Unreleased] - 2026-10-07 第17弾（ランキングの成績の内訳をスマホで横スクロールなしに）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは行っていない**。DB の変更なし。
