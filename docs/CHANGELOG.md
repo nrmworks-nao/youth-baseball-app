@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-10 第20弾（出欠の UPDATE ポリシーをリポジトリの定義にそろえる）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは 1 回だけ**（APPROVE：Blocker / Critical / Warning すべて 0 件、Info 1 件〔対応不要〕）。DB の変更あり（`20261010000002`、push 前に本番適用）。アプリのコードの変更なし。
+
+### Fixed
+
+- **本番の `event_attendances_update` が `20260403000001` の定義のままだった**（captain が更新できない・在籍中〔`is_active = true`〕の条件がない・WITH CHECK がない）ため、マイグレーション `20261010000002_align_event_attendances_update_policy.sql` で `20260501000002_fix_event_attendances_rls.sql` と同じ定義（USING・WITH CHECK）に作り直した。家族の代理入力の条件（`is_family_guardian`）は UPDATE には入れない（家族の回答済み行は他の保護者が更新できないまま。ADR-0102）。他のポリシー・関数・インデックスは変更なし
+  - 変わる点: 在籍中の captain がチーム内の出欠を更新できる。在籍していない監督・副会長・captain・コーチ・チーム管理者は、管理権限ではチームの出欠を更新できない（自分の行・自分の子供の行は今までどおり更新できる）。WITH CHECK により、更新後の行も同じ条件を満たす必要がある
+  - アプリの更新処理（`upsertUserAttendance` / `upsertPlayerAttendance`）は自分の行・自分の子供の行だけで、team_id・user_id・player_id を変えないため影響なし
+- 確認: 本番に適用後、`pg_policies` の `qual` / `with_check` が `20260501000002` の定義と一致することを、同じ定義の一時ポリシーとの比較（ROLLBACK）で確認。BEGIN…ROLLBACK のお試し実行（役割・在籍状態の変更も取り消し）で、在籍中の captain は同じチームの保護者行・選手行を更新できる（各 1 行）、在籍していないコーチは他人の保護者行・選手行を更新できない（0 行）が自分の行は更新できる、保護者は自分の行・自分の子供の行を更新できる（各 1 行）、家族の回答済み行・代理入力済みの行は 0 行、自分の行の `user_id` を家族に書き換える更新は WITH CHECK で拒否（42501）。vitest（全 188 件）・tsc・eslint・`npm run build`
+
 ## [Unreleased] - 2026-10-10 第19弾（家族〔他の保護者〕の出欠代理入力）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは 1 回だけ**（APPROVE_WITH_WARNINGS：Warning 1 件・Info 3 件。Warning と Info 1 件を修正し、再レビューは行っていない）。DB の変更あり（`20261010000001`、push 前に本番適用）。
