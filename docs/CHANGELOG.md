@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-10 第19弾（家族〔他の保護者〕の出欠代理入力）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューは 1 回だけ**（APPROVE_WITH_WARNINGS：Warning 1 件・Info 3 件。Warning と Info 1 件を修正し、再レビューは行っていない）。DB の変更あり（`20261010000001`、push 前に本番適用）。
+
+### Added
+
+- **ご家族の出欠回答**（F-CAL-004、`src/app/(main)/calendar/[eventId]/attendance/page.tsx`、ADR-0102）: 出欠回答の画面の「保護者の出欠回答」の下に「ご家族の出欠回答」を置き、同じ選手に紐づく他の保護者（父・母など）の出欠・コメント・準備手伝い／役割チェックを代わりに入力できるようにした
+  - 家族 = 現在のチームで自分と同じ `player_id` を `user_children` で共有している、在籍中（`team_members.is_active = true`）の他のユーザー。取得は `getFamilyGuardians`（`src/lib/supabase/queries/events.ts`。判定は純粋関数 `pickFamilyGuardians`〔`src/lib/utils/family-guardians.ts`〕で、重複なし・表示名順）。取得に失敗しても本人・子供の出欠は回答できるよう、家族なしとして続ける
+  - 代理入力は家族本人の保護者行（`user_id` = 家族、`player_id` なし）に保存し、`responded_by` に入力した人を入れる。保存は `insertFamilyAttendance`（INSERT のみ。UNIQUE 違反〔23505〕は `FamilyAttendanceAlreadyAnsweredError`）
+  - **家族が回答済み（行がある）なら代理入力はできない**: 出欠・コメント・役割チェックを読み取り専用で表示し「回答済み」バッジを付ける。未回答の家族だけ入力できる。本人は自分の行を今までどおり変更できる（家族に代理入力された行も）
+  - 役割チェックは準備・運搬／スコアラー（試合系）・救護係／投球数カウント（公式戦）で、表示と操作の条件は本人分と同じ（「参加」のときだけ操作でき、参加以外は false で保存）。審判役割（球審・塁審）は対象外
+  - 送信時に家族が既に回答していた場合は、家族名を入れたメッセージを表示し、画面は移らずに再取得して回答済みの内容を表示する。他のエラーで失敗したときも、登録できた家族分は回答済み（読み取り専用）に切り替える（再送で自分の入力分に「回答済み」と誤って案内しないため）
+  - 選手の出欠（後勝ちで上書き）と、締切（廃止済み）は変更なし
+  - 出欠ボタンと役割チェックを `StatusButtons` / `RoleCheckboxes` にまとめ、本人・子供・家族の欄で共用した（見た目と動きは変更なし）
+- **マイグレーション `20261010000001_family_attendance.sql`**: (1) 保護者行の重複を解消してから `idx_event_attendances_event_user`（`(event_id, user_id) WHERE player_id IS NULL AND user_id IS NOT NULL` の部分 UNIQUE。`20260331000004` と同じ定義）を `IF NOT EXISTS` で作成。(2) 家族判定の関数 `is_family_guardian(target_user_id, target_team_id)`（SECURITY DEFINER・STABLE・`SET search_path = public`。双方とも在籍中で、そのチームの同じ選手を共有し、自分自身でないとき true。EXECUTE は authenticated のみ）。(3) `event_attendances_insert` を `20260501000002` の定義のまま作り直し、「`player_id IS NULL` かつ `responded_by = auth.uid()` かつ `is_family_guardian(user_id, team_id)` かつイベントが同じチーム」を OR で追加。`event_attendances_update` は変更しない（家族の回答済み行は他の保護者が更新できない）
+  - **本番の INSERT ポリシーは `20260501000002` と違っていた**（captain なし・`is_active` 条件なし）。今回の作り直しでリポジトリの定義（captain あり・在籍中のみ）にそろう
+- テスト: `src/lib/utils/family-guardians.test.ts`（5 件）・`src/lib/supabase/queries/events-family-attendance.test.ts`（3 件。Supabase クライアントをモック）
+- 確認: 本番で BEGIN…ROLLBACK のお試し実行（一般の保護者として）: 家族分の INSERT 可、同じ家族の 2 回目は 23505、家族の回答済み行・代理入力した行の UPDATE は 0 行、家族以外・他の選手の行・他チーム・他チームのイベントへの INSERT は 42501、自分の行の INSERT 可。vitest（全 188 件）・tsc・eslint・`npm run build`。実際の画面での表示は確認していない
+
 ## [Unreleased] - 2026-10-08 第18弾（参加者リストの選手を回答の種類ごとに並べる）
 
 > `main` 直接コミット。reviewer のレビューは 1 回目で APPROVE（Blocker / Critical / Warning すべて 0 件）。DB の変更なし。

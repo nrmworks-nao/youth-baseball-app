@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase/client";
 import { stripExif } from "@/lib/utils/image-resize";
 import { getJstStartOfToday } from "@/lib/utils/datetime";
 import { ATTENDING_DB_STATUSES, isAttendingStatus } from "@/lib/utils/attendance-status";
+import { pickFamilyGuardians, type FamilyGuardian } from "@/lib/utils/family-guardians";
 import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
 
 /** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
@@ -407,6 +408,115 @@ export async function upsertUserAttendance(data: {
     if (error) throw error;
     return attendance as EventAttendance;
   }
+}
+
+/**
+ * 家族（同じ選手に紐づく他の保護者）の一覧を取得する（重複排除・表示名順）
+ *
+ * 現在のチームで自分と同じ player_id を user_children で共有している在籍中のユーザー（自分は除く）。
+ */
+export async function getFamilyGuardians(userId: string, teamId: string): Promise<FamilyGuardian[]> {
+  const { data: myRows, error: myError } = await supabase
+    .from("user_children")
+    .select("player_id")
+    .eq("user_id", userId)
+    .eq("team_id", teamId);
+  if (myError) throw myError;
+  const myPlayerIds = [
+    ...new Set(
+      ((myRows ?? []) as { player_id: string | null }[])
+        .map((r) => r.player_id)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
+  if (myPlayerIds.length === 0) return [];
+
+  const { data: linkRows, error: linkError } = await supabase
+    .from("user_children")
+    .select("user_id, player_id")
+    .eq("team_id", teamId)
+    .in("player_id", myPlayerIds);
+  if (linkError) throw linkError;
+  const links = (linkRows ?? []) as { user_id: string; player_id: string | null }[];
+  const candidateIds = [...new Set(links.map((l) => l.user_id))];
+
+  const [{ data: memberRows, error: memberError }, { data: userRows, error: userError }] =
+    await Promise.all([
+      supabase
+        .from("team_members")
+        .select("user_id")
+        .eq("team_id", teamId)
+        .eq("is_active", true)
+        .in("user_id", candidateIds),
+      supabase.from("users").select("id, display_name").in("id", candidateIds),
+    ]);
+  if (memberError) throw memberError;
+  if (userError) throw userError;
+
+  return pickFamilyGuardians({
+    userId,
+    links,
+    activeUserIds: new Set(((memberRows ?? []) as { user_id: string }[]).map((m) => m.user_id)),
+    displayNames: new Map(
+      ((userRows ?? []) as { id: string; display_name: string | null }[]).map((u) => [
+        u.id,
+        u.display_name ?? "",
+      ])
+    ),
+  });
+}
+
+/** 家族分の出欠が既に回答済み（保護者行が既に存在する）ときのエラー */
+export class FamilyAttendanceAlreadyAnsweredError extends Error {
+  readonly userId: string;
+
+  constructor(userId: string) {
+    super("ご家族の出欠は既に回答済みです");
+    this.name = "FamilyAttendanceAlreadyAnsweredError";
+    this.userId = userId;
+  }
+}
+
+/** UNIQUE 制約違反（PostgreSQL のエラーコード 23505） */
+const UNIQUE_VIOLATION_CODE = "23505";
+
+/**
+ * 出欠登録（家族〔同じ選手に紐づく他の保護者〕分の代理入力）
+ *
+ * 家族本人の保護者行（user_id = 家族, player_id なし）を INSERT のみで登録する。
+ * 家族が回答済みの行は上書きしない（UPDATE は行わない。RLS の UPDATE ポリシーでも他の保護者の行は更新不可）。
+ * 既に行がある場合（UNIQUE 違反）は FamilyAttendanceAlreadyAnsweredError を throw する。
+ */
+export async function insertFamilyAttendance(data: {
+  event_id: string;
+  team_id: string;
+  /** 家族のユーザー ID */
+  user_id: string;
+  /** 入力した本人のユーザー ID */
+  responded_by: string;
+  status: string;
+  note?: string;
+  can_help_setup: boolean;
+  can_score: boolean;
+  can_first_aid: boolean;
+  can_pitch_count: boolean;
+}) {
+  const { data: attendance, error } = await supabase
+    .from("event_attendances")
+    .insert({
+      ...data,
+      player_id: null,
+      responded_at: new Date().toISOString(),
+    })
+    .select()
+    .single();
+  if (error) {
+    if (error.code === UNIQUE_VIOLATION_CODE) {
+      throw new FamilyAttendanceAlreadyAnsweredError(data.user_id);
+    }
+    throw error;
+  }
+  return attendance as EventAttendance;
 }
 
 /** responded_at を比較用のミリ秒に変換する（未設定・不正値は 0） */
