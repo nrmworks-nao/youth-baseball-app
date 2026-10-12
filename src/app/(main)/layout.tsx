@@ -34,7 +34,10 @@ import { INTER_TEAM_PERMISSION_GROUPS, usePermission } from "@/hooks/usePermissi
 import { ACCOUNTING_MANAGER_GROUPS, getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
 import { getUnreadCount } from "@/lib/supabase/queries/posts";
-import { getUnreadNotificationCount } from "@/lib/supabase/queries/notifications";
+import {
+  getUnreadNotificationCount,
+  NOTIFICATIONS_UPDATED_EVENT,
+} from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
 import {
   ONBOARDING_PATH,
@@ -497,7 +500,13 @@ function useUnreadNotificationCount() {
     }
     fetchCount();
     const interval = setInterval(fetchCount, 60000);
-    return () => { cancelled = true; clearInterval(interval); };
+    // 既読化に成功したら60秒を待たずに件数を取り直す
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
+    };
   }, [userId]);
 
   return userId && countState?.userId === userId ? countState.count : 0;

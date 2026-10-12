@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -25,6 +25,7 @@ import {
   getReadStatuses,
   deletePost,
 } from "@/lib/supabase/queries/posts";
+import { markPostNotificationsAsRead } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { canManagePostRole } from "@/lib/utils/roles";
@@ -59,6 +60,9 @@ interface ReadStatusData {
   read_at: string;
   users: { display_name: string; avatar_url: string | null } | null;
 }
+
+/** 連絡詳細をこの時間表示し続けたら、その連絡の通知を既読にする */
+const NOTIFICATION_READ_DELAY_MS = 3000;
 
 function formatDateTime(dateStr: string) {
   const d = new Date(dateStr);
@@ -142,6 +146,50 @@ export default function PostDetailPage() {
       fetchData();
     }
   }, [teamLoading, fetchData]);
+
+  // 通知を既読化済みの postId（同じ連絡では再実行しない）
+  const notificationReadPostIdRef = useRef<string | null>(null);
+  const loadedPostId = post?.id ?? null;
+
+  // 連絡を3秒表示し続けたら、その連絡の通知（ベルの未読）を既読にする。
+  // 3秒未満で離れた場合・タブが非表示になった場合はタイマーを破棄し、再表示されたら数え直す
+  useEffect(() => {
+    if (!userId || loadedPostId !== postId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const startTimer = () => {
+      clearTimer();
+      if (notificationReadPostIdRef.current === postId) return;
+      if (document.visibilityState === "hidden") return;
+      timer = setTimeout(() => {
+        timer = null;
+        notificationReadPostIdRef.current = postId;
+        markPostNotificationsAsRead(userId, postId).catch(() => {
+          // 既読化の失敗は画面に出さない（次に開いたときに再試行される）
+          if (notificationReadPostIdRef.current === postId) {
+            notificationReadPostIdRef.current = null;
+          }
+        });
+      }, NOTIFICATION_READ_DELAY_MS);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") clearTimer();
+      else startTimer();
+    };
+
+    startTimer();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearTimer();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [userId, loadedPostId, postId]);
 
   const handleLike = async () => {
     if (!userId || !post || !currentTeam) return;

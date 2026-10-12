@@ -3,6 +3,15 @@ import type { AppNotification, TeamLineConfig } from "@/types";
 
 // === 通知 ===
 
+/** 通知の既読状態が変わったことを知らせるイベント名（ヘッダーのベルの件数を即時更新する） */
+export const NOTIFICATIONS_UPDATED_EVENT = "notifications:updated";
+
+/** 既読状態の更新成功を通知する（サーバー実行時は何もしない） */
+function dispatchNotificationsUpdated() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
+}
+
 /** 通知一覧取得 */
 export async function getNotifications(userId: string, limit = 50) {
   const { data, error } = await supabase
@@ -33,6 +42,7 @@ export async function markNotificationAsRead(notificationId: string) {
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq("id", notificationId);
   if (error) throw error;
+  dispatchNotificationsUpdated();
 }
 
 /** 全通知を既読にする */
@@ -43,6 +53,24 @@ export async function markAllNotificationsAsRead(userId: string) {
     .eq("user_id", userId)
     .eq("is_read", false);
   if (error) throw error;
+  dispatchNotificationsUpdated();
+}
+
+/**
+ * 連絡（投稿）の通知を既読にする（連絡詳細を表示したとき）
+ * reference_id で特定できない既存通知も拾えるよう、link（/posts/{postId}）でも突き合わせる
+ */
+export async function markPostNotificationsAsRead(userId: string, postId: string) {
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("is_read", false)
+    .eq("notification_type", "post")
+    // link 値は "/" を含むためダブルクォートで囲む
+    .or(`reference_id.eq.${postId},link.eq."/posts/${postId}"`);
+  if (error) throw error;
+  dispatchNotificationsUpdated();
 }
 
 /** 通知作成 */

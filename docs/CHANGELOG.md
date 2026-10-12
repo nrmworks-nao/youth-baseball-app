@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-12 第21弾（連絡詳細を3秒表示したら該当通知を既読にする）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB のデータ補正あり（`20261012000001`、スキーマ変更なし。本番はユーザーが SQL Editor で適用）。
+
+### Fixed
+
+- **連絡詳細を開いてもヘッダーのベルの未読が残り続けていた**: 投稿通知が `link: "/posts"` 固定で `reference_type` / `reference_id` が未設定だったため、詳細画面から該当通知を特定できず、既読にする処理もなかった
+  - 通知に投稿IDを持たせる: `sendNotification`（`src/lib/notifications/send.ts`）と `/api/notifications/line` に `reference_type` / `reference_id` を追加（未指定時は null、`reference_id` は UUID 形式でなければ null）。投稿作成時は `link: /posts/{postId}`・`reference_type: "post"`・`reference_id: postId` を送る
+  - `markPostNotificationsAsRead(userId, postId)`（`src/lib/supabase/queries/notifications.ts`）: 本人の未読の投稿通知のうち、`reference_id = postId` または `link = /posts/{postId}` のものを既読にする
+  - 連絡詳細（`src/app/(main)/posts/[postId]/page.tsx`）: 投稿の取得後に3秒表示し続けたら既読化（失敗は画面に出さない）。3秒未満で離れた場合・タブが非表示になった場合はタイマーを破棄し、再表示で数え直す。同じ連絡では1回だけ。`post_read_status` の既読登録は従来どおり
+  - ベルの件数の即時更新: 通知の既読化に成功したら `notifications:updated` イベントを発火し、`useUnreadNotificationCount`（`src/app/(main)/layout.tsx`）が受信時に件数を取り直す（60秒ポーリングは残す）
+- 既存データの補正（`20261012000001_backfill_post_notification_references.sql`、冪等）: (a) `link = '/posts'` の旧投稿通知を、同じチーム・タイトル一致・投稿から10分以内の投稿と突き合わせて投稿IDを補完（複数一致は更新しない）、(b) 投稿通知のうち `post_read_status` で既読済みのものを既読にする
+- 確認: tsc・eslint・`npm run build`。本番で BEGIN…ROLLBACK のお試し実行を行い、旧投稿通知 142 件のうち 140 件が補完され、未読の投稿通知が 98 件 → 54 件になることを確認（変更は取り消し済み）
+
 ## [Unreleased] - 2026-10-10 第20弾（出欠の UPDATE ポリシーをリポジトリの定義にそろえる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューは 1 回だけ**（APPROVE：Blocker / Critical / Warning すべて 0 件、Info 1 件〔対応不要〕）。DB の変更あり（`20261010000002`、push 前に本番適用）。アプリのコードの変更なし。

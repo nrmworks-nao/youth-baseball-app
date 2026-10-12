@@ -119,7 +119,10 @@ export default function CreatePostPage() {
         notification_type: "post",
         title: `新しい投稿: ${title.trim()}`,
         message_body: body.trim().slice(0, 100),
-        link: "/posts",
+        // 詳細画面を3秒表示したら該当通知を既読にするため、投稿IDを持たせる
+        link: `/posts/${post.id}`,
+        reference_type: "post",
+        reference_id: post.id,
         // アプリからの連絡は個人名の代わりに「アプリ」
         meta: { author_name: getPostAuthorName(category, user.user_metadata?.display_name, "") },
       });

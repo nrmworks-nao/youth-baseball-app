@@ -15,6 +15,9 @@ import {
  * 注: photo_report（F-ALB-003、管理者宛のモデレーション通知）は個人設定に
  *     連動させず常に通知するため、意図的に対応表へ含めていない
  */
+/** reference_id の UUID 形式チェック（不正な値は null として保存する） */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const NOTIFICATION_TYPE_TO_SETTING_KEY: Record<string, string> = {
   post: "post",
   event: "schedule",
@@ -39,6 +42,8 @@ export async function POST(request: NextRequest) {
       title,
       message_body,
       link,
+      reference_type,
+      reference_id,
       // 個別通知用
       target_user_ids,
       // メタデータ
@@ -49,6 +54,8 @@ export async function POST(request: NextRequest) {
       title: string;
       message_body?: string;
       link?: string;
+      reference_type?: string;
+      reference_id?: string;
       target_user_ids?: string[];
       meta?: {
         author_name?: string;
@@ -231,6 +238,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (resolvedUserIds.length > 0) {
+      const resolvedReferenceType =
+        typeof reference_type === "string" && reference_type ? reference_type : null;
+      const resolvedReferenceId =
+        typeof reference_id === "string" && UUID_PATTERN.test(reference_id) ? reference_id : null;
       const notifications = resolvedUserIds.map((userId: string) => ({
         team_id,
         user_id: userId,
@@ -238,6 +249,8 @@ export async function POST(request: NextRequest) {
         body: message_body ?? null,
         notification_type,
         link: link ?? null,
+        reference_type: resolvedReferenceType,
+        reference_id: resolvedReferenceId,
         is_sent_line: !!shouldSendLine,
       }));
 

@@ -11,6 +11,10 @@ export async function sendNotification(params: {
   title: string;
   message_body?: string;
   link?: string;
+  /** 通知の参照先（例: "post"）。詳細画面から該当通知を特定して既読化するために使う */
+  reference_type?: string;
+  /** 参照先レコードの ID（UUID） */
+  reference_id?: string;
   target_user_ids?: string[];
   meta?: {
     author_name?: string;
