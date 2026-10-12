@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { startVisibilityAwarePolling } from "@/lib/utils/visibility-polling";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -473,10 +474,9 @@ function useUnreadPostCount() {
         // ignore
       }
     }
-    fetch();
-    // ポーリング: 60秒ごとに再取得
-    const interval = setInterval(fetch, 60000);
-    return () => { cancelled = true; clearInterval(interval); };
+    // ポーリング: 60秒ごとに再取得（タブが非表示の間は止め、表示に戻ったらすぐ取得する）
+    const stopPolling = startVisibilityAwarePolling(fetch, 60000);
+    return () => { cancelled = true; stopPolling(); };
   }, [currentTeam, userId]);
 
   return key && countState?.key === key ? countState.count : 0;
@@ -498,13 +498,13 @@ function useUnreadNotificationCount() {
         // ignore
       }
     }
-    fetchCount();
-    const interval = setInterval(fetchCount, 60000);
+    // ポーリング: 60秒ごとに再取得（タブが非表示の間は止め、表示に戻ったらすぐ取得する）
+    const stopPolling = startVisibilityAwarePolling(fetchCount, 60000);
     // 既読化に成功したら60秒を待たずに件数を取り直す
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      stopPolling();
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
     };
   }, [userId]);

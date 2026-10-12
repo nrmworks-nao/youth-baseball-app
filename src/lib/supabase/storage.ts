@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { computeCardImageSize } from "@/lib/utils/card-image-resize";
+import type { SignImageUrlsResult } from "@/lib/supabase/signed-url-cache";
 import {
   AVATAR_CACHE_CONTROL_SECONDS,
   computeAvatarThumbnailSize,
@@ -67,6 +68,33 @@ export async function getSignedImageUrl(
 
 /**
  * 複数パスの署名URLをバッチ取得する（createSignedUrls）。
+ * 戻り値は path → signedUrl のマップ（ファイルがないなど署名できなかった分はキーを含めない）。
+ * 問い合わせ自体が失敗したときは null。
+ */
+async function requestSignedImageUrls(
+  client: SupabaseClient,
+  bucket: string,
+  paths: string[],
+  expiresIn: number
+): Promise<Record<string, string> | null> {
+  const { data, error } = await client.storage
+    .from(bucket)
+    .createSignedUrls(paths, expiresIn);
+  if (error || !data) {
+    console.error("署名URLの一括取得に失敗しました:", error);
+    return null;
+  }
+  const result: Record<string, string> = {};
+  for (const item of data) {
+    if (!item.error && item.path && item.signedUrl) {
+      result[item.path] = item.signedUrl;
+    }
+  }
+  return result;
+}
+
+/**
+ * 複数パスの署名URLをバッチ取得する（createSignedUrls）。
  * 戻り値は path → signedUrl のマップ。失敗した分はキーを含めない。
  */
 export async function getSignedImageUrls(
@@ -76,20 +104,7 @@ export async function getSignedImageUrls(
   expiresIn = SIGNED_URL_EXPIRES_IN
 ): Promise<Record<string, string>> {
   if (paths.length === 0) return {};
-  const { data, error } = await client.storage
-    .from(bucket)
-    .createSignedUrls(paths, expiresIn);
-  if (error || !data) {
-    console.error("署名URLの一括取得に失敗しました:", error);
-    return {};
-  }
-  const result: Record<string, string> = {};
-  for (const item of data) {
-    if (!item.error && item.path && item.signedUrl) {
-      result[item.path] = item.signedUrl;
-    }
-  }
-  return result;
+  return (await requestSignedImageUrls(client, bucket, paths, expiresIn)) ?? {};
 }
 
 /**
@@ -109,22 +124,22 @@ export async function resolveImageUrl(
 }
 
 /**
- * 複数の保存済み URL 文字列を表示用 URL に一括解決する。
- * 戻り値は 元URL → 表示用URL のマップ。
- * バケットごとにまとめてバッチ署名し、署名に失敗した分はキーを含めない。
- * 対象外バケット・外部URLは元URLのままマップに含める。
+ * 複数の保存済み URL 文字列を署名する（署名URLのキャッシュ〔signed-url-cache〕の問い合わせ役）。
+ * バケットごとにまとめてバッチ署名する。対象外バケット・外部URLは元URLのまま resolved に含める。
+ * ファイルがなく署名できなかった URL は missing に入れる（問い合わせ自体が失敗したバケットの分はどちらにも入れない）。
  */
-export async function resolveImageUrls(
+export async function signImageUrls(
   client: SupabaseClient,
   urls: string[]
-): Promise<Record<string, string>> {
-  const result: Record<string, string> = {};
+): Promise<SignImageUrlsResult> {
+  const resolved: Record<string, string> = {};
+  const missing: string[] = [];
   const byBucket = new Map<string, { url: string; path: string }[]>();
 
   for (const url of urls) {
     const parsed = parseStorageUrl(url);
     if (!parsed) {
-      result[url] = url;
+      resolved[url] = url;
     } else {
       const entries = byBucket.get(parsed.bucket) ?? [];
       entries.push({ url, path: parsed.path });
@@ -134,19 +149,35 @@ export async function resolveImageUrls(
 
   await Promise.all(
     Array.from(byBucket.entries()).map(async ([bucket, entries]) => {
-      const signedMap = await getSignedImageUrls(
+      const signedMap = await requestSignedImageUrls(
         client,
         bucket,
-        entries.map((e) => e.path)
+        entries.map((e) => e.path),
+        SIGNED_URL_EXPIRES_IN
       );
+      if (!signedMap) return;
       for (const entry of entries) {
         const signed = signedMap[entry.path];
-        if (signed) result[entry.url] = signed;
+        if (signed) resolved[entry.url] = signed;
+        else missing.push(entry.url);
       }
     })
   );
 
-  return result;
+  return { resolved, missing };
+}
+
+/**
+ * 複数の保存済み URL 文字列を表示用 URL に一括解決する。
+ * 戻り値は 元URL → 表示用URL のマップ。
+ * バケットごとにまとめてバッチ署名し、署名に失敗した分はキーを含めない。
+ * 対象外バケット・外部URLは元URLのままマップに含める。
+ */
+export async function resolveImageUrls(
+  client: SupabaseClient,
+  urls: string[]
+): Promise<Record<string, string>> {
+  return (await signImageUrls(client, urls)).resolved;
 }
 
 /** 画像をリサイズ（長辺MAX_DIMENSIONpx） */

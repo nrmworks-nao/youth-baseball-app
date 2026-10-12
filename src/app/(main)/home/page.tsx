@@ -32,6 +32,7 @@ import { formatEventTimeRange } from "@/lib/utils/event-time";
 import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
 import { MapNameLink } from "@/components/features/calendar/map-name-link";
 import { cn } from "@/lib/utils/cn";
+import { startVisibilityAwarePolling } from "@/lib/utils/visibility-polling";
 import {
   APP_AUTHOR_ICON_SRC,
   POST_CATEGORY_CONFIG,
@@ -187,15 +188,14 @@ export default function HomePage() {
   }, [teamLoading, currentTeam, fetchData]);
 
   // 進行中の試合がある間は30秒ごとに再取得してスコアボードを自動更新する
-  // （バックグラウンドのタブでは更新しない。試合が終了すると次回の取得で一覧から外れ、更新も止まる）
+  // （バックグラウンドのタブでは止め、表示に戻ったらすぐ取得する。試合が終了すると次回の取得で一覧から外れ、更新も止まる）
   const hasLiveGames = inProgressGames.length > 0;
   useEffect(() => {
     if (!hasLiveGames) return;
-    const interval = setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      void fetchData();
-    }, LIVE_REFRESH_INTERVAL_MS);
-    return () => clearInterval(interval);
+    // 直前の fetchData で取得済みのため、開始時はすぐには取得しない
+    return startVisibilityAwarePolling(() => void fetchData(), LIVE_REFRESH_INTERVAL_MS, {
+      immediate: false,
+    });
   }, [hasLiveGames, fetchData]);
 
   return (

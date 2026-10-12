@@ -108,7 +108,7 @@ youth-baseball-app/
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
 │   │   ├── useAuthUser.ts       # ログイン中のユーザー ID（表示・絞り込み用。getSession 1回 + onAuthStateChange を共有、ADR-0096）
-│   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数、失効前自動リフレッシュ。同じ描画の要求は1回の createSignedUrls にまとめる、ADR-0099）
+│   │   ├── useSignedImageUrl.ts # private バケット画像の署名URL解決フック（単一/複数。署名URLは有効期限の手前までキャッシュして同じ URL を使う〔ADR-0103〕。同じ描画の要求は1回の createSignedUrls にまとめる、ADR-0099）
 │   │   └── useAvatarImageUrls.ts # avatars の写真のサムネイルと元の写真の署名URLを一括解決（ADR-0095）
 │   ├── lib/
 │   │   ├── supabase/
@@ -125,6 +125,7 @@ youth-baseball-app/
 │   │   │   ├── ensure-user-profile.ts # ログイン時に public.users の行が無ければ作る ensureUserProfile（ON CONFLICT (id) DO NOTHING。/api/auth/email から呼ぶ。サーバーサイド専用、ADR-0081）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── signed-url-batch.ts # 署名URLの解決要求を次のタスクまで集めて1回の問い合わせにまとめる createBatchedImageUrlsResolver（単体テストあり、ADR-0099）
+│   │   │   ├── signed-url-cache.ts # 署名URLのメモリキャッシュ createCachedImageUrlsResolver（保存済み URL をキーに有効期限の手前まで再利用、単体テストあり、ADR-0103）
 │   │   │   ├── badges.ts        # バッジ関連クエリ
 │   │   │   ├── milestones.ts    # マイルストーン関連クエリ
 │   │   │   ├── error-handler.ts # エラーハンドリング共通処理
@@ -363,13 +364,16 @@ youth-baseball-app/
         対象外バケット（post-images / team-assets）・外部URLは同期的にパススルー）
     → 同じ描画で発生した要求を次のタスクまで集める（src/lib/supabase/signed-url-batch.ts、ADR-0099）
       ※ 行ごとのコンポーネント（参加者リストの PlayerAvatar など）でも人数分の問い合わせにならない
-    → resolveImageUrls（src/lib/supabase/storage.ts）
+    → 署名URLのキャッシュ（src/lib/supabase/signed-url-cache.ts、ADR-0103）
+      ※ 保存済み URL（バケット + パス + ?t=）をキーに、有効期限まで 10 分以上残っていれば同じ URL を返す
+        （ファイルがない URL も覚える。ログアウト・ユーザー切り替えで消す）
+    → signImageUrls（src/lib/supabase/storage.ts。キャッシュにない分だけ）
       → Supabase Storage createSignedUrls
         （バケットごとにバッチ署名、有効期限3600秒）
         ※ 署名はクライアントの anon key + セッションで実行され、
           storage.objects の SELECT RLS（在籍チームメンバーのみ）が適用される
-    → 失効前（0.9×期限）に自動再署名。タブ復帰時（visibilitychange）にも
-      経過時間を確認して再解決（再解決中は直前の署名URLを表示し続ける）
+    → タブが表示されている間は 5 分ごとに再解決（キャッシュが使えれば通信なし。残り 10 分を切ると新しい URL）。
+      タブ復帰時（visibilitychange）にも経過時間を確認して再解決（再解決中は直前の署名URLを表示し続ける）
   ← DB の URL カラム（album_photos.photo_url / players.card_photo_url /
     game_scorebook_images.image_url 等）は public URL 形式の文字列を
     「バケット+パスの識別子」として保存し続ける（DB 移行なし）

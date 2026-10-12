@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-12 第22弾（Supabase のログ量削減: 非表示タブのポーリング停止・署名URLのキャッシュ）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB の変更なし。
+
+### Changed
+
+- **タブが非表示の間はポーリングを止める**（`startVisibilityAwarePolling`、`src/lib/utils/visibility-polling.ts`）: `document.visibilityState` が hidden の間はタイマーを止め、visible に戻ったらすぐ 1 回取得してからポーリングを再開する
+  - 対象: ヘッダーの未読連絡件数（posts / post_read_status、60 秒）・未読通知件数（notifications の HEAD count=exact、60 秒）（`src/app/(main)/layout.tsx`）、ホームの進行中の試合の自動更新（最新の連絡・未読件数も取り直す、30 秒。`src/app/(main)/home/page.tsx`）。SWR / React Query の定期取得は使っていない
+- **署名URLのキャッシュ**（ADR-0103、`src/lib/supabase/signed-url-cache.ts`・`src/hooks/useSignedImageUrl.ts`）: 保存済み URL（バケット + パス + `?t=`）をキーに、有効期限の手前（残り 10 分）まで同じ署名URLを使う。同じ写真の URL が変わらないため、ブラウザと Vercel の画像最適化のキャッシュが効き、Storage への画像の取得が減る
+  - 対象は署名する 3 バケット（albums / avatars / scorebooks）。ファイルがない URL（未作成のサムネイル）も覚え、問い合わせの失敗は覚えない。ログアウト・別ユーザーでのログインで消す
+  - フックの再解決は 5 分ごと（キャッシュがあれば通信なし）、タブが非表示の間は行わない
+  - `signImageUrls`（`src/lib/supabase/storage.ts`）を追加し、「ファイルがない」と「問い合わせの失敗」を区別する。`resolveImageUrls` / `getSignedImageUrls` の結果は従来どおり
+- 写真の `next/image` の画像最適化は残した（`unoptimized` にするとサムネイルのない元の写真〔本番で 39 枚中 18 枚程度〕をそのまま読み込み、ADR-0099 で直した遅さに戻るため。ユーザー確認済み）
+- 確認: vitest（全 202 件。追加: `visibility-polling.test.ts` 6 件・`signed-url-cache.test.ts` 8 件）・tsc・eslint・`npm run build`
+
 ## [Unreleased] - 2026-10-12 第21弾（連絡詳細を3秒表示したら該当通知を既読にする）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB のデータ補正あり（`20261012000001`、スキーマ変更なし。本番はユーザーが SQL Editor で適用）。
