@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { verifyAccessToken } from "@/lib/supabase/api-auth";
+import { fetchVerifiedUserId } from "@/lib/supabase/api-auth";
 import {
   getFitnessField,
   isFitnessFieldKey,
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     }
     const token = authHeader.slice(7);
 
-    const userId = await verifyAccessToken(
+    const userId = await fetchVerifiedUserId(
       createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,

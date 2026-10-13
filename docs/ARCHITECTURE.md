@@ -121,7 +121,7 @@ youth-baseball-app/
 │   │   │   ├── my-data.ts       # 自分のデータ（getAuthUser〔getClaims〕・getMyProfile・getMyChildLinks と invalidateMyProfile / invalidateMyChildren。ログアウト・ユーザー切り替えで破棄。ADR-0104）
 │   │   │   ├── current-team.ts  # アプリで1つの所属チームのストアと refreshCurrentTeam（チーム設定・権限の変更のあとに呼ぶ）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
-│   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（verifyAccessToken〔getClaims〕/ requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
+│   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（fetchVerifiedUserId〔getUser〕/ verifyAccessToken〔getClaims〕/ requireTeamAdmin / resolveRequester〔getUser〕/ resolveRequesterForRead〔getClaims〕/ isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定。選手・保護者・表示名の API が成功したら my-data のキャッシュを捨てる）
 │   │   │   ├── public-game.ts   # 公開試合のデータ取得 getPublicGameData（すべて service role。公開の条件・選手名・個人成績の設定をサーバー側で判定し、使う列だけを返す。公開試合 API・結果ページ・ライブ速報の OGP で共用。サーバーサイド専用、ADR-0079 / ADR-0080）
 │   │   │   ├── public-team.ts   # チーム公開ページのデータ取得 getPublicTeamData（service role。チーム名・地域・ロゴと公開・終了の試合一覧のみ。公開チーム API とページで共用。サーバーサイド専用、ADR-0080）
@@ -1294,7 +1294,7 @@ DB 側の表記ゆれ解消:
 |---------|-------|
 | 認証 | Supabase Auth（JWT）。クライアント側は `NEXT_PUBLIC_SUPABASE_ANON_KEY` を使用 |
 | 認可（DB） | PostgreSQL RLS（Row Level Security）。全テーブルに必須設定。`team_id` による行レベル分離 |
-| 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証。リクエスタは Authorization ヘッダのトークンを `verifyAccessToken`（`getClaims(token)`。ES256 の署名・有効期限・`role = authenticated` を検証）で解決する。パスワード・メールアドレスの変更（`/api/auth/update-credentials`）とログイン（`/api/auth/email`）は `getUser(token)` でセッションが有効なことまで確かめる（ADR-0104） |
+| 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証。リクエスタは Authorization ヘッダのトークンで解決する。service_role で書き込み・削除を行う API（`resolveRequester`・`requireTeamAdmin`・`requireMemberManager` を使うもの、`/api/teams/join`・`/api/users/children`・`/api/notifications/line`・`/api/players/fitness/bulk`・`/api/inter-team/calendar`）と、パスワード・メールアドレスの変更（`/api/auth/update-credentials`）・ログイン（`/api/auth/email`）は `getUser(token)`（`fetchVerifiedUserId`）でセッションが有効なことまで確かめる。読み取りだけの API（`/api/scorebook/analyze`・`/api/teams/search`・`/api/teams/basic-info`・`GET /api/teams/players`）は `verifyAccessToken` / `resolveRequesterForRead`（`getClaims(token)`。ES256 の署名・有効期限・`role = authenticated` を検証）（ADR-0104） |
 | 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御。ナビゲーション（PC サイドバーの `SIDEBAR_ITEMS`〔`src/app/(main)/layout.tsx`〕とモバイルのメニューの `MENU_ITEMS`〔`src/app/(main)/menu/page.tsx`〕）の表示条件は、同じ `usePermission` の関数・`roles.ts` の定数で判定して一致させる。サイドバーは `requiredPermissions`（権限グループの一覧。`hasPermission` で判定）と `visible`（`usePermission` の関数を使う条件）を持ち、両方を指定した項目は両方を満たすときだけ表示する（ADR-0058）。表示の出し分けは導線の整理であり、各ページのガードと RLS が本来の防御。`usePermission` はチーム内の権限判定専用で、全チーム横断のサイト管理者（ショップの商品管理）は `useSiteAdmin`（`src/hooks/useSiteAdmin.ts`。DB 関数 `is_site_admin()` を RPC で呼び、RLS と同じ条件で判定。判定中は `isLoading`、失敗時は false〔fail-closed〕。判定はマウント時に1回）で判定する（ADR-0070） |
 | 認可（RLS・自己参照回避） | `team_members` のように「自テーブルへの所属」を条件にする RLS は、自己参照サブクエリ（`team_id IN (SELECT ... FROM team_members ...)`）を直接書くと Postgres が無限再帰（42P17）と判定し適用できない場合がある。`get_my_team_ids()`（SECURITY DEFINER・`uuid[]` 戻り・`= ANY (...)` で比較）のように、対象テーブルを読む処理を関数に閉じ込めてポリシーからは関数呼び出しのみにする回避パターンを採用する（ADR-0031） |
 

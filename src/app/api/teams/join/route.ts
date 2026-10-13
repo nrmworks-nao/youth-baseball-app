@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { findTeamByValidInviteCode, verifyAccessToken } from "@/lib/supabase/api-auth";
+import { findTeamByValidInviteCode, fetchVerifiedUserId } from "@/lib/supabase/api-auth";
 import { normalizePosition } from "@/lib/utils/player-options";
 import type { RejoinedTeamMember, TeamMemberRejoinSnapshot } from "@/types";
 
@@ -176,7 +176,7 @@ export async function POST(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    const authUserId = await fetchVerifiedUserId(supabaseAdmin, token);
     if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },

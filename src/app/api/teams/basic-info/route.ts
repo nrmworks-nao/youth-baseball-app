@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   createAdminClient,
   jsonError,
-  resolveRequester,
+  resolveRequesterForRead,
 } from "@/lib/supabase/api-auth";
 import { TEAM_BASIC_INFO_MAX_IDS } from "@/lib/constants/team-search";
 import type { TeamBasicInfo } from "@/types";
@@ -36,7 +36,7 @@ function isStringArray(value: unknown): value is string[] {
 export async function POST(req: Request) {
   try {
     const admin = createAdminClient();
-    const userId = await resolveRequester(admin, req);
+    const userId = await resolveRequesterForRead(admin, req);
     if (!userId) return jsonError("認証が必要です", 401);
 
     let body: unknown;

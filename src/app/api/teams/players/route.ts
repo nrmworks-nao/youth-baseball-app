@@ -6,7 +6,7 @@ import {
   isActiveTeamMember,
   jsonError,
   requireTeamAdmin,
-  resolveRequester,
+  resolveRequesterForRead,
 } from "@/lib/supabase/api-auth";
 import {
   BATTING_VALUES,
@@ -190,7 +190,7 @@ async function authorizePlayerListAccess(
   teamId: string,
   inviteCode: string | null
 ): Promise<PlayerListAccess> {
-  const userId = await resolveRequester(supabaseAdmin, req);
+  const userId = await resolveRequesterForRead(supabaseAdmin, req);
   if (userId && (await isActiveTeamMember(supabaseAdmin, userId, teamId))) {
     return "member";
   }

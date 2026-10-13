@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-13 第24弾（service_role で書き込む API の本人確認を getUser に戻す）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB の変更なし。
+
+### Changed
+
+- **service_role で書き込み・削除を行う API Route は `getUser(token)` で本人を確かめる**（ADR-0104 の決定 2 を改訂）: service_role は RLS を通らないため、ログアウト済みのセッション・削除されたユーザーのトークンを有効期限内でも弾けるようにした
+  - `getUser` に戻したもの: `resolveRequester`（`/api/push/subscribe`・`/api/push/unsubscribe`・`/api/push/send`〔解除済み購読の削除〕・`/api/teams/leave`・`/api/teams/members/profile`、`requireTeamAdmin` 経由の `/api/teams/players` の POST / PUT / DELETE・`/api/teams/players/guardians`、`requireMemberManager` 経由の `/api/teams/members/approve`・`/reject`・`/display-name`）、`/api/teams/join`・`/api/users/children`・`/api/notifications/line`・`/api/players/fitness/bulk`・`/api/inter-team/calendar`（`src/lib/supabase/api-auth.ts` の `fetchVerifiedUserId`）
+  - `getClaims` のままのもの（読み取りだけ）: `/api/scorebook/analyze`（`verifyAccessToken`）、`/api/teams/search`・`/api/teams/basic-info`・`GET /api/teams/players`（新設の `resolveRequesterForRead`）
+  - 画面表示の Supabase へのリクエスト数（第23弾の表）は変わらない（API Route はサーバーからの呼び出しで、上の計測には含まれない）
+
+---
+
 ## [Unreleased] - 2026-10-13 第23弾（Supabase のログ量削減: 自分のデータの使い回し・getClaims・画面ごとの重複取得の解消）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB の変更なし。

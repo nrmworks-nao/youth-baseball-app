@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
-import { verifyAccessToken } from "@/lib/supabase/api-auth";
+import { fetchVerifiedUserId } from "@/lib/supabase/api-auth";
 import {
   sendGroupNotification,
   formatPostNotification,
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 認証ユーザーの取得
-    const callerUserId = await verifyAccessToken(supabase, token);
+    const callerUserId = await fetchVerifiedUserId(supabase, token);
     if (!callerUserId) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }

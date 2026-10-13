@@ -36,7 +36,8 @@ export type AuthResult =
  * 署名と有効期限を検証する。このプロジェクトの JWT は ES256（非対称鍵）で署名されており、公開鍵（JWKS）は
  * サーバーのメモリに 10 分キャッシュされるので、通常は認証サーバーへ問い合わせない。
  * 検証の基準は RLS（PostgREST の JWT 検証）と同じ（ログアウト済みのトークンも有効期限内は通る）。
- * パスワード・メールアドレスの変更など、セッションが今も有効なことまで確かめたい処理では getUser を使う。
+ * service_role で書き込み・削除を行う API と、パスワード・メールアドレスの変更など、セッションが今も
+ * 有効なことまで確かめたい処理では fetchVerifiedUserId（getUser）を使う。
  */
 export async function verifyAccessToken(
   client: SupabaseClient,
@@ -51,12 +52,51 @@ export async function verifyAccessToken(
   }
 }
 
-/** Authorization ヘッダのトークンからユーザーIDを解決する */
+/**
+ * アクセストークンのユーザーを Supabase Auth（/auth/v1/user）に問い合わせて確かめ、ユーザー ID を返す
+ * （無効なら null）。
+ *
+ * service_role は RLS を通らないため、service_role で書き込み・削除を行う API はこちらを使う。
+ * 署名と有効期限だけでなく、ログアウト済みのセッション・削除されたユーザーのトークンも弾ける。
+ */
+export async function fetchVerifiedUserId(
+  client: SupabaseClient,
+  token: string
+): Promise<string | null> {
+  const {
+    data: { user },
+    error,
+  } = await client.auth.getUser(token);
+  if (error || !user) return null;
+  return user.id;
+}
+
+function bearerToken(req: Request): string | null {
+  return req.headers.get("authorization")?.replace("Bearer ", "") || null;
+}
+
+/**
+ * Authorization ヘッダのトークンからユーザーIDを解決する（getUser で確かめる）。
+ * service_role で書き込み・削除を行う API で使う。
+ */
 export async function resolveRequester(
   supabaseAdmin: SupabaseClient,
   req: Request
 ): Promise<string | null> {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
+  const token = bearerToken(req);
+  if (!token) return null;
+  return fetchVerifiedUserId(supabaseAdmin, token);
+}
+
+/**
+ * Authorization ヘッダのトークンからユーザーIDを解決する（getClaims で署名と有効期限を確かめる）。
+ * 読み取りだけの API で使う。書き込み・削除を行う API では resolveRequester を使うこと。
+ */
+export async function resolveRequesterForRead(
+  supabaseAdmin: SupabaseClient,
+  req: Request
+): Promise<string | null> {
+  const token = bearerToken(req);
   if (!token) return null;
   return verifyAccessToken(supabaseAdmin, token);
 }

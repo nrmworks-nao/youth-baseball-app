@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { verifyAccessToken } from "@/lib/supabase/api-auth";
+import { fetchVerifiedUserId } from "@/lib/supabase/api-auth";
 import { normalizePosition, parseOptionalSex } from "@/lib/utils/player-options";
 
 /**
@@ -99,7 +99,7 @@ export async function POST(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    const authUserId = await fetchVerifiedUserId(supabaseAdmin, token);
     if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },
@@ -277,7 +277,7 @@ export async function PUT(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    const authUserId = await fetchVerifiedUserId(supabaseAdmin, token);
     if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },

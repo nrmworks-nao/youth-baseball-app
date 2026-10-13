@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   createAdminClient,
   jsonError,
-  resolveRequester,
+  resolveRequesterForRead,
 } from "@/lib/supabase/api-auth";
 import {
   TEAM_SEARCH_FILTER_MAX_LENGTH,
@@ -75,7 +75,7 @@ function toResult(row: DirectoryRow): TeamSearchResult {
 export async function GET(req: Request) {
   try {
     const admin = createAdminClient();
-    const userId = await resolveRequester(admin, req);
+    const userId = await resolveRequesterForRead(admin, req);
     if (!userId) return jsonError("認証が必要です", 401);
 
     const params = new URL(req.url).searchParams;
