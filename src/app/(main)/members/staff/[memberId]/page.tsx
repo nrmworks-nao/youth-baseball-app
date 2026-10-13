@@ -12,6 +12,7 @@ import { getRoleLabel } from "@/lib/utils/roles";
 import { PROFILE_FIELD_MAX_LENGTH } from "@/lib/utils/member-profile";
 import { updateStaffProfile } from "@/lib/supabase/queries/members";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import type { TeamMember, User } from "@/types";
 
 export default function StaffDetailPage() {
@@ -36,7 +37,7 @@ export default function StaffDetailPage() {
     setError(null);
     try {
       // 現在のユーザーを取得
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getAuthUser();
       setCurrentUserId(authUser?.id ?? null);
 
       // team_membersからメンバー情報取得

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getMyInvoices, getMyPayments } from "@/lib/supabase/queries/accounting";
 import { formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Invoice, Payment } from "@/types";
@@ -41,7 +41,7 @@ export default function MyPaymentsPage() {
 
     const load = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) {
           setIsLoading(false);
           return;

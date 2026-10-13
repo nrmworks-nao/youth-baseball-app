@@ -21,7 +21,7 @@ import {
 } from "@/lib/supabase/queries/inter-team";
 import { TeamNamesWarning } from "@/components/features/inter-team/team-names-warning";
 import { TEAM_NAME_UNAVAILABLE_LABEL } from "@/lib/constants/team-search";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { InterTeamMessage, TeamSearchResult } from "@/types";
 
@@ -201,7 +201,7 @@ function TeamMessagesContent() {
     if (!currentTeam || !toTeamId.trim() || !subject.trim() || !body.trim()) return;
     setIsSending(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       await sendInterTeamMessage({
         from_team_id: currentTeam.id,
@@ -227,7 +227,7 @@ function TeamMessagesContent() {
     if (!currentTeam || !selectedThread || !replyBody.trim()) return;
     setIsSending(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       const toTeamId = selectedThread.from_team_id === currentTeam.id
         ? selectedThread.to_team_id

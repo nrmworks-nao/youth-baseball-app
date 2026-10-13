@@ -11,7 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getTeamMembers } from "@/lib/supabase/queries/members";
 import { createInvoice, getFeeSettings } from "@/lib/supabase/queries/accounting";
 import { sendNotification } from "@/lib/notifications/send";
@@ -106,7 +106,7 @@ export default function CreateInvoicePage() {
     if (!currentTeam || targetCount === 0) return;
     setSubmitting(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
 
       const invoiceItems = items.length > 0

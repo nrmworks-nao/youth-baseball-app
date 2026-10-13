@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getAlbums,
   createAlbum,
@@ -184,9 +185,7 @@ export default function AlbumUploadPage() {
     setUploadProgress(0);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       // 新規アルバム作成 or 既存アルバム使用

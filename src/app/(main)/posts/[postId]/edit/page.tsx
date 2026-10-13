@@ -12,13 +12,13 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getPost, updatePost } from "@/lib/supabase/queries/posts";
-import { getProfile } from "@/lib/supabase/queries/users";
 import { formatPostShareText } from "@/lib/line/share";
 import { LineShareDialog } from "@/components/features/share/line-share-dialog";
 import { sendPushNotification } from "@/lib/notifications/push";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser, getMyProfile } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
 import { getPostAuthorName, getSelectablePostCategories } from "@/lib/utils/post-category";
@@ -63,7 +63,7 @@ export default function EditPostPage() {
       setIsLoading(true);
       setError(null);
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) throw new Error("ログインが必要です");
 
         const postData = await getPost(postId);
@@ -105,7 +105,7 @@ export default function EditPostPage() {
 
     setIsUploading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       const newUrls: string[] = [];
@@ -163,12 +163,12 @@ export default function EditPostPage() {
       }
 
       // 更新者名は表示名（取得に失敗しても共有ダイアログは出す。
-      // getProfile が失敗した場合は認証情報の表示名で代用する）
+      // getMyProfile が失敗した場合は認証情報の表示名で代用する）
       let editorName = "";
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        editorName = user?.user_metadata?.display_name ?? "";
-        if (user) editorName = (await getProfile(user.id)).display_name || editorName;
+        const user = await getAuthUser();
+        editorName = user?.displayName ?? "";
+        if (user) editorName = (await getMyProfile(user.id)).display_name || editorName;
       } catch {
         // 取得できた範囲の表示名のまま共有する
       }

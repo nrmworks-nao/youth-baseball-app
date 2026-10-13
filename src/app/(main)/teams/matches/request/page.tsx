@@ -17,7 +17,7 @@ import {
   getTeamBasicInfo,
   createMatchRequest,
 } from "@/lib/supabase/queries/inter-team";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { TeamBasicInfo } from "@/types";
 
@@ -119,7 +119,7 @@ function MatchRequestContent() {
 
     setIsSending(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       await createMatchRequest({
         from_team_id: currentTeam.id,

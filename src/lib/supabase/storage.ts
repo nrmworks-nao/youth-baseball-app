@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
+import { invalidateMyChildren } from "@/lib/supabase/my-data";
 import { computeCardImageSize } from "@/lib/utils/card-image-resize";
 import type { SignImageUrlsResult } from "@/lib/supabase/signed-url-cache";
 import {
@@ -328,6 +329,8 @@ export async function uploadPlayerPhoto(
     .eq("id", playerId);
 
   if (updateError) throw updateError;
+  // 自分の子供の選手情報（写真）を共有キャッシュから捨てる
+  invalidateMyChildren();
 
   return urlWithCacheBust;
 }
@@ -453,6 +456,8 @@ export async function uploadPlayerCardImage(
     .eq("id", playerId);
 
   if (updateError) throw updateError;
+  // 自分の子供の選手情報（写真）を共有キャッシュから捨てる
+  invalidateMyChildren();
 
   return urlWithCacheBust;
 }

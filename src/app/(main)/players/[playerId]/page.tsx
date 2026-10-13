@@ -11,6 +11,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getPlayer,
   getPlayerAllStats,
@@ -129,9 +130,7 @@ export default function PlayerDashboardPage() {
 
   const loadData = async () => {
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) {
         setError("ログインが必要です");
         setIsLoading(false);
@@ -223,9 +222,7 @@ export default function PlayerDashboardPage() {
     let cancelled = false;
     const loadAccess = async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) return;
         const access = await getMyPlayerTaskAccess(user.id, playerId, playerTeamId);
         if (!cancelled) setTaskAccess(access);

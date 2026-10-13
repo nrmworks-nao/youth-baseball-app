@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import type { Album, AlbumPhoto, PhotoReport, PhotoReportStatus } from "@/types";
 
 /** Storage list の1回あたりの最大取得件数 */
@@ -311,9 +312,7 @@ export async function reportPhoto(
     throw new Error("写真の所属チームが一致しません");
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) throw new Error("ログインが必要です");
 
   const { data, error } = await supabase
@@ -395,9 +394,7 @@ export async function resolvePhotoReport(
   reportId: string,
   action: "resolved_deleted" | "resolved_dismissed"
 ) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) throw new Error("ログインが必要です");
 
   const { data: report, error: reportError } = await supabase

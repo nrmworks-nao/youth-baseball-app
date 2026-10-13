@@ -13,7 +13,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useLineupEditor } from "@/hooks/useLineupEditor";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { createGame, upsertGameLineup } from "@/lib/supabase/queries/games";
 import { POSITIONS, formatPositionLabel } from "@/lib/constants/baseball";
@@ -143,9 +143,7 @@ export default function GameCreatePage() {
     setIsSaving(true);
     setError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) {
         setError("ログインが必要です");
         setIsSaving(false);

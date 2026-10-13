@@ -13,6 +13,13 @@ import { MemberLoginNotice } from "@/components/features/auth/member-login-notic
 import { NextLoginGuide } from "@/components/features/auth/next-login-guide";
 import { PendingApprovalNotice } from "@/components/features/auth/pending-approval-notice";
 import { supabase } from "@/lib/supabase/client";
+import { refreshCurrentTeam } from "@/lib/supabase/current-team";
+import {
+  getAuthUser,
+  getMyProfile,
+  invalidateMyChildren,
+  invalidateMyProfile,
+} from "@/lib/supabase/my-data";
 import { getEmailLoginErrorMessage } from "@/lib/utils/auth-errors";
 import { fetchTeamByInviteCode } from "@/lib/supabase/queries/teams";
 import { uploadPlayerPhoto, ACCEPTED_TYPES } from "@/lib/supabase/storage";
@@ -174,9 +181,7 @@ export default function InvitePage() {
         setTeam(teamData);
 
         // ログイン状態チェック
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (user) {
           setIsLoggedIn(true);
           setUserId(user.id);
@@ -220,12 +225,8 @@ export default function InvitePage() {
             return;
           }
 
-          // ユーザー情報を取得して参加フォームのデフォルト値を設定
-          const { data: userData } = await supabase
-            .from("users")
-            .select("display_name, phone")
-            .eq("id", user.id)
-            .single();
+          // ユーザー情報を取得して参加フォームのデフォルト値を設定（ヘッダーなどと共有する取得結果）
+          const userData = await getMyProfile(user.id).catch(() => null);
           if (userData) {
             setDisplayName(userData.display_name || "");
             setPhone(userData.phone || "");
@@ -393,13 +394,14 @@ export default function InvitePage() {
 
     for (const player of playersToCheck) {
       if (!player.number) continue;
-      const { data } = await supabase
+      // 有無だけ分かればよいので、行は取得せず件数だけ数える
+      const { count } = await supabase
         .from("players")
-        .select("id")
+        .select("id", { count: "exact", head: true })
         .eq("team_id", team.id)
         .eq("number", parseInt(player.number))
         .eq("is_active", true);
-      if (data && data.length > 0) {
+      if ((count ?? 0) > 0) {
         dups.add(parseInt(player.number));
       }
     }
@@ -497,6 +499,12 @@ export default function InvitePage() {
         setIsSubmitting(false);
         return;
       }
+
+      // 共有している子供・プロフィール（参加フォームの名前・電話番号）・所属チームの取得結果を捨てる
+      // （ホームへ進んだときに新しいチームを出す。承認待ちは在籍中のチームが増えないので所属チームは取り直さない）
+      invalidateMyChildren();
+      invalidateMyProfile();
+      if (data.isActive) refreshCurrentTeam();
 
       // 写真アップロード（新規選手のみ、playerIds順に対応）
       if (data.playerIds && data.playerIds.length > 0) {

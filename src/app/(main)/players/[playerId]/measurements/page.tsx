@@ -20,7 +20,7 @@ import {
 import { RecordHistoryRow } from "@/components/features/measurements/record-history-row";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getPlayerMeasurements,
   getPlayerTeamId,
@@ -65,9 +65,7 @@ export default function MeasurementsPage() {
     if (teamLoading || !currentTeam) return;
     const load = async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) {
           setError("ログインが必要です");
           setIsLoading(false);
@@ -142,9 +140,7 @@ export default function MeasurementsPage() {
       if (form.mode === "edit") {
         await updatePlayerMeasurement(form.record.id, values);
       } else {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) throw new Error(LOGIN_REQUIRED_MESSAGE);
         await createPlayerMeasurement({
           team_id: currentTeam.id,

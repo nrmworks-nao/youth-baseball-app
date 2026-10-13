@@ -8,9 +8,10 @@ import type { Team, TeamWithRole } from "@/types";
  *
  * - 問い合わせは同時に1つだけ（使う部品が何個あっても共有する）
  * - 取得済みの結果がある部品は、mount した時点で結果を使える（isLoading は false のまま）
- * - 画面の移動などで新しい部品が mount したとき、前回の取得から REVALIDATE_AFTER_MS 以上たっていれば
- *   裏で取り直す（表示は止めない）。以前の「ページを開くたびに取り直す」のと同じ鮮度を保つ
- * - チーム設定・権限の変更のあとは refresh() で取り直す
+ * - ログイン中は 1 回の取得結果を使い回す（画面の移動のたびには取り直さない。Supabase へのリクエスト削減）。
+ *   ほかの人による変更（監督が自分の役割を変えたなど）を長く残さないよう、前回の取得から
+ *   REVALIDATE_AFTER_MS 以上たってから部品が mount したときだけ裏で取り直す（表示は止めない）
+ * - チームへの参加・退団・役割変更・チーム設定の変更のあとは refresh() で取り直す
  * - 取り直した結果が同じなら、teams / currentTeam / currentMembership の参照を変えない
  *   （currentTeam を依存に持つページの読み込みを二重に走らせない）
  * - ログアウト・別のユーザーでのログインで、前のユーザーの結果を消して取り直す
@@ -57,8 +58,8 @@ export const INITIAL_CURRENT_TEAM_SNAPSHOT: CurrentTeamSnapshot = {
   isLoading: true,
 };
 
-/** 前回の取得からこの時間以上たっていれば、部品の mount 時に裏で取り直す（最初の表示で同時に mount する部品の分はまとめる） */
-export const REVALIDATE_AFTER_MS = 2000;
+/** 前回の取得からこの時間以上たっていれば、部品の mount 時に裏で取り直す（それまでは取得結果を使い回す） */
+export const REVALIDATE_AFTER_MS = 30 * 60 * 1000;
 /** セッション未確立時の再試行回数（ページリロード直後にセッション復元が間に合わないタイミング対策） */
 export const NO_SESSION_MAX_RETRIES = 3;
 /** チーム作成直後に所属が反映されるまでの再試行回数 */

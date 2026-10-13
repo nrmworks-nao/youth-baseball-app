@@ -20,7 +20,7 @@ import { TaskCard } from "@/components/features/player-tasks/task-card";
 import { CharCounter } from "@/components/features/player-tasks/char-counter";
 import { usePermission } from "@/hooks/usePermission";
 import { useSiteAdmin } from "@/hooks/useSiteAdmin";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getPlayer } from "@/lib/supabase/queries/players";
 import { isOpenPlayerTask } from "@/lib/utils/player-task-status";
 import {
@@ -115,9 +115,7 @@ export default function PlayerTasksPage() {
     let cancelled = false;
     const load = async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) {
           if (!cancelled) setPageError("ログインが必要です");
           return;

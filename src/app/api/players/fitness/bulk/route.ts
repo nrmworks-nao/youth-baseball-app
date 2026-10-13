@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { verifyAccessToken } from "@/lib/supabase/api-auth";
 import {
   getFitnessField,
   isFitnessFieldKey,
@@ -110,15 +111,15 @@ export async function POST(request: NextRequest) {
     }
     const token = authHeader.slice(7);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    ).auth.getUser(token);
-
-    if (authError || !user) {
+    const userId = await verifyAccessToken(
+      createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        { auth: { autoRefreshToken: false, persistSession: false } }
+      ),
+      token
+    );
+    if (!userId) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }
 
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest) {
       .from("team_members")
       .select("permission_group, is_admin")
       .eq("team_id", teamId)
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .eq("is_active", true)
       .single();
 
@@ -172,7 +173,7 @@ export async function POST(request: NextRequest) {
       player_id: entry.playerId,
       measured_at: measuredAt,
       [field]: entry.value,
-      recorded_by: user.id,
+      recorded_by: userId,
     }));
 
     const { error: upsertError } = await supabase

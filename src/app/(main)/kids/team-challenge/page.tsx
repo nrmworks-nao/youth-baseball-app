@@ -13,7 +13,7 @@ import {
   updateTeamChallenge,
   deleteTeamChallenge,
 } from "@/lib/supabase/queries/kids";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { TeamChallenge } from "@/types";
 
@@ -110,9 +110,7 @@ export default function TeamChallengePage() {
           prev.map((c) => (c.id === updated.id ? updated : c))
         );
       } else {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) {
           setError("ログインが必要です");
           return;

@@ -11,7 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { useSiteAdmin } from "@/hooks/useSiteAdmin";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getShopCategories, getShopProducts, getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
 import { createProductRequest } from "@/lib/supabase/queries/product-requests";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -139,9 +139,7 @@ export default function ShopPage() {
     setIsSubmittingRequest(true);
     setRequestSubmitError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       await createProductRequest({
         team_id: currentTeam.id,

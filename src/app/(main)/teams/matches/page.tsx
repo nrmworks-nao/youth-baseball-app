@@ -17,7 +17,7 @@ import {
 } from "@/lib/supabase/queries/inter-team";
 import { TeamNamesWarning } from "@/components/features/inter-team/team-names-warning";
 import { TEAM_NAME_UNAVAILABLE_LABEL } from "@/lib/constants/team-search";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { MatchRequest, MatchRequestDate } from "@/types";
 
@@ -83,7 +83,7 @@ export default function MatchesPage() {
 
   const handleRespond = async (requestId: string, status: string, selectedDateId?: string) => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       await updateMatchRequestStatus(requestId, status, user.id, selectedDateId);
       await fetchData();

@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { invalidateMyChildren, invalidateMyProfile } from "@/lib/supabase/my-data";
 
 export type ApiMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -44,5 +45,16 @@ export async function callApi(
         : fallbackMessage;
     throw new Error(message);
   }
+  invalidateMyDataAfter(path);
   return data;
+}
+
+/**
+ * 変更系 API が成功したら、共有している自分のデータ（my-data.ts）のうち影響するものを捨てる。
+ * 選手・保護者の紐づけ（/api/teams/players・/api/teams/players/guardians）は自分の子供が変わりうる。
+ * メンバーの表示名（/api/teams/members/display-name）は自分の名前の場合がある。
+ */
+function invalidateMyDataAfter(path: string): void {
+  if (path.startsWith("/api/teams/players")) invalidateMyChildren();
+  if (path.startsWith("/api/teams/members/display-name")) invalidateMyProfile();
 }

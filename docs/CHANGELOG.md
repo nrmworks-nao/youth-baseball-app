@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-13 第23弾（Supabase のログ量削減: 自分のデータの使い回し・getClaims・画面ごとの重複取得の解消）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB の変更なし。
+
+### Changed
+
+- **ユーザー ID は getClaims で得る**（ADR-0104）: クライアントの `supabase.auth.getUser()`（ページごとに `/auth/v1/user` へ問い合わせていた）を `getAuthUser()`（`src/lib/supabase/my-data.ts`。JWT〔ES256〕の署名と有効期限をローカルで検証、同時の呼び出しは 1 回にまとめる）に置き換えた（約 40 ページ・部品）。マイページのログイン設定（最新のメール・パスワードの設定状態）は `getUser()` のまま
+  - API Route: `resolveRequester` と `/api/teams/join`・`/api/users/children`・`/api/notifications/line`・`/api/players/fitness/bulk`・`/api/scorebook/analyze`・`/api/inter-team/calendar` は `verifyAccessToken`（`src/lib/supabase/api-auth.ts`。`getClaims(token)`、`role = authenticated` のみ）。`/api/auth/update-credentials`・`/api/auth/email` は `getUser` のまま
+- **所属チーム（team_members）はログイン中は取り直さない**: 共有ストア（`current-team-store.ts`）の mount 時の取り直しを「2 秒たっていれば」→「30 分たっていれば」にした。参加（招待ページで承認不要のチームに参加したとき `refreshCurrentTeam()` を追加）・退団・役割変更・チーム設定の変更のあとは従来どおり取り直す。マイページの所属チーム一覧もこのストアを使う（`getMyTeamsWithRole` を削除）
+- **自分の子供（user_children）・プロフィール（users）を共有する**（`src/lib/supabase/my-data.ts`・`session-cache.ts`）: 子供は全チーム分を `players(*)`・チーム名つきで 1 回取得し、`getMyChildren`（players.ts / events.ts）・`getMyAllChildren`・`getMyChildPlayerIds`・`getFamilyGuardians`・`getMyPlayerTaskAccess`・ホームのマイチャレンジで使う。プロフィールはヘッダーの表示名・マイページ・連絡の作成／編集の投稿者名・招待ページの初期値で使う（`getProfile` を削除し `getMyProfile` に）
+  - 捨てて取り直すタイミング: 子供の追加・編集、選手・保護者の紐づけの変更（`callApi` の `/api/teams/players*` 成功時）、選手情報の更新・写真の登録、チームへの参加（子供）／プロフィール・通知設定・LINE 連携の保存、メンバーの表示名変更、チームへの参加（プロフィール。ヘッダーの表示名も取り直す）／ログアウト・別ユーザーでのログイン（すべて）。ほかの人による変更に備え、30 分たった結果は使わない
+- **画面ごとの重複取得をなくした**
+  - ホーム: 未読連絡件数をレイアウト（下部タブのバッジ）の値を Context（`src/hooks/useUnreadPostCount.ts`）で使い、ホームでは取得しない
+  - 未読連絡件数（`getUnreadCount`）: チームの連絡 ID を全部取得してから既読を照会していた（2 回）のを、`posts` に自分の `post_read_status` を左結合して結合先がないものを HEAD + count で数える 1 回にした（60 秒ごとのポーリングも 1 回に）
+  - 予定: `event_attendances` を参加人数・自分の参加・子供の参加で 3 回取得していたのを、`getCalendarAttendance` の 1 回にした（自分・子供の参加は同じ行から `summarizeCalendarAttendance`〔`src/lib/utils/calendar-attendance.ts`〕で求める。`getEventAttendanceCounts`・`getMyAttendingEventIds`・`getChildrenAttendingEventIds` を置き換え）
+  - 連絡詳細: いいねの件数（HEAD）といいね済みの確認を `getReactionSummary` の 1 回にした
+  - 背番号の重複チェック（`checkDuplicateNumber`・招待ページ）は行を取得せず HEAD + count
+- 写真の画像最適化（next/image）は変えていない
+- **リクエスト数**（ローカルの `next start` から本番 DB、Playwright でブラウザの Supabase へのリクエスト〔REST・Auth・Storage の画像〕を数えた。テスト用チーム。メンバー画面は選手の写真〔サムネイル〕18 枚を含む）
+
+  | 画面 | 保護者 変更前 → 後（開き直し） | 監督 変更前 → 後（開き直し） | 保護者 変更前 → 後（画面の移動） | 監督 変更前 → 後（画面の移動） |
+  |------|------|------|------|------|
+  | ホーム | 16 → 13 | 15 → 12 | 16 → 13（最初の表示） | 15 → 12（最初の表示） |
+  | 連絡一覧 | 10 → 9 | 10 → 9 | 6 → 4 | 6 → 4 |
+  | 連絡詳細 | 12 → 10 | 15 → 15 ※ | 8 → 5 | 11 → 8 |
+  | 予定 | 13 → 9 | 11 → 9 | 9 → 3 | 7 → 3 |
+  | メンバー | 27 → 26 | 27 → 26 | 23 → 22 | 23 → 22 |
+  | ホーム（再訪） | — | — | 12 → 7 | 11 → 6 |
+  | 合計 | 78 → 67 | 78 → 71 | 74 → 54 | 73 → 55 |
+
+  ※ 監督の連絡詳細（開き直し）の変更後には、3 秒表示による通知の既読化（PATCH）とベルの件数の取り直し（HEAD）の 2 件が含まれる（第21弾の機能。変更前の測定では計測時間内に発生しなかった）。開き直しでは `/auth/v1/user` の代わりにタブごとに 10 分に 1 回まで `/auth/v1/.well-known/jwks.json` を取得する
+- 確認: vitest（全 217 件。追加: `session-cache.test.ts` 6 件・`auth-claims.test.ts` 5 件・`calendar-attendance.test.ts` 4 件。`current-team-store.test.ts` の取り直しのテストを 30 分に合わせて変更）・tsc・eslint・`npm run build`。変更前後のビルドで 7 画面（上の 5 画面とマイページ・予定の詳細。予定は「自分」「子供」の表示フィルタも）の表示内容が保護者・監督とも同じで、コンソールのエラー・Supabase の 4xx がないことを確認。API は正しいトークンで認可の判定まで進み、署名を改ざんしたトークン・anon キーは 401 になることを確認
+
 ## [Unreleased] - 2026-10-12 第22弾（Supabase のログ量削減: 非表示タブのポーリング停止・署名URLのキャッシュ）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB の変更なし。

@@ -8,6 +8,7 @@ import { ImageCropper } from "@/components/ui/image-cropper";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getPlayerBadges } from "@/lib/supabase/queries/kids";
 import {
   getPlayer,
@@ -99,7 +100,7 @@ export default function PlayerCardPage() {
       setFitnessRecords(fitnessData);
 
       // 編集権限チェック
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (user) {
         const { data: myMember } = await supabase
           .from("team_members")

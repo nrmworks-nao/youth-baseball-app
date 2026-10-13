@@ -9,7 +9,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { createAward, getAwards } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { AwardCategory, Player } from "@/types";
 
@@ -87,7 +87,7 @@ export default function CreateAwardPage() {
     if (!category || !selectedPlayerId || !currentTeam) return;
     setSubmitting(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       await createAward({
         team_id: currentTeam.id,
         player_id: selectedPlayerId,

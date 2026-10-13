@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { getMyChildPlayerIds } from "@/lib/supabase/my-data";
 import type {
   KidsBadge,
   PlayerBadge,
@@ -217,15 +218,7 @@ export async function getMyChildrenActiveGoals(
   teamId: string,
   limit = 3
 ): Promise<MyChildGoal[]> {
-  const { data: links, error: linkError } = await supabase
-    .from("user_children")
-    .select("player_id")
-    .eq("user_id", userId)
-    .eq("team_id", teamId);
-  if (linkError) throw linkError;
-  const playerIds = (links ?? [])
-    .map((l: { player_id: string }) => l.player_id)
-    .filter(Boolean);
+  const playerIds = await getMyChildPlayerIds(userId, teamId);
   if (playerIds.length === 0) return [];
 
   const { data, error } = await supabase
@@ -279,21 +272,8 @@ export async function deletePlayerGoal(goalId: string) {
   if (error) throw error;
 }
 
-// 自分が保護者として紐づいている子供の player_id 一覧（チーム指定）
-export async function getMyChildPlayerIds(
-  userId: string,
-  teamId: string
-): Promise<string[]> {
-  const { data, error } = await supabase
-    .from("user_children")
-    .select("player_id")
-    .eq("user_id", userId)
-    .eq("team_id", teamId);
-  if (error) throw error;
-  return (data ?? [])
-    .map((l: { player_id: string }) => l.player_id)
-    .filter(Boolean);
-}
+// 自分が保護者として紐づいている子供の player_id 一覧（チーム指定。画面をまたいで共有する my-data.ts の値）
+export { getMyChildPlayerIds };
 
 export async function getGoalComments(goalId: string) {
   const { data, error } = await supabase

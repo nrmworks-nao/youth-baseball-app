@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getBugReports,
   createBugReport,
@@ -59,9 +59,7 @@ export default function BugsPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
       setReports(await getBugReports(currentTeam.id));

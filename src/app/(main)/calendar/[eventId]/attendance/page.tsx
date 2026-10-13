@@ -19,7 +19,7 @@ import {
   upsertPlayerAttendance,
   upsertUserAttendance,
 } from "@/lib/supabase/queries/events";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
@@ -209,7 +209,7 @@ export default function AttendancePage() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
 

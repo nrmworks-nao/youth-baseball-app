@@ -13,6 +13,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getAlbum,
   getAlbumPhotos,
@@ -77,9 +78,7 @@ export default function AlbumDetailPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
 

@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser, getMyChildLinks } from "@/lib/supabase/my-data";
 import { hasErrorCode } from "@/lib/utils/measurement-errors";
 import { toOpenTaskCountMap } from "@/lib/utils/player-task-status";
 import type {
@@ -73,9 +74,7 @@ type TaskRowWithCommentCount = TaskRow & {
 
 /** ログイン中のユーザー ID（未ログインはエラー） */
 async function requireUserId(): Promise<string> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) throw new Error("ログインが必要です");
   return user.id;
 }
@@ -332,7 +331,7 @@ export async function getMyPlayerTaskAccess(
   playerId: string,
   teamId: string
 ): Promise<PlayerTaskAccess> {
-  const [memberRes, childRes] = await Promise.all([
+  const [memberRes, myChildLinks] = await Promise.all([
     supabase
       .from("team_members")
       .select("permission_group, is_admin")
@@ -340,23 +339,19 @@ export async function getMyPlayerTaskAccess(
       .eq("team_id", teamId)
       .eq("is_active", true)
       .maybeSingle(),
-    supabase
-      .from("user_children")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("player_id", playerId)
-      .eq("team_id", teamId)
-      .limit(1),
+    // 自分の子供は画面をまたいで共有する（my-data.ts）
+    getMyChildLinks(userId),
   ]);
   if (memberRes.error) throw memberRes.error;
-  if (childRes.error) throw childRes.error;
 
   const member = memberRes.data as { permission_group: unknown; is_admin: boolean | null } | null;
   if (!member) return { permissionGroup: null, isAdmin: false, isGuardian: false };
   return {
     permissionGroup: isPermissionGroup(member.permission_group) ? member.permission_group : null,
     isAdmin: member.is_admin === true,
-    isGuardian: (childRes.data ?? []).length > 0,
+    isGuardian: myChildLinks.some(
+      (link) => link.player_id === playerId && link.team_id === teamId
+    ),
   };
 }
 

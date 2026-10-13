@@ -13,11 +13,11 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { createPost } from "@/lib/supabase/queries/posts";
-import { getProfile } from "@/lib/supabase/queries/users";
 import { formatPostShareText } from "@/lib/line/share";
 import { LineShareDialog } from "@/components/features/share/line-share-dialog";
 import { stripExif } from "@/lib/utils/image-resize";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser, getMyProfile } from "@/lib/supabase/my-data";
 import { sendNotification } from "@/lib/notifications/send";
 import { sendPushNotification } from "@/lib/notifications/push";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -63,7 +63,7 @@ export default function CreatePostPage() {
 
     setIsUploading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       const newUrls: string[] = [];
@@ -100,7 +100,7 @@ export default function CreatePostPage() {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       const post = await createPost({
@@ -124,7 +124,7 @@ export default function CreatePostPage() {
         reference_type: "post",
         reference_id: post.id,
         // アプリからの連絡は個人名の代わりに「アプリ」
-        meta: { author_name: getPostAuthorName(category, user.user_metadata?.display_name, "") },
+        meta: { author_name: getPostAuthorName(category, user.displayName, "") },
       });
 
       // Web Push 通知（非同期・失敗許容。投稿者本人には送られない）
@@ -138,10 +138,10 @@ export default function CreatePostPage() {
       });
 
       // 投稿者名は表示名（取得に失敗しても共有ダイアログは出す）。アプリからの連絡は「アプリ」
-      let displayName = user.user_metadata?.display_name ?? "";
+      let displayName = user.displayName ?? "";
       if (!isAppPost(category)) {
         try {
-          displayName = (await getProfile(user.id)).display_name || displayName;
+          displayName = (await getMyProfile(user.id)).display_name || displayName;
         } catch {
           // 認証情報の表示名で代用する
         }

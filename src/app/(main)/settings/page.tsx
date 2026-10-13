@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { refreshCurrentTeam } from "@/lib/supabase/current-team";
 import {
   updateTeam,
@@ -110,9 +111,7 @@ export default function SettingsPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) {
           setError("ログインが必要です");
           setIsLoading(false);

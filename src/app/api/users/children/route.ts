@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { verifyAccessToken } from "@/lib/supabase/api-auth";
 import { normalizePosition, parseOptionalSex } from "@/lib/utils/player-options";
 
 /**
@@ -98,11 +99,8 @@ export async function POST(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authUser) {
+    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },
         { status: 401 }
@@ -110,10 +108,10 @@ export async function POST(req: Request) {
     }
     // userId はセッション由来に一本化。旧クライアントが body で userId を
     // 送ってきた場合は、セッションと一致することを確認する
-    if (bodyUserId && bodyUserId !== authUser.id) {
+    if (bodyUserId && bodyUserId !== authUserId) {
       return NextResponse.json({ error: "権限がありません" }, { status: 403 });
     }
-    const userId = authUser.id;
+    const userId = authUserId;
 
     if (!teamId || (!existingPlayerId && !player?.name?.trim())) {
       return NextResponse.json(
@@ -279,11 +277,8 @@ export async function PUT(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authUser) {
+    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },
         { status: 401 }
@@ -291,10 +286,10 @@ export async function PUT(req: Request) {
     }
     // userId はセッション由来に一本化。旧クライアントが body で userId を
     // 送ってきた場合は、セッションと一致することを確認する
-    if (bodyUserId && bodyUserId !== authUser.id) {
+    if (bodyUserId && bodyUserId !== authUserId) {
       return NextResponse.json({ error: "権限がありません" }, { status: 403 });
     }
-    const userId = authUser.id;
+    const userId = authUserId;
 
     if (!playerId) {
       return NextResponse.json(

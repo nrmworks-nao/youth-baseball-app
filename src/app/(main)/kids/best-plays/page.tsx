@@ -16,7 +16,7 @@ import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { getBestPlays, createBestPlay } from "@/lib/supabase/queries/kids";
 import { getPlayers } from "@/lib/supabase/queries/players";
 import { getGames } from "@/lib/supabase/queries/games";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { BestPlay, Player, Game } from "@/types";
@@ -88,9 +88,7 @@ export default function BestPlaysPage() {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       const selectedGame = games.find((g) => g.id === formGameId);

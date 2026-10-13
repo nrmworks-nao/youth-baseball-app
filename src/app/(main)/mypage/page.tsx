@@ -13,21 +13,17 @@ import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { supabase } from "@/lib/supabase/client";
 import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
+import { getMyAllChildren } from "@/lib/supabase/queries/users";
 import {
-  getProfile,
-  getMyAllChildren,
-  getMyTeamsWithRole,
-} from "@/lib/supabase/queries/users";
+  getMyProfile,
+  invalidateMyChildren,
+  invalidateMyProfile,
+} from "@/lib/supabase/my-data";
 import { initializeLiff, isLiffInitialized } from "@/lib/line/liff";
 import { getRoleLabel } from "@/lib/utils/roles";
 import { hasOwnPassword, isLineDummyEmail } from "@/lib/utils/auth";
 import liff from "@line/liff";
-import type {
-  User,
-  TeamWithRole,
-  ChildWithTeam,
-  NotificationSettings,
-} from "@/types";
+import type { User, ChildWithTeam, NotificationSettings } from "@/types";
 import {
   BATTING_OPTIONS,
   GRADES,
@@ -60,10 +56,10 @@ const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 };
 
 export default function MyPage() {
-  const { currentTeam } = useCurrentTeam();
+  // 所属チームはヘッダーなどと共有している取得結果（useCurrentTeam）を使う
+  const { currentTeam, teams: myTeams } = useCurrentTeam();
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<User | null>(null);
-  const [myTeams, setMyTeams] = useState<TeamWithRole[]>([]);
   const [children, setChildren] = useState<ChildWithTeam[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -139,11 +135,12 @@ export default function MyPage() {
     sex: "",
   });
 
+  // プロフィール・子供は画面をまたいで共有している取得結果（my-data.ts）を使う。
+  // 変更したあとは invalidateMyProfile / invalidateMyChildren で捨ててから呼ぶ
   const fetchData = useCallback(async (uid: string) => {
     try {
-      const [profileData, teamsData, childrenData] = await Promise.all([
-        getProfile(uid),
-        getMyTeamsWithRole(uid),
+      const [profileData, childrenData] = await Promise.all([
+        getMyProfile(uid),
         getMyAllChildren(uid),
       ]);
       setProfile(profileData);
@@ -154,7 +151,6 @@ export default function MyPage() {
         ...DEFAULT_NOTIFICATION_SETTINGS,
         ...(profileData.notification_settings || {}),
       });
-      setMyTeams(teamsData);
       setChildren(childrenData);
     } catch (err) {
       console.error("データ取得エラー:", err);
@@ -203,6 +199,7 @@ export default function MyPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      invalidateMyProfile();
       setProfileMessage({ type: "success", text: "プロフィールを保存しました" });
     } catch (err) {
       setProfileMessage({
@@ -231,6 +228,8 @@ export default function MyPage() {
       if (!res.ok) {
         // 元に戻す
         setNotificationSettings(notificationSettings);
+      } else {
+        invalidateMyProfile();
       }
     } catch {
       setNotificationSettings(notificationSettings);
@@ -343,6 +342,7 @@ export default function MyPage() {
         relationship: "父",
         teamId: "",
       });
+      invalidateMyChildren();
       await fetchData(userId);
     } catch (err) {
       alert(err instanceof Error ? err.message : "追加に失敗しました");
@@ -408,6 +408,7 @@ export default function MyPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setEditingChild(null);
+      invalidateMyChildren();
       await fetchData(userId);
     } catch (err) {
       alert(err instanceof Error ? err.message : "更新に失敗しました");
@@ -452,6 +453,7 @@ export default function MyPage() {
       }
 
       setLinkMessage({ type: "success", text: "LINE連携が完了しました" });
+      invalidateMyProfile();
       await fetchData(userId);
     } catch (err) {
       setLinkMessage({

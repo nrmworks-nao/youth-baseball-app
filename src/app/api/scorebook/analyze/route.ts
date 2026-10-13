@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { verifyAccessToken } from "@/lib/supabase/api-auth";
 import { callGemini, fetchImageAsBase64 } from "@/lib/gemini/client";
 import { buildScorebookPrompt, SCOREBOOK_RESPONSE_SCHEMA } from "@/lib/gemini/scorebook-prompt";
 import type { ScorebookAnalysisResult } from "@/types/scorebook-analysis";
@@ -46,18 +47,21 @@ export async function POST(request: NextRequest) {
     }
     const token = authHeader.slice(7);
 
-    const { data: { user }, error: authError } = await createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    ).auth.getUser(token);
-
-    if (authError || !user) {
+    const userId = await verifyAccessToken(
+      createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        { auth: { autoRefreshToken: false, persistSession: false } }
+      ),
+      token
+    );
+    if (!userId) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }
 
     // レート制限チェック
     const now = Date.now();
-    const rateEntry = rateLimitMap.get(user.id);
+    const rateEntry = rateLimitMap.get(userId);
     if (rateEntry && now < rateEntry.resetAt) {
       if (rateEntry.count >= RATE_LIMIT_MAX) {
         return NextResponse.json(
@@ -67,7 +71,7 @@ export async function POST(request: NextRequest) {
       }
       rateEntry.count++;
     } else {
-      rateLimitMap.set(user.id, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      rateLimitMap.set(userId, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
     }
 
     const supabase = getServiceSupabase();
@@ -77,7 +81,7 @@ export async function POST(request: NextRequest) {
       .from("team_members")
       .select("permission_group")
       .eq("team_id", teamId)
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .eq("is_active", true)
       .single();
 

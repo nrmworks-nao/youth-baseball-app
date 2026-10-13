@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
+import { verifyAccessToken } from "@/lib/supabase/api-auth";
 import { buildJstTimestamp } from "@/lib/utils/datetime";
 
 /**
@@ -42,11 +43,8 @@ export async function POST(request: NextRequest) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const {
-      data: { user: callerUser },
-      error: authError,
-    } = await supabase.auth.getUser(token);
-    if (authError || !callerUser) {
+    const callerUserId = await verifyAccessToken(supabase, token);
+    if (!callerUserId) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }
 
@@ -77,7 +75,7 @@ export async function POST(request: NextRequest) {
       .from("team_members")
       .select("id, permission_group, is_admin")
       .eq("team_id", matchRequest.to_team_id)
-      .eq("user_id", callerUser.id)
+      .eq("user_id", callerUserId)
       .eq("is_active", true)
       .single();
     const membership = membershipData as {
@@ -162,7 +160,7 @@ export async function POST(request: NextRequest) {
         location: matchRequest.preferred_venue ?? null,
         start_at: startAt,
         end_at: endAt,
-        created_by: callerUser.id,
+        created_by: callerUserId,
       },
     ];
 

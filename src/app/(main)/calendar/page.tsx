@@ -10,13 +10,11 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getEvents,
-  getEventAttendanceCounts,
+  getCalendarAttendance,
   getMyChildren,
-  getMyAttendingEventIds,
-  getChildrenAttendingEventIds,
   type EventAttendanceCounts,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -147,9 +145,7 @@ function CalendarPageInner() {
     setIsLoading(true);
     setError(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       const [data, children] = await Promise.all([
@@ -162,14 +158,14 @@ function CalendarPageInner() {
         .filter((id): id is string => id !== null);
       setHasChildren(childPlayerIds.length > 0);
 
-      // 参加人数と、表示フィルタ用の「参加」イベント ID を一括取得
-      const [counts, mine, ofChildren] = await Promise.all([
-        data.length > 0
-          ? getEventAttendanceCounts(currentTeam.id, data.map((e) => e.id))
-          : Promise.resolve({}),
-        getMyAttendingEventIds(currentTeam.id, user.id),
-        getChildrenAttendingEventIds(currentTeam.id, childPlayerIds),
-      ]);
+      // 参加人数と、表示フィルタ用の「参加」イベント ID を一括取得（出欠の問い合わせは 1 回）
+      const { counts, myEventIds: mine, childrenEventIds: ofChildren } =
+        await getCalendarAttendance(
+          currentTeam.id,
+          data.map((e) => e.id),
+          user.id,
+          childPlayerIds
+        );
       setAttendanceCounts(counts);
       setMyEventIds(mine);
       setChildrenEventIds(ofChildren);

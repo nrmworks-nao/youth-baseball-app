@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { callApi } from "@/lib/supabase/api-client";
+import { getMyChildLinksInTeam, invalidateMyChildren } from "@/lib/supabase/my-data";
 import type {
   Player,
   PlayerMeasurement,
@@ -301,6 +302,8 @@ export async function updatePlayer(
     .update(data)
     .eq("id", playerId);
   if (error) throw error;
+  // 自分の子供の選手情報（名前・背番号など）を共有キャッシュから捨てる
+  invalidateMyChildren();
 }
 
 // 保護者-選手紐づけ（linkParentToPlayer）は削除済み。
@@ -396,14 +399,18 @@ export async function getPlayerParents(playerId: string) {
 }
 
 /** 自分の子供一覧取得 */
-export async function getMyChildren(userId: string, teamId: string) {
-  const { data, error } = await supabase
-    .from("user_children")
-    .select("*, players(*)")
-    .eq("user_id", userId)
-    .eq("team_id", teamId);
-  if (error) throw error;
-  return data as ParentPlayerRelation[];
+export async function getMyChildren(userId: string, teamId: string): Promise<ParentPlayerRelation[]> {
+  // 自分の子供は画面をまたいで共有する（my-data.ts。取得済みなら問い合わせない）
+  const links = await getMyChildLinksInTeam(userId, teamId);
+  return links.map((link) => ({
+    id: link.id,
+    user_id: link.user_id,
+    player_id: link.player_id,
+    team_id: link.team_id,
+    relationship: link.relationship ?? undefined,
+    created_at: link.created_at,
+    players: link.players ?? undefined,
+  }));
 }
 
 /** 背番号重複チェック */
@@ -412,16 +419,17 @@ export async function checkDuplicateNumber(
   number: number,
   excludePlayerId?: string
 ): Promise<boolean> {
+  // 有無だけ分かればよいので、行は取得せず件数だけ数える
   let query = supabase
     .from("players")
-    .select("id")
+    .select("id", { count: "exact", head: true })
     .eq("team_id", teamId)
     .eq("number", number)
     .eq("is_active", true);
   if (excludePlayerId) {
     query = query.neq("id", excludePlayerId);
   }
-  const { data, error } = await query;
+  const { count, error } = await query;
   if (error) throw error;
-  return (data?.length ?? 0) > 0;
+  return (count ?? 0) > 0;
 }

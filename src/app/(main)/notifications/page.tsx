@@ -10,7 +10,7 @@ import {
   markNotificationAsRead,
   markAllNotificationsAsRead,
 } from "@/lib/supabase/queries/notifications";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getPushPermission, requestPushPermission } from "@/lib/push/client";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -90,7 +90,7 @@ export default function NotificationsPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       setUserId(user.id);
       const data = await getNotifications(user.id);

@@ -20,7 +20,7 @@ import {
   addFavoriteTeam,
   removeFavoriteTeam,
 } from "@/lib/supabase/queries/inter-team";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { TeamProfile, TeamSearchResult } from "@/types";
 
@@ -73,7 +73,7 @@ export default function TeamSearchPage() {
   // ユーザーID取得 & お気に入り初期読み込み
   useEffect(() => {
     async function loadUserAndFavorites() {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       setUserId(user.id);
 

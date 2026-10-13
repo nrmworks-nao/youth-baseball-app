@@ -6,7 +6,8 @@ import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { getLatestPosts, getUnreadCount } from "@/lib/supabase/queries/posts";
+import { getLatestPosts } from "@/lib/supabase/queries/posts";
+import { useUnreadPostCount } from "@/hooks/useUnreadPostCount";
 import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import {
   getInProgressGames,
@@ -25,7 +26,7 @@ import {
   getMyChildrenActiveGoals,
   type MyChildGoal,
 } from "@/lib/supabase/queries/kids";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { formatEventTimeRange } from "@/lib/utils/event-time";
@@ -138,7 +139,8 @@ export default function HomePage() {
   const [latestPosts, setLatestPosts] = useState<LatestPost[]>([]);
   const [inProgressGames, setInProgressGames] = useState<LiveGameEntry[]>([]);
   const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  // 未読件数はレイアウト（下部タブのバッジ）が取得した値を使う
+  const unreadCount = useUnreadPostCount();
   const [upcomingEvents, setUpcomingEvents] = useState<
     Awaited<ReturnType<typeof getUpcomingEventsWithMeeting>>
   >([]);
@@ -150,13 +152,12 @@ export default function HomePage() {
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
 
-      const [posts, count, events, pinned, challenges, myGoals, liveGames, completedGames] =
+      const [posts, events, pinned, challenges, myGoals, liveGames, completedGames] =
         await Promise.all([
           getLatestPosts(currentTeam.id, 3),
-          getUnreadCount(currentTeam.id, user.id),
           getUpcomingEventsWithMeeting(currentTeam.id, 3),
           getTeamPinnedProducts(currentTeam.id),
           getTeamChallenges(currentTeam.id),
@@ -168,7 +169,6 @@ export default function HomePage() {
       setLatestPosts(posts);
       setInProgressGames(liveGames);
       setRecentGames(completedGames);
-      setUnreadCount(count);
       setUpcomingEvents(events);
       // 非公開・取得できない商品のピン留めを除いてから先頭3件を表示する
       setPinnedProducts(filterVisiblePinnedProducts(pinned).slice(0, 3));

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
+import { verifyAccessToken } from "@/lib/supabase/api-auth";
 import {
   sendGroupNotification,
   formatPostNotification,
@@ -86,8 +87,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 認証ユーザーの取得
-    const { data: { user: callerUser }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !callerUser) {
+    const callerUserId = await verifyAccessToken(supabase, token);
+    if (!callerUserId) {
       return NextResponse.json({ error: "認証に失敗しました" }, { status: 401 });
     }
 
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
       .from("team_members")
       .select("id")
       .eq("team_id", team_id)
-      .eq("user_id", callerUser.id)
+      .eq("user_id", callerUserId)
       .eq("is_active", true)
       .single();
 

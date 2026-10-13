@@ -104,7 +104,8 @@ youth-baseball-app/
 │   │       ├── PlayerAvatar.tsx  # 選手の丸い顔写真（既定はサムネイル、original 指定で元の写真。eager で遅延読み込みにしない）
 │   │       └── PlayerPhotoUpload.tsx
 │   ├── hooks/
-│   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得（アプリで1つのストアを共有。ADR-0097）
+│   │   ├── useCurrentTeam.ts    # 現在チーム・メンバーシップ取得（アプリで1つのストアを共有。ログイン中は使い回す。ADR-0097 / ADR-0104）
+│   │   ├── useUnreadPostCount.ts # 連絡の未読件数の Context（レイアウトが取得した値をホームでも使う。ADR-0104）
 │   │   ├── usePermission.ts     # 権限チェックフック（チーム内の権限。permission_group と is_admin〔チーム管理者〕）
 │   │   ├── useSiteAdmin.ts      # サイト管理者（platform_admins。全チーム横断）の判定。is_site_admin() を RPC で呼ぶ（fail-closed）
 │   │   ├── useAuthUser.ts       # ログイン中のユーザー ID（表示・絞り込み用。getSession 1回 + onAuthStateChange を共有、ADR-0096）
@@ -114,11 +115,14 @@ youth-baseball-app/
 │   │   ├── supabase/
 │   │   │   ├── client.ts        # クライアントサイド Supabase クライアント（遅延初期化）
 │   │   │   ├── auth-user-store.ts # 表示用のユーザー ID を共有するストア（useAuthUser の中身。単体テストあり、ADR-0096）
-│   │   │   ├── current-team-store.ts # 所属チームを共有するストアの仕組み（1回だけの取得・mount 時の裏での取り直し・ユーザーが変わったら破棄。単体テストあり、ADR-0097）
+│   │   │   ├── current-team-store.ts # 所属チームを共有するストアの仕組み（1回だけの取得・30 分たってからの mount で裏で取り直し・ユーザーが変わったら破棄。単体テストあり、ADR-0097 / ADR-0104）
+│   │   │   ├── auth-claims.ts   # getClaims の結果からユーザーを取り出す claimsToUser と、同時の呼び出しをまとめる createAuthUserReader（単体テストあり、ADR-0104）
+│   │   │   ├── session-cache.ts # ログイン中の自分のデータを使い回すキャッシュ createSessionCache（進行中の取得をまとめる・失敗は残さない・TTL。単体テストあり、ADR-0104）
+│   │   │   ├── my-data.ts       # 自分のデータ（getAuthUser〔getClaims〕・getMyProfile・getMyChildLinks と invalidateMyProfile / invalidateMyChildren。ログアウト・ユーザー切り替えで破棄。ADR-0104）
 │   │   │   ├── current-team.ts  # アプリで1つの所属チームのストアと refreshCurrentTeam（チーム設定・権限の変更のあとに呼ぶ）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
-│   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
-│   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定）
+│   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（verifyAccessToken〔getClaims〕/ requireTeamAdmin / resolveRequester / isActiveTeamMember / findTeamByValidInviteCode）
+│   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定。選手・保護者・表示名の API が成功したら my-data のキャッシュを捨てる）
 │   │   │   ├── public-game.ts   # 公開試合のデータ取得 getPublicGameData（すべて service role。公開の条件・選手名・個人成績の設定をサーバー側で判定し、使う列だけを返す。公開試合 API・結果ページ・ライブ速報の OGP で共用。サーバーサイド専用、ADR-0079 / ADR-0080）
 │   │   │   ├── public-team.ts   # チーム公開ページのデータ取得 getPublicTeamData（service role。チーム名・地域・ロゴと公開・終了の試合一覧のみ。公開チーム API とページで共用。サーバーサイド専用、ADR-0080）
 │   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）
@@ -344,6 +348,33 @@ youth-baseball-app/
   → src/lib/supabase/client.ts（遅延初期化、ANON_KEY使用）
   → src/lib/supabase/queries/*.ts（クエリ関数）
   → Supabase PostgreSQL（RLSポリシー適用）
+```
+
+#### ログイン中の自分のデータ（ADR-0104）
+
+```
+ユーザー ID: getAuthUser()（src/lib/supabase/my-data.ts）
+  → supabase.auth.getClaims()（JWT〔ES256〕の署名・有効期限をローカルで検証。JWKS はタブごとに 10 分キャッシュ）
+  ※ /auth/v1/user へは問い合わせない。同時の呼び出しは 1 回にまとめる。
+    getUser() はマイページのログイン設定（最新のメール・パスワードの設定状態）だけ
+  ※ 表示だけなら useAuthUser（getSession。ADR-0096）
+
+所属チーム（team_members）: useCurrentTeam → current-team-store（ADR-0097）
+  → ログイン中は 1 回の取得結果を使い回す（30 分たってからの mount で裏で取り直し）
+  → 参加・退団・役割変更・チーム設定の変更のあと refreshCurrentTeam()
+
+自分の子供（user_children + players(*) + チーム名、全チーム分）: getMyChildLinks
+自分のプロフィール（users）: getMyProfile
+  → createSessionCache（src/lib/supabase/session-cache.ts。キー = ユーザー ID、30 分）
+  → 変更のあと invalidateMyChildren() / invalidateMyProfile()
+    （子供の追加・編集、callApi の /api/teams/players*、updatePlayer・写真の登録、チームへの参加 /
+      プロフィール・通知設定・LINE 連携の保存、/api/teams/members/display-name、チームへの参加。
+      invalidateMyProfile はヘッダーの表示名を取り直すイベント my-profile:updated も送る）
+  → ログアウト・別ユーザーでのログイン（onAuthStateChange）ですべて破棄
+
+連絡の未読件数: (main) レイアウトの useUnreadPostCount → getUnreadCount（60 秒ごと、非表示タブでは停止）
+  → posts に自分の post_read_status を左結合し、結合先がないものを HEAD + count（1 リクエスト）
+  → UnreadPostCountContext でホームも同じ値を使う
 ```
 
 #### API Route（サーバーサイド処理）
@@ -955,11 +986,14 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
       （子供の欄は別の保護者が入力したコメントも復元。選手の行は保護者間で共有）
 
 カレンダー（src/app/(main)/calendar/page.tsx）
-  → getEventAttendanceCounts(teamId, eventIds)
+  → getCalendarAttendance(teamId, eventIds, userId, 子供の選手 ID)（ADR-0104）
     → event_attendances（全イベント・「参加」のみ）
-    → イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計
+    → summarizeCalendarAttendance（src/lib/utils/calendar-attendance.ts、純関数）:
+      イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計し、
+      表示フィルタ用に「自分」（自分自身の行〔player_id なし〕）・「子供」（自分の子供の選手の行）のイベント ID も求める
     → countFathersByEvent(teamId, 出欠行)（全イベント分を 1 回で照会）→ fathers
     = クエリ 2 回（event_attendances 1 + user_children 1。「参加」した保護者がいなければ 1 回）
+    ※ 自分の子供は my-data の共有キャッシュ（取得済みなら問い合わせない）
   → 「👨 父の人数」切替（ページ内 state、既定 OFF）が ON のとき、
     リスト表示・月表示の「部員N 保護者N」に「父N」を追加（0 のときは部員・保護者と同じく出さない）
 ```
@@ -1260,7 +1294,7 @@ DB 側の表記ゆれ解消:
 |---------|-------|
 | 認証 | Supabase Auth（JWT）。クライアント側は `NEXT_PUBLIC_SUPABASE_ANON_KEY` を使用 |
 | 認可（DB） | PostgreSQL RLS（Row Level Security）。全テーブルに必須設定。`team_id` による行レベル分離 |
-| 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証 |
+| 認可（API） | `src/app/api/` 内で `createServerClient()`（SERVICE_ROLE_KEY）を使用。ビジネスロジックで権限検証。リクエスタは Authorization ヘッダのトークンを `verifyAccessToken`（`getClaims(token)`。ES256 の署名・有効期限・`role = authenticated` を検証）で解決する。パスワード・メールアドレスの変更（`/api/auth/update-credentials`）とログイン（`/api/auth/email`）は `getUser(token)` でセッションが有効なことまで確かめる（ADR-0104） |
 | 認可（UI） | `usePermission` フック。`permission_group` と `is_admin` フラグで画面レベルの権限制御。ナビゲーション（PC サイドバーの `SIDEBAR_ITEMS`〔`src/app/(main)/layout.tsx`〕とモバイルのメニューの `MENU_ITEMS`〔`src/app/(main)/menu/page.tsx`〕）の表示条件は、同じ `usePermission` の関数・`roles.ts` の定数で判定して一致させる。サイドバーは `requiredPermissions`（権限グループの一覧。`hasPermission` で判定）と `visible`（`usePermission` の関数を使う条件）を持ち、両方を指定した項目は両方を満たすときだけ表示する（ADR-0058）。表示の出し分けは導線の整理であり、各ページのガードと RLS が本来の防御。`usePermission` はチーム内の権限判定専用で、全チーム横断のサイト管理者（ショップの商品管理）は `useSiteAdmin`（`src/hooks/useSiteAdmin.ts`。DB 関数 `is_site_admin()` を RPC で呼び、RLS と同じ条件で判定。判定中は `isLoading`、失敗時は false〔fail-closed〕。判定はマウント時に1回）で判定する（ADR-0070） |
 | 認可（RLS・自己参照回避） | `team_members` のように「自テーブルへの所属」を条件にする RLS は、自己参照サブクエリ（`team_id IN (SELECT ... FROM team_members ...)`）を直接書くと Postgres が無限再帰（42P17）と判定し適用できない場合がある。`get_my_team_ids()`（SECURITY DEFINER・`uuid[]` 戻り・`= ANY (...)` で比較）のように、対象テーブルを読む処理を関数に閉じ込めてポリシーからは関数呼び出しのみにする回避パターンを採用する（ADR-0031） |
 

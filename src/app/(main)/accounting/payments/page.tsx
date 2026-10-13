@@ -12,7 +12,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getPayments, getInvoices, createPayment, createLedgerEntry, updateInvoiceStatus } from "@/lib/supabase/queries/accounting";
 import { formatJstDateInput, formatJstDateSlash } from "@/lib/utils/datetime";
 import type { Payment, Invoice } from "@/types";
@@ -76,7 +76,7 @@ export default function PaymentsPage() {
     if (!currentTeam || !amount) return;
     setSubmitting(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
 
       // 請求が選択されている場合、その請求のtarget_user_idを使用

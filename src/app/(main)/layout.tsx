@@ -40,6 +40,8 @@ import {
   NOTIFICATIONS_UPDATED_EVENT,
 } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
+import { getMyProfile, MY_PROFILE_UPDATED_EVENT } from "@/lib/supabase/my-data";
+import { UnreadPostCountContext } from "@/hooks/useUnreadPostCount";
 import {
   ONBOARDING_PATH,
   PENDING_APPROVAL_PATH,
@@ -213,12 +215,9 @@ function useCurrentUserDisplay(currentMembership: { permission_group: string; is
     let cancelled = false;
     async function fetch() {
       try {
-        const { data } = await supabase
-          .from("users")
-          .select("display_name")
-          .eq("id", userId)
-          .single();
-        if (!cancelled && data?.display_name) {
+        // 自分のプロフィールはマイページなどと共有する（my-data.ts。取得済みなら問い合わせない）
+        const data = await getMyProfile(userId!);
+        if (!cancelled && data.display_name) {
           setDisplayNameState({ userId: userId!, name: data.display_name });
         }
       } catch {
@@ -226,7 +225,12 @@ function useCurrentUserDisplay(currentMembership: { permission_group: string; is
       }
     }
     fetch();
-    return () => { cancelled = true; };
+    // プロフィールを編集したら取り直す
+    window.addEventListener(MY_PROFILE_UPDATED_EVENT, fetch);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(MY_PROFILE_UPDATED_EVENT, fetch);
+    };
   }, [userId]);
   const displayName =
     userId && displayNameState?.userId === userId ? displayNameState.name : "";
@@ -596,133 +600,136 @@ export default function MainLayout({
     <ThemeProvider>
       {/* チームカラーを CSS 変数へ適用（描画なし） */}
       <TeamTheme />
-      <div className="flex min-h-screen bg-background">
-        {/* PC用サイドバー */}
-        <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:border-border lg:bg-card">
-          <SidebarTeamBanner />
-          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-            <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{userLabel}</p>
-            <Link
-              href="/notifications"
-              aria-label={unreadNotificationCount > 0 ? `通知（未読 ${unreadNotificationCount} 件）` : "通知"}
-              className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted"
-            >
-              <svg
-                aria-hidden="true"
-                className="h-6 w-6 text-muted-foreground"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth={1.5}
-                stroke="currentColor"
+      {/* 連絡の未読件数はページ（ホーム）でも同じ値を使う（問い合わせを1回にする） */}
+      <UnreadPostCountContext.Provider value={unreadPostCount}>
+        <div className="flex min-h-screen bg-background">
+          {/* PC用サイドバー */}
+          <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:border-r lg:border-border lg:bg-card">
+            <SidebarTeamBanner />
+            <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+              <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{userLabel}</p>
+              <Link
+                href="/notifications"
+                aria-label={unreadNotificationCount > 0 ? `通知（未読 ${unreadNotificationCount} 件）` : "通知"}
+                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
-                />
-              </svg>
-              {unreadNotificationCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                  {unreadNotificationCount > 99
-                    ? "99+"
-                    : unreadNotificationCount}
-                </span>
-              )}
-            </Link>
-          </div>
-          <nav className="flex-1 overflow-y-auto px-3 py-4">
-            <ul className="space-y-1">
-              {visibleSidebarItems.map((item) => {
-                const isActive =
-                  pathname === item.href ||
-                  pathname.startsWith(item.href + "/");
-                const showBadge = item.href === "/posts" && unreadPostCount > 0;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={cn(
-                        "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                        isActive
-                          ? "bg-primary/10 text-primary"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={cn("rounded-full p-1.5", item.bgColor)}>
-                          <item.icon className={cn("h-5 w-5", item.iconColor)} />
+                <svg
+                  aria-hidden="true"
+                  className="h-6 w-6 text-muted-foreground"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={1.5}
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+                  />
+                </svg>
+                {unreadNotificationCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                    {unreadNotificationCount > 99
+                      ? "99+"
+                      : unreadNotificationCount}
+                  </span>
+                )}
+              </Link>
+            </div>
+            <nav className="flex-1 overflow-y-auto px-3 py-4">
+              <ul className="space-y-1">
+                {visibleSidebarItems.map((item) => {
+                  const isActive =
+                    pathname === item.href ||
+                    pathname.startsWith(item.href + "/");
+                  const showBadge = item.href === "/posts" && unreadPostCount > 0;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        className={cn(
+                          "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                          isActive
+                            ? "bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                        )}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={cn("rounded-full p-1.5", item.bgColor)}>
+                            <item.icon className={cn("h-5 w-5", item.iconColor)} />
+                          </div>
+                          {item.label}
                         </div>
-                        {item.label}
-                      </div>
+                        {showBadge && (
+                          <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">
+                            {unreadPostCount > 99 ? "99+" : unreadPostCount}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {/* セパレーター */}
+              <div className="my-2 border-t border-gray-200" />
+              {/* ログアウト */}
+              <SidebarLogoutButton />
+            </nav>
+          </aside>
+
+          {/* メインコンテンツエリア */}
+          <div className="flex flex-1 flex-col lg:pl-64">
+            {/* ヘッダー（チームブランディング対応） */}
+            <TeamBrandingHeader
+              unreadNotificationCount={unreadNotificationCount}
+              userLabel={userLabel}
+            />
+
+            {/* Web Push の購読をサーバーと同期（通知を許可済みの端末のみ。表示なし） */}
+            <PushSubscriptionSync />
+
+            {/* メインコンテンツ */}
+            <main className="flex-1 pb-20 lg:pb-8 overflow-x-clip max-w-[100vw]">
+              <div className="app-container">{children}</div>
+            </main>
+
+            {/* モバイル用下部タブナビゲーション */}
+            <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card lg:hidden">
+              <div className="flex h-16 items-center justify-around" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+                {TAB_ITEMS.map((item) => {
+                  const isActive =
+                    pathname === item.href ||
+                    pathname.startsWith(item.href + "/");
+                  const showBadge = item.href === "/posts" && unreadPostCount > 0;
+                  return (
+                    // 自動の先読みはせず、タップを始めたときだけ先読みする（遅い回線で本来の通信と帯域を奪い合わない）
+                    <IntentPrefetchLink
+                      key={item.href}
+                      href={item.href}
+                      className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5"
+                    >
+                      {item.icon(isActive)}
                       {showBadge && (
-                        <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-destructive-foreground">
+                        <span className="absolute right-1 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
                           {unreadPostCount > 99 ? "99+" : unreadPostCount}
                         </span>
                       )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-            {/* セパレーター */}
-            <div className="my-2 border-t border-gray-200" />
-            {/* ログアウト */}
-            <SidebarLogoutButton />
-          </nav>
-        </aside>
-
-        {/* メインコンテンツエリア */}
-        <div className="flex flex-1 flex-col lg:pl-64">
-          {/* ヘッダー（チームブランディング対応） */}
-          <TeamBrandingHeader
-            unreadNotificationCount={unreadNotificationCount}
-            userLabel={userLabel}
-          />
-
-          {/* Web Push の購読をサーバーと同期（通知を許可済みの端末のみ。表示なし） */}
-          <PushSubscriptionSync />
-
-          {/* メインコンテンツ */}
-          <main className="flex-1 pb-20 lg:pb-8 overflow-x-clip max-w-[100vw]">
-            <div className="app-container">{children}</div>
-          </main>
-
-          {/* モバイル用下部タブナビゲーション */}
-          <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card lg:hidden">
-            <div className="flex h-16 items-center justify-around" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-              {TAB_ITEMS.map((item) => {
-                const isActive =
-                  pathname === item.href ||
-                  pathname.startsWith(item.href + "/");
-                const showBadge = item.href === "/posts" && unreadPostCount > 0;
-                return (
-                  // 自動の先読みはせず、タップを始めたときだけ先読みする（遅い回線で本来の通信と帯域を奪い合わない）
-                  <IntentPrefetchLink
-                    key={item.href}
-                    href={item.href}
-                    className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5"
-                  >
-                    {item.icon(isActive)}
-                    {showBadge && (
-                      <span className="absolute right-1 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                        {unreadPostCount > 99 ? "99+" : unreadPostCount}
+                      <span
+                        className={cn(
+                          "text-[10px] font-medium",
+                          isActive ? "text-primary" : "text-muted-foreground"
+                        )}
+                      >
+                        {item.label}
                       </span>
-                    )}
-                    <span
-                      className={cn(
-                        "text-[10px] font-medium",
-                        isActive ? "text-primary" : "text-muted-foreground"
-                      )}
-                    >
-                      {item.label}
-                    </span>
-                  </IntentPrefetchLink>
-                );
-              })}
-            </div>
-          </nav>
+                    </IntentPrefetchLink>
+                  );
+                })}
+              </div>
+            </nav>
+          </div>
         </div>
-      </div>
+      </UnreadPostCountContext.Provider>
     </ThemeProvider>
   );
 }

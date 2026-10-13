@@ -18,7 +18,7 @@ import { isHtmlLink } from "@/lib/utils/affiliate-html";
 import { resolveProductImage, type ProductImageSource } from "@/lib/utils/shop-product-image";
 import { getAffiliateDescription } from "@/lib/constants/affiliate";
 import { AffiliateHtmlBlock } from "@/components/features/shop/affiliate-html-block";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import type { ShopProduct, TeamPinnedProduct } from "@/types";
 
 import { Textarea } from "@/components/ui/textarea";
@@ -100,7 +100,7 @@ export default function ProductDetailPage() {
     setIsSaving(true);
     const commentText = pinComment.trim();
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
       await pinProduct({
         team_id: currentTeam.id,
@@ -118,7 +118,7 @@ export default function ProductDetailPage() {
         message_body: commentText.slice(0, 100),
         link: `/shop/${productId}`,
         meta: {
-          author_name: user.user_metadata?.display_name ?? "",
+          author_name: user.displayName ?? "",
           product_name: product?.name ?? "",
           comment: commentText.slice(0, 50),
         },

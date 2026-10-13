@@ -3670,3 +3670,40 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0021（署名URL解決）、ADR-0095（サムネイル）、ADR-0099（画像最適化と一括署名）、CHANGELOG 2026-10-12 第22弾
+
+## ADR-0104: ログイン中の自分のデータ（所属・子供・プロフィール）は 1 回の取得結果を使い回し、ユーザー ID は getClaims（JWT のローカル検証）で得る
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-13
+
+### コンテキスト
+
+- Supabase の Log Ingestion を減らしたい。デプロイ a74c3cb 後 24 時間の edge_logs 約 7,000 件のうち、`team_members` 812・`user_children` 768・`event_attendances` 665・`events` 455・`players` 383・`/auth/v1/user` 353・`posts` 324・`users` 322 件。
+- ローカルで本番 DB に向けて主要 5 画面（ホーム・連絡一覧・連絡詳細・予定・メンバー）を数えると、画面の移動のたびに次を問い合わせ直していた:
+  - 所属チーム（`team_members`）: 共有ストア（ADR-0097）が「前回の取得から 2 秒たっていれば mount 時に取り直す」ため、ページを移るたびに 1 回
+  - `/auth/v1/user`: 各ページの `supabase.auth.getUser()`（ページごとに 1 回）
+  - 自分の子供（`user_children`）: ホーム・予定・出欠などのページごと
+  - 未読連絡件数: レイアウトとホームが同じ件数を別々に取得（各 2 リクエスト。60 秒ごとのポーリングも 2 リクエスト）
+  - 予定: 参加人数・自分の参加・子供の参加を別々に `event_attendances` へ（3 回）
+  - 連絡詳細: いいねの件数（HEAD）といいね済みの確認を別々に（2 回）
+- このプロジェクトの JWT は ES256（非対称鍵）で署名されている。`getClaims()` は公開鍵（JWKS。supabase-js がメモリに 10 分キャッシュ）で署名と有効期限をローカルで検証できる。
+
+### 決定
+
+1. **ユーザー ID は getClaims で得る**: クライアントの `supabase.auth.getUser()` は、マイページのログイン設定（最新のメールアドレス・パスワードの設定状態が必要）を除き、`getAuthUser()`（`src/lib/supabase/my-data.ts`。中身は `createAuthUserReader`〔`auth-claims.ts`〕）に置き換える。同時に呼ばれた分は 1 回の `getClaims()` にまとめる。`role = authenticated` と `sub` のあるトークンだけを受け付ける。メール・表示名はトークン発行時点の値。
+2. **API Route も getClaims で検証する**: `resolveRequester` と、自前で `getUser(token)` していた route（`/api/teams/join`・`/api/users/children`・`/api/notifications/line`・`/api/players/fitness/bulk`・`/api/scorebook/analyze`・`/api/inter-team/calendar`）は `verifyAccessToken`（`api-auth.ts`）にする。パスワード・メールアドレスを変える `/api/auth/update-credentials` と、ログインの `/api/auth/email` は `getUser` のまま（セッションが今も有効なことまで確かめる）。`getSession()` の値をそのまま認可に使う箇所は作らない（クライアントの `getSession` はトークンを API に渡すためだけに使う）。
+3. **所属チームはログイン中は使い回す**: `REVALIDATE_AFTER_MS` を 2 秒 → 30 分にする（画面の移動では取り直さない）。チームへの参加（招待ページ）・退団（マイページは再読み込み、メンバー管理は `deactivateMember`）・役割変更・チーム設定の変更のあとは `refreshCurrentTeam()`。ログアウト・別ユーザーでのログインは従来どおり破棄。マイページの所属チーム一覧もこのストアの値を使う（`getMyTeamsWithRole` は削除）。
+4. **自分の子供・プロフィールを共有する**: `my-data.ts` の `getMyChildLinks`（`user_children` + `players(*)` + チーム名、全チーム分を 1 回）・`getMyProfile`（`users`）。`createSessionCache`（`session-cache.ts`）で同じユーザーの結果を 30 分使い回し、進行中の取得はまとめ、失敗は残さない。`getMyChildren`（players.ts / events.ts）・`getMyAllChildren`・`getMyChildPlayerIds`・`getFamilyGuardians`・`getMyPlayerTaskAccess`・ヘッダーの表示名・連絡の作成／編集の投稿者名・招待ページの初期値はここから取る。
+5. **捨てるタイミング**: 子供の追加・編集（マイページの `/api/users/children`）、選手・保護者の紐づけの変更（`callApi` で `/api/teams/players*` が成功したとき）、選手情報の更新（`updatePlayer`）・写真の登録（`uploadPlayerPhoto` / カード画像）、チームへの参加 → `invalidateMyChildren()`。プロフィール・通知設定・LINE 連携の保存、メンバーの表示名変更（`/api/teams/members/display-name`）、チームへの参加 → `invalidateMyProfile()`（ヘッダーの表示名は `my-profile:updated` イベントで取り直す）。ログアウト・別ユーザーでのログイン → すべて破棄（`onAuthStateChange`。キーにもユーザー ID を含める）。
+6. **画面ごとの重複をなくす**: ホームの未読件数はレイアウトの値を Context（`UnreadPostCountContext`）で使う。未読件数は `posts` に自分の `post_read_status` を左結合して結合先のないものを HEAD + count で数える（1 リクエスト。連絡が増えても URL が伸びない）。予定は `getCalendarAttendance` で `event_attendances` を 1 回だけ取得し、参加人数・自分の参加・子供の参加を `summarizeCalendarAttendance`（純粋関数）で求める。連絡詳細のいいねは `getReactionSummary`（`user_id` だけを取得して件数といいね済みを求める）。背番号の重複チェックは HEAD + count。
+7. 写真の画像最適化（next/image）は変えない。
+
+### 結果
+
+- **メリット**: 主要 5 画面をそれぞれ開き直したときの Supabase へのリクエストは保護者 78 → 67・監督 78 → 71、ホームから画面を移動して巡回（5 画面 + ホームの再訪）では保護者 74 → 54・監督 73 → 55（写真の取得〔メンバー画面のサムネイル 18 枚など〕を含む。CHANGELOG 2026-10-13 第23弾）。未読件数のポーリングは 60 秒ごとに 2 → 1 リクエスト。`/auth/v1/user` はページ表示ではなくなり、代わりにタブごとに 10 分に 1 回まで `/auth/v1/.well-known/jwks.json`。
+- **デメリット**: ほかの人による変更（監督が自分の役割や子供の情報を変えた、など）は、再読み込みするか 30 分たつまで画面に反映されない（権限は RLS・API が判定するため、操作が通ってしまうことはない）。API Route ではログアウト済みのトークンも有効期限（1 時間）までは通る（RLS と同じ基準）。トークン内のメール・表示名は発行時点の値（最新の値が必要なマイページのログイン設定は getUser のまま）。
+- **代替案**: (a) TanStack Query で全クエリをキャッシュする案は、導入されていない（ADR-0097 の時点でも未導入）ため、既存のストア方式（useSyncExternalStore + モジュール内キャッシュ）に合わせた。(b) `useAuthUser`（getSession。署名を検証しない）に寄せる案は、ユーザー ID を問い合わせに使う箇所で改ざんされたトークンを検証せずに使うことになるため、getClaims にした（表示だけの `useAuthUser` は残す）。
+
+### 関連
+
+- ADR-0096（useAuthUser）、ADR-0097（所属チームの共有ストア）、ADR-0103（署名URLのキャッシュ）、CHANGELOG 2026-10-13 第23弾

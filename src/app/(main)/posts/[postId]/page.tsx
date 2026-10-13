@@ -20,13 +20,13 @@ import {
   addReaction,
   removeReaction,
   markAsRead,
-  getReactionCount,
-  hasUserReacted,
+  getReactionSummary,
   getReadStatuses,
   deletePost,
 } from "@/lib/supabase/queries/posts";
 import { markPostNotificationsAsRead } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -100,21 +100,20 @@ export default function PostDetailPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
 
-      const [postData, commentsData, reactionCount, userReacted] = await Promise.all([
+      const [postData, commentsData, reactions] = await Promise.all([
         getPost(postId),
         getComments(postId),
-        getReactionCount(postId),
-        hasUserReacted(postId, user.id),
+        getReactionSummary(postId, user.id),
       ]);
 
       setPost(postData as unknown as PostData);
       setComments(commentsData as unknown as CommentData[]);
-      setLikeCount(reactionCount);
-      setIsLiked(userReacted);
+      setLikeCount(reactions.count);
+      setIsLiked(reactions.reacted);
 
       // 既読登録
       await markAsRead(postId, user.id);

@@ -12,7 +12,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getLedgerEntries, createLedgerEntry, getMonthlySummary } from "@/lib/supabase/queries/accounting";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { LedgerEntry, LedgerEntryType } from "@/types";
@@ -85,7 +85,7 @@ export default function LedgerPage() {
     if (!currentTeam || !amount || !description) return;
     setSubmitting(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) return;
 
       // TODO: レシート画像のアップロード（Supabase Storage）

@@ -13,6 +13,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { useSignedImageUrls } from "@/hooks/useSignedImageUrl";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getScorebookImages,
   deleteScorebookImage,
@@ -183,9 +184,7 @@ export default function ScorebookPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (user) setUserId(user.id);
 
         const images = await getScorebookImages(gameId);

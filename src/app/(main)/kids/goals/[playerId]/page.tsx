@@ -14,7 +14,7 @@ import {
   deletePlayerGoal,
   getMyChildPlayerIds,
 } from "@/lib/supabase/queries/kids";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import type { PlayerGoal, GoalStatus } from "@/types";
 
 const STATUS_CONFIG: Record<GoalStatus, { label: string; color: string }> = {
@@ -65,9 +65,7 @@ export default function GoalsPage() {
     let cancelled = false;
     (async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) return;
         const ids = await getMyChildPlayerIds(user.id, currentTeam.id);
         if (!cancelled) setIsParent(ids.includes(playerId));

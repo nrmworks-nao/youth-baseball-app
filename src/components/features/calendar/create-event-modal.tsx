@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 import { createEvent, uploadEventAttachment } from "@/lib/supabase/queries/events";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { sendNotification } from "@/lib/notifications/send";
 import { sendPushNotification } from "@/lib/notifications/push";
@@ -266,7 +266,7 @@ export function CreateEventModal({
 
     setIsSubmitting(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
       // JST として解釈させる（オフセットなしだと DB 側で UTC 扱いになり +9 時間ずれる）
@@ -332,7 +332,7 @@ export function CreateEventModal({
             ? `${date} 終日${location.trim() ? ` 場所: ${location.trim()}` : ""}`
             : `${date} ${formatEventTimeRange(startAt, endAt)} ${location.trim() ? `場所: ${location.trim()}` : ""}`,
         link: `/calendar/${created.id}`,
-        meta: { author_name: user.user_metadata?.display_name ?? "", event_title: title.trim() },
+        meta: { author_name: user.displayName ?? "", event_title: title.trim() },
       });
 
       // Web Push 通知（非同期・失敗許容。作成者本人には送られない）

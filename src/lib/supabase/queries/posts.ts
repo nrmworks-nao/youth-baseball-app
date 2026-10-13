@@ -326,27 +326,23 @@ export async function markAsRead(postId: string, userId: string) {
   if (error) throw error;
 }
 
-/** 未読連絡件数取得 */
+/**
+ * 未読連絡件数取得
+ *
+ * 自分の既読（post_read_status）がないチームの連絡を、件数だけ 1 回の問い合わせで数える
+ * （post_read_status を自分の行に絞って左結合し、結合先がないものだけを head + count で数える）。
+ * 以前はチームの連絡の ID を全部取得してから既読を照会しており（2 回）、連絡が増えるほど
+ * 取得量と URL が大きくなっていた。レイアウトが 60 秒ごとに呼ぶため、ここでの削減が効く。
+ */
 export async function getUnreadCount(teamId: string, userId: string) {
-  // まずチームの投稿IDをすべて取得
-  const { data: posts, error: postsError } = await supabase
+  const { count, error } = await supabase
     .from("posts")
-    .select("id")
-    .eq("team_id", teamId);
-  if (postsError) throw postsError;
-  if (!posts || posts.length === 0) return 0;
-
-  // 既読済みの投稿IDを取得
-  const postIds = posts.map((p) => p.id);
-  const { data: readPosts, error: readError } = await supabase
-    .from("post_read_status")
-    .select("post_id")
-    .eq("user_id", userId)
-    .in("post_id", postIds);
-  if (readError) throw readError;
-
-  const readPostIds = new Set((readPosts || []).map((r) => r.post_id));
-  return postIds.filter((id) => !readPostIds.has(id)).length;
+    .select("id, post_read_status!left(post_id)", { count: "exact", head: true })
+    .eq("team_id", teamId)
+    .eq("post_read_status.user_id", userId)
+    .is("post_read_status", null);
+  if (error) throw error;
+  return count ?? 0;
 }
 
 type ReadStatusRow = { user_id: string; [key: string]: unknown };
@@ -386,24 +382,20 @@ export async function getReadStatuses(postId: string) {
   }));
 }
 
-/** リアクション数取得 */
-export async function getReactionCount(postId: string) {
-  const { count, error } = await supabase
-    .from("post_reactions")
-    .select("id", { count: "exact", head: true })
-    .eq("post_id", postId);
-  if (error) throw error;
-  return count ?? 0;
-}
-
-/** ユーザーがいいね済みか確認 */
-export async function hasUserReacted(postId: string, userId: string) {
+/**
+ * リアクション（いいね）の数と、ユーザーがいいね済みかを 1 回の問い合わせで取得する
+ * （以前は件数〔head + count〕といいね済みの確認を別々に問い合わせていた。
+ *   1 件の連絡のいいねは多くてもチームの人数分なので、user_id だけを取得して数える）
+ */
+export async function getReactionSummary(
+  postId: string,
+  userId: string
+): Promise<{ count: number; reacted: boolean }> {
   const { data, error } = await supabase
     .from("post_reactions")
-    .select("id")
-    .eq("post_id", postId)
-    .eq("user_id", userId)
-    .limit(1);
+    .select("user_id")
+    .eq("post_id", postId);
   if (error) throw error;
-  return (data?.length ?? 0) > 0;
+  const rows = (data ?? []) as { user_id: string }[];
+  return { count: rows.length, reacted: rows.some((r) => r.user_id === userId) };
 }

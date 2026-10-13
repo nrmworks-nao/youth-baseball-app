@@ -15,6 +15,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { getPosts, deletePost } from "@/lib/supabase/queries/posts";
 import { canManagePostRole } from "@/lib/utils/roles";
 import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority } from "@/types";
 import { POST_CATEGORY_CONFIG, getPostAuthorName } from "@/lib/utils/post-category";
@@ -86,7 +87,7 @@ export default function PostsPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
 

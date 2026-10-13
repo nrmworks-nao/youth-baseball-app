@@ -1,9 +1,11 @@
 import { RRule } from "rrule";
 import { supabase } from "@/lib/supabase/client";
+import { getMyChildLinksInTeam, getMyChildPlayerIds } from "@/lib/supabase/my-data";
 import { stripExif } from "@/lib/utils/image-resize";
 import { getJstStartOfToday } from "@/lib/utils/datetime";
 import { ATTENDING_DB_STATUSES, isAttendingStatus } from "@/lib/utils/attendance-status";
 import { pickFamilyGuardians, type FamilyGuardian } from "@/lib/utils/family-guardians";
+import { summarizeCalendarAttendance } from "@/lib/utils/calendar-attendance";
 import type { Event, EventAttachment, EventAttendance, EventType } from "@/types";
 
 /** イベント添付画像の保存先バケット（public。パス先頭セグメントは teamId） */
@@ -416,19 +418,8 @@ export async function upsertUserAttendance(data: {
  * 現在のチームで自分と同じ player_id を user_children で共有している在籍中のユーザー（自分は除く）。
  */
 export async function getFamilyGuardians(userId: string, teamId: string): Promise<FamilyGuardian[]> {
-  const { data: myRows, error: myError } = await supabase
-    .from("user_children")
-    .select("player_id")
-    .eq("user_id", userId)
-    .eq("team_id", teamId);
-  if (myError) throw myError;
-  const myPlayerIds = [
-    ...new Set(
-      ((myRows ?? []) as { player_id: string | null }[])
-        .map((r) => r.player_id)
-        .filter((id): id is string => id !== null)
-    ),
-  ];
+  // 自分の子供は画面をまたいで共有する（my-data.ts）
+  const myPlayerIds = await getMyChildPlayerIds(userId, teamId);
   if (myPlayerIds.length === 0) return [];
 
   const { data: linkRows, error: linkError } = await supabase
@@ -733,17 +724,31 @@ export interface EventAttendanceCounts {
   fathers: number;
 }
 
+/** カレンダー用の出欠の集計（参加人数と表示フィルタ用のイベント ID） */
+export interface CalendarAttendance {
+  counts: Record<string, EventAttendanceCounts>;
+  /** 表示フィルタ「自分」: 自分自身（player_id なし）が「参加」と回答したイベント ID（親イベントの ID） */
+  myEventIds: Set<string>;
+  /** 表示フィルタ「子供」: 自分の子供が「参加」のイベント ID（親イベントの ID） */
+  childrenEventIds: Set<string>;
+}
+
 /**
- * イベントごとの参加人数（部員・保護者・父）を一括取得する（カレンダー用）
+ * カレンダー用に、イベントごとの参加人数（部員・保護者・父）と表示フィルタ（自分 / 子供）用の
+ * 「参加」イベント ID を一括取得する。
  *
- * クエリは event_attendances を 1 回、父の照合用の user_children を全イベント分まとめて 1 回
- * （「参加」した保護者がいる場合のみ。countFathersByEvent）。
+ * クエリは event_attendances を 1 回（自分・子供の「参加」も同じ行から求める。summarizeCalendarAttendance）、
+ * 父の照合用の user_children を全イベント分まとめて 1 回（「参加」した保護者がいる場合のみ。countFathersByEvent）。
  */
-export async function getEventAttendanceCounts(
+export async function getCalendarAttendance(
   teamId: string,
-  eventIds: string[]
-): Promise<Record<string, EventAttendanceCounts>> {
-  if (eventIds.length === 0) return {};
+  eventIds: string[],
+  userId: string,
+  childPlayerIds: string[]
+): Promise<CalendarAttendance> {
+  if (eventIds.length === 0) {
+    return { counts: {}, myEventIds: new Set(), childrenEventIds: new Set() };
+  }
 
   const { data, error } = await supabase
     .from("event_attendances")
@@ -753,73 +758,22 @@ export async function getEventAttendanceCounts(
   if (error) throw error;
 
   const rows = (data ?? []) as FatherCountAttendanceRow[];
+  const summary = summarizeCalendarAttendance(rows, userId, childPlayerIds);
 
   const counts: Record<string, EventAttendanceCounts> = {};
-  // 同じ選手の回答行が複数あっても1人として数える（保護者が2人以上いる選手の二重カウント防止）
-  const seenPlayers = new Set<string>();
-  for (const row of rows) {
-    if (!counts[row.event_id]) {
-      counts[row.event_id] = { players: 0, parents: 0, fathers: 0 };
-    }
-    if (row.player_id) {
-      const key = `${row.event_id}:${row.player_id}`;
-      if (!seenPlayers.has(key)) {
-        seenPlayers.add(key);
-        counts[row.event_id].players++;
-      }
-    } else {
-      counts[row.event_id].parents++;
-    }
+  for (const [eventId, c] of Object.entries(summary.counts)) {
+    counts[eventId] = { ...c, fathers: 0 };
   }
-
   // 父の人数（イベント詳細・参加者一覧と同じ countFathersByEvent で数える）
   const fathersByEvent = await countFathersByEvent(teamId, rows);
   for (const [eventId, fathers] of fathersByEvent) {
-    counts[eventId].fathers = fathers;
+    if (counts[eventId]) counts[eventId].fathers = fathers;
   }
-  return counts;
-}
-
-/**
- * カレンダー表示フィルタ「自分」用: 自分が「参加」回答したイベント ID の集合
- *
- * 保護者自身の回答行（user_id = 自分 かつ player_id なし）だけを対象にする。
- * 保護者が子供の代理で回答した行（player_id あり）は含めない。
- * 出欠は繰り返しイベントでも元イベント（親）の ID で保存されるため、返す ID は親イベントの ID。
- */
-export async function getMyAttendingEventIds(
-  teamId: string,
-  userId: string
-): Promise<Set<string>> {
-  const { data, error } = await supabase
-    .from("event_attendances")
-    .select("event_id")
-    .eq("team_id", teamId)
-    .eq("user_id", userId)
-    .is("player_id", null)
-    .in("status", [...ATTENDING_DB_STATUSES]);
-  if (error) throw error;
-  return new Set(((data ?? []) as { event_id: string }[]).map((r) => r.event_id));
-}
-
-/**
- * カレンダー表示フィルタ「子供」用: 指定した選手（自分の子供）が「参加」のイベント ID の集合
- *
- * playerIds が空（子供が紐づいていない）の場合は空集合を返す。
- */
-export async function getChildrenAttendingEventIds(
-  teamId: string,
-  playerIds: string[]
-): Promise<Set<string>> {
-  if (playerIds.length === 0) return new Set();
-  const { data, error } = await supabase
-    .from("event_attendances")
-    .select("event_id")
-    .eq("team_id", teamId)
-    .in("player_id", playerIds)
-    .in("status", [...ATTENDING_DB_STATUSES]);
-  if (error) throw error;
-  return new Set(((data ?? []) as { event_id: string }[]).map((r) => r.event_id));
+  return {
+    counts,
+    myEventIds: summary.myEventIds,
+    childrenEventIds: summary.childrenEventIds,
+  };
 }
 
 /** 出欠集計のグループ別（選手 / 監督・コーチ / 保護者）内訳 */
@@ -1030,36 +984,21 @@ export async function getParentRelationships(
   return relationshipMap;
 }
 
-/** 自分の子供一覧を取得（リレーション参照を使わない分割クエリ） */
+/**
+ * 自分の子供一覧を取得（選手は id・名前・背番号）
+ * 画面をまたいで共有する（my-data.ts。取得済みなら問い合わせない）
+ */
 export async function getMyChildren(userId: string, teamId: string) {
-  const { data: childRows, error: childError } = await supabase
-    .from("user_children")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("team_id", teamId);
-  if (childError) throw childError;
-  if (!childRows || childRows.length === 0) return [];
-
-  type ChildRow = { player_id: string | null; [key: string]: unknown };
-  type PlayerBasic = { id: string; name: string; number: number | null };
-
-  const typedChildRows = childRows as ChildRow[];
-  const playerIds = typedChildRows.map((c) => c.player_id).filter((id): id is string => id !== null);
-  if (playerIds.length === 0) return typedChildRows.map((c) => ({ ...c, players: null }));
-
-  const { data: players, error: playersError } = await supabase
-    .from("players")
-    .select("id, name, number")
-    .in("id", playerIds);
-  if (playersError) throw playersError;
-
-  const playersMap: Record<string, { id: string; name: string; number: number | null }> = {};
-  for (const p of (players as PlayerBasic[] | null) ?? []) {
-    playersMap[p.id] = p;
-  }
-
-  return typedChildRows.map((c) => ({
-    ...c,
-    players: c.player_id ? playersMap[c.player_id] || null : null,
+  const links = await getMyChildLinksInTeam(userId, teamId);
+  return links.map((link) => ({
+    id: link.id,
+    user_id: link.user_id,
+    player_id: link.player_id,
+    team_id: link.team_id,
+    relationship: link.relationship,
+    created_at: link.created_at,
+    players: link.players
+      ? { id: link.players.id, name: link.players.name, number: link.players.number ?? null }
+      : null,
   }));
 }

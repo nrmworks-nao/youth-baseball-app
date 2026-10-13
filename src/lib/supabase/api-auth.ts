@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { claimsToUser } from "@/lib/supabase/auth-claims";
 import { canManageMembersRole, canManagePlayersRole } from "@/lib/utils/roles";
 
 /**
@@ -28,6 +29,28 @@ export type AuthResult =
   | { ok: true; userId: string }
   | { ok: false; response: NextResponse };
 
+/**
+ * アクセストークン（JWT）を検証してユーザー ID を返す（無効なら null）。
+ *
+ * getUser(token) は呼ぶたびに Supabase Auth（/auth/v1/user）へ問い合わせるため、getClaims(token) で
+ * 署名と有効期限を検証する。このプロジェクトの JWT は ES256（非対称鍵）で署名されており、公開鍵（JWKS）は
+ * サーバーのメモリに 10 分キャッシュされるので、通常は認証サーバーへ問い合わせない。
+ * 検証の基準は RLS（PostgREST の JWT 検証）と同じ（ログアウト済みのトークンも有効期限内は通る）。
+ * パスワード・メールアドレスの変更など、セッションが今も有効なことまで確かめたい処理では getUser を使う。
+ */
+export async function verifyAccessToken(
+  client: SupabaseClient,
+  token: string
+): Promise<string | null> {
+  try {
+    const { data, error } = await client.auth.getClaims(token);
+    if (error || !data) return null;
+    return claimsToUser(data.claims)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Authorization ヘッダのトークンからユーザーIDを解決する */
 export async function resolveRequester(
   supabaseAdmin: SupabaseClient,
@@ -35,13 +58,7 @@ export async function resolveRequester(
 ): Promise<string | null> {
   const token = req.headers.get("authorization")?.replace("Bearer ", "");
   if (!token) return null;
-
-  const {
-    data: { user },
-    error,
-  } = await supabaseAdmin.auth.getUser(token);
-  if (error || !user) return null;
-  return user.id;
+  return verifyAccessToken(supabaseAdmin, token);
 }
 
 /**

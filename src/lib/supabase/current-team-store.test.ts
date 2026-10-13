@@ -93,13 +93,18 @@ describe("createCurrentTeamStore", () => {
     expect(deps.fetchMemberships).toHaveBeenCalledTimes(1);
   });
 
-  it("画面の移動（時間がたってからの mount）では裏で1回だけ取り直し、表示は読み込み中に戻さない", async () => {
+  it("画面の移動では取り直さず、REVALIDATE_AFTER_MS たってからの mount で裏で1回だけ取り直し、表示は読み込み中に戻さない", async () => {
     const { store, deps } = setup();
     mount(store);
     await flush();
     const before = store.getSnapshot();
-    vi.advanceTimersByTime(REVALIDATE_AFTER_MS);
+    // 画面の移動（数秒〜数分後の mount）では取り直さない
+    vi.advanceTimersByTime(REVALIDATE_AFTER_MS - 1);
     mount(store, 4);
+    await flush();
+    expect(deps.fetchMemberships).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    mount(store, 5);
     expect(store.getSnapshot().isLoading).toBe(false);
     await flush();
     expect(deps.fetchMemberships).toHaveBeenCalledTimes(2);

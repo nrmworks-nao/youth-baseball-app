@@ -15,7 +15,7 @@ import { FitnessTrendCharts } from "@/components/features/measurements/fitness-t
 import { FitnessHistoryTable } from "@/components/features/measurements/fitness-history-table";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { supabase } from "@/lib/supabase/client";
+import { getAuthUser } from "@/lib/supabase/my-data";
 import {
   getPlayerFitnessRecords,
   getPlayerTeamId,
@@ -135,9 +135,7 @@ export default function FitnessPage() {
       if (form.mode === "edit") {
         await updatePlayerFitnessRecord(form.record.id, values);
       } else {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const user = await getAuthUser();
         if (!user) throw new Error(LOGIN_REQUIRED_MESSAGE);
         await createPlayerFitnessRecord({
           team_id: currentTeam.id,

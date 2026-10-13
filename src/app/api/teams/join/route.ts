@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { findTeamByValidInviteCode } from "@/lib/supabase/api-auth";
+import { findTeamByValidInviteCode, verifyAccessToken } from "@/lib/supabase/api-auth";
 import { normalizePosition } from "@/lib/utils/player-options";
 import type { RejoinedTeamMember, TeamMemberRejoinSnapshot } from "@/types";
 
@@ -176,11 +176,8 @@ export async function POST(req: Request) {
     if (!token) {
       return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
     }
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authUser) {
+    const authUserId = await verifyAccessToken(supabaseAdmin, token);
+    if (!authUserId) {
       return NextResponse.json(
         { error: "認証に失敗しました" },
         { status: 401 }
@@ -188,10 +185,10 @@ export async function POST(req: Request) {
     }
     // userId はセッション由来に一本化。旧クライアントが body で userId を
     // 送ってきた場合は、セッションと一致することを確認する
-    if (bodyUserId && bodyUserId !== authUser.id) {
+    if (bodyUserId && bodyUserId !== authUserId) {
       return NextResponse.json({ error: "権限がありません" }, { status: 403 });
     }
-    const userId = authUser.id;
+    const userId = authUserId;
 
     // 新形式と旧形式を統合
     const childEntries: ChildEntry[] | undefined = children ?? legacyPlayers?.map((p): ChildEntry => ({

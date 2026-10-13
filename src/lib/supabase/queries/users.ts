@@ -1,21 +1,5 @@
-import { supabase } from "@/lib/supabase/client";
-import type {
-  User,
-  TeamWithRole,
-  ChildWithTeam,
-  NotificationSettings,
-} from "@/types";
-
-/** ユーザープロフィール取得 */
-export async function getProfile(userId: string): Promise<User> {
-  const { data, error } = await supabase
-    .from("users")
-    .select("*")
-    .eq("id", userId)
-    .single();
-  if (error) throw error;
-  return data as User;
-}
+import { getMyChildLinks, invalidateMyProfile } from "@/lib/supabase/my-data";
+import type { ChildWithTeam, NotificationSettings, Player } from "@/types";
 
 /** プロフィール更新（API経由） */
 export async function updateProfile(
@@ -35,42 +19,24 @@ export async function updateProfile(
     const err = await res.json();
     throw new Error(err.error || "プロフィール更新に失敗しました");
   }
+  invalidateMyProfile();
 }
 
-/** ユーザーの所属チーム一覧（ロール情報付き） */
-export async function getMyTeamsWithRole(
-  userId: string
-): Promise<TeamWithRole[]> {
-  const { data, error } = await supabase
-    .from("team_members")
-    .select("id, permission_group, is_admin, teams(*)")
-    .eq("user_id", userId)
-    .eq("is_active", true);
-  if (error) throw error;
-  return (data || []).map((row: Record<string, unknown>) => ({
-    team: row.teams,
-    permission_group: row.permission_group,
-    is_admin: row.is_admin ?? false,
-    member_id: row.id,
-  })) as TeamWithRole[];
-}
-
-/** 自分の子供一覧取得（全チーム横断） */
-export async function getMyAllChildren(
-  userId: string
-): Promise<ChildWithTeam[]> {
-  const { data, error } = await supabase
-    .from("user_children")
-    .select("id, relationship, player_id, team_id, players(*), teams:team_id(name)")
-    .eq("user_id", userId);
-  if (error) throw error;
-  return (data || []).map((row: Record<string, unknown>) => ({
-    player: row.players,
-    team_name: (row.teams as Record<string, unknown>)?.name || "",
-    team_id: row.team_id,
-    relationship: row.relationship,
-    user_child_id: row.id,
-  })) as ChildWithTeam[];
+/**
+ * 自分の子供一覧取得（全チーム横断）
+ * 画面をまたいで共有する（my-data.ts。取得済みなら問い合わせない）
+ */
+export async function getMyAllChildren(userId: string): Promise<ChildWithTeam[]> {
+  const links = await getMyChildLinks(userId);
+  return links
+    .filter((link): link is typeof link & { players: Player } => link.players !== null)
+    .map((link) => ({
+      player: link.players,
+      team_name: link.teams?.name || "",
+      team_id: link.team_id,
+      relationship: link.relationship ?? undefined,
+      user_child_id: link.id,
+    }));
 }
 
 /** 通知設定更新（API経由） */
@@ -87,6 +53,7 @@ export async function updateNotificationSettings(
     const err = await res.json();
     throw new Error(err.error || "通知設定の更新に失敗しました");
   }
+  invalidateMyProfile();
 }
 
 // 注: 子供の追加・更新は /api/users/children（Bearer 認証必須）を
