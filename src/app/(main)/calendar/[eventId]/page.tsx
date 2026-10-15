@@ -14,15 +14,13 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import {
-  getEvent,
   updateEvent,
   deleteEvent,
-  getEventAttendanceSummary,
-  getEventAttachments,
   uploadEventAttachment,
   deleteEventAttachment,
-  type EventAttendanceSummary,
 } from "@/lib/supabase/queries/events";
+import { getEventDetail, invalidateEventDetail } from "@/lib/supabase/queries/event-detail";
+import type { EventAttendanceSummary } from "@/lib/utils/event-attendance-summary";
 import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { parseRRule, buildRRule } from "@/lib/utils/recurrence";
@@ -799,28 +797,14 @@ export default function EventDetailPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const eventData = await getEvent(eventId);
-      setEvent(eventData);
-
-      // 添付画像（失敗しても詳細表示は継続）
-      try {
-        setAttachments(await getEventAttachments(eventId));
-      } catch {
-        setAttachments([]);
-      }
-
-      // 出欠集計（練習なしは出欠自体がないため取得しない。失敗しても詳細表示は継続）
-      if (!isDayOff(eventData.event_type)) {
-        try {
-          setAttendanceSummary(
-            await getEventAttendanceSummary(eventId, eventData.team_id)
-          );
-        } catch {
-          setAttendanceSummary(null);
-        }
-      } else {
-        setAttendanceSummary(null);
-      }
+      // 予定本体・添付画像・出欠集計を 1 回の取得で受け取る（get_event_detail）。
+      // 練習なしは出欠自体がないため、出欠は取得せず集計も出さない
+      const detail = await getEventDetail(eventId);
+      setEvent(detail.event);
+      setAttachments(detail.attachments);
+      setAttendanceSummary(
+        detail.attendance && !isDayOff(detail.event.event_type) ? detail.attendance.summary : null
+      );
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -839,6 +823,7 @@ export default function EventDetailPage() {
     setIsDeleting(true);
     try {
       await deleteEvent(eventId);
+      invalidateEventDetail(eventId);
       // 削除したイベントの月のカレンダーに戻る
       const parts = event ? getJstParts(event.start_at) : null;
       router.push(
@@ -1085,7 +1070,7 @@ export default function EventDetailPage() {
                 </div>
               ))}
               {/* 「参加」と回答した保護者（選手以外の回答者）のうち「父」（user_children.relationship = '父'）の人数。
-                  0 人でも表示。カレンダー・参加者一覧と同じ countFathersByEvent の値で、監督・コーチ区分の父も含むため
+                  0 人でも表示。カレンダー・参加者一覧と同じ数え方の値で、監督・コーチ区分の父も含むため
                   特定の区分の行には付けず、3 区分の下に独立した行として右寄せ（数値群と同じ側）で出す */}
               <p className="text-right text-xs font-medium text-blue-600">
                 うち父 {attendanceSummary.fatherCount}人（監督・コーチを含む）

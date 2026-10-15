@@ -10,8 +10,6 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import {
-  getEvent,
-  getAttendances,
   getMyChildren,
   getFamilyGuardians,
   insertFamilyAttendance,
@@ -19,6 +17,7 @@ import {
   upsertPlayerAttendance,
   upsertUserAttendance,
 } from "@/lib/supabase/queries/events";
+import { getEventDetail, invalidateEventDetail } from "@/lib/supabase/queries/event-detail";
 import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
@@ -205,7 +204,8 @@ export default function AttendancePage() {
   // 送信状態
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  // reuse: 予定詳細から移動してきたときは、予定詳細で取得した結果を使う（再読み込み・登録後は取り直す）
+  const fetchData = useCallback(async (reuse = false) => {
     setIsLoading(true);
     setError(null);
     try {
@@ -213,12 +213,11 @@ export default function AttendancePage() {
       if (!user) throw new Error("ログインが必要です");
       setUserId(user.id);
 
-      const [eventData, attendanceData] = await Promise.all([
-        getEvent(eventId),
-        getAttendances(eventId),
-      ]);
+      // 予定と出欠の全行を 1 回の取得で受け取る（get_event_detail）
+      const detail = await getEventDetail(eventId, { reuse, includeDayOffAttendance: true });
+      const attendanceData: AttendanceRow[] = detail.attendance?.rows ?? [];
 
-      setEvent(eventData);
+      setEvent(detail.event);
 
       let childData: typeof children = [];
       let familyData: FamilyGuardian[] = [];
@@ -237,7 +236,7 @@ export default function AttendancePage() {
       // 家族の既存出欠情報を復元（行があれば回答済み＝読み取り専用）
       const answers: Record<string, FamilyAnswer> = {};
       for (const family of familyData) {
-        const att = (attendanceData as AttendanceRow[]).find(
+        const att = attendanceData.find(
           (a) => a.user_id === family.user_id && !a.player_id
         );
         answers[family.user_id] = {
@@ -253,7 +252,7 @@ export default function AttendancePage() {
       setFamilyAnswers(answers);
 
       // 保護者自身の既存出欠情報を復元
-      const myAttendance = (attendanceData as AttendanceRow[]).find(
+      const myAttendance = attendanceData.find(
         (a) => a.user_id === user.id && !a.player_id
       );
       if (myAttendance) {
@@ -276,7 +275,7 @@ export default function AttendancePage() {
         const notes: Record<string, string> = {};
         for (const child of childData) {
           if (!child.players) continue;
-          const att = (attendanceData as AttendanceRow[]).find(
+          const att = attendanceData.find(
             (a) => a.player_id === child.players.id
           );
           statuses[child.players.id] = att ? toUiStatus(att.status) : null;
@@ -296,7 +295,7 @@ export default function AttendancePage() {
 
   useEffect(() => {
     if (!teamLoading) {
-      fetchData();
+      fetchData(true);
     }
   }, [teamLoading, fetchData]);
 
@@ -432,6 +431,8 @@ export default function AttendancePage() {
 
       // 一部が失敗しても他の登録の完了を待ってから結果を判定する（再取得が古い状態にならないように）
       const results = await Promise.allSettled(promises);
+      // 一部でも登録できていれば出欠が変わっているため、予定詳細・参加者リストでは取り直す
+      invalidateEventDetail(eventId);
       const errors = results
         .filter((r): r is PromiseRejectedResult => r.status === "rejected")
         .map((r) => r.reason as unknown);
@@ -488,7 +489,7 @@ export default function AttendancePage() {
   }
 
   if (error) {
-    return <ErrorDisplay message={error} onRetry={fetchData} />;
+    return <ErrorDisplay message={error} onRetry={() => fetchData()} />;
   }
 
   if (!event) {

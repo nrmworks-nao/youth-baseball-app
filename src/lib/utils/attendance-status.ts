@@ -3,7 +3,7 @@
  *
  * 現行アプリは「参加」を present で保存するが、DB には旧データの表記ゆれとして
  * attend / attending も混在している。参加判定はこのヘルパーに集約し、
- * 集計（getEventAttendanceSummary / getCalendarAttendance）・カレンダーの表示フィルタ・
+ * 集計（summarizeEventAttendance / getCalendarAttendance）・カレンダーの表示フィルタ・
  * 参加者一覧で同じ基準を使う。
  */
 

@@ -3707,3 +3707,34 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0096（useAuthUser）、ADR-0097（所属チームの共有ストア）、ADR-0103（署名URLのキャッシュ）、CHANGELOG 2026-10-13 第23弾
+
+---
+
+## ADR-0105: 予定詳細の取得は SECURITY INVOKER の Postgres 関数 get_event_detail の 1 回にまとめ、参加者リスト・出欠回答ではその結果を 60 秒間使い回す
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-15
+
+### コンテキスト
+
+- Supabase の Log Ingestion をさらに減らしたい。2026-10-13 14:00〜10-14 14:00（JST）の edge_logs では、予定の 1 件取得（`events?id=eq.`）約 200 件、その出欠（`event_attendances`）約 200 件、父の人数を数える `user_children`（`countFathersByEvent`）約 240 件、参加者の表示名・写真の `users` 約 150 件。同じ画面での重複ではなく、予定詳細を開くたびに別々のリクエストで取得していたもの。
+- 予定詳細を 1 回開くと、予定の分だけで `events`・`event_attachments`・`event_attendances`・`players`（件数の HEAD）・`team_members`（在籍中のメンバーの区分）・`user_children`（父）の最大 6 リクエスト。そこから参加者リストへ移ると `events`・`event_attendances`・`players`・`users`・`user_children` ×2・`players`（在籍選手）の 7 リクエスト、出欠回答へ移ると `events`・`event_attendances`・`players`・`users` の 4 リクエストで、同じ予定・同じ出欠を取り直していた。
+
+### 決定
+
+1. **Postgres 関数 `get_event_detail(p_event_id, p_include_day_off_attendance DEFAULT false) RETURNS jsonb` を 1 回呼ぶ**（`20261015000001`）。返すもの: 予定本体（events の全列）・添付画像・出欠の全行（event_attendances の全列＋選手名・背番号・学年・カード写真＋回答者の表示名・写真）・在籍中の選手・在籍中のメンバーの user_id と permission_group・選手以外で回答した人の続柄。「練習なし」は出欠を取らない（attendance = NULL。参加者リスト・出欠回答は `p_include_day_off_attendance = true` で練習なしでも従来どおり出欠を受け取る）。
+2. **SECURITY INVOKER**（SECURITY DEFINER は使わない）。呼び出した人の権限で各テーブルを読むため、`events_select_team_member`・`event_attendances_select_team`・`users_select_team_members` などの RLS がそのまま効く。見えない予定は NULL を返し、アプリ側は以前の `.single()` と同じ PGRST116（「データが見つかりませんでした。」）にする。anon の EXECUTE は取り消す。
+3. **集計は TypeScript の純粋関数で行う**（`src/lib/utils/event-attendance-summary.ts`）。同じ選手の行は最新の回答だけ（`dedupePlayerRows`）、母数は在籍中の players / team_members、区分（選手 / 監督・コーチ / 保護者）、役割、回答率、父の人数（`collectAttendingParentUserIdsByEvent` → `tallyFathersByEvent`）を、以前の `getEventAttendanceSummary`・`countFathersByEvent` から移したロジックそのままで求める。カレンダーの父の人数も同じ関数を使う。SQL に同じ集計を書かない（「参加」の表記ゆれ〔`isAttendingStatus`〕など判定を二重に持たないため）。
+4. **出欠の行と続柄の並び順は指定しない**: 以前の REST の取得（order 指定なし）と同じ並び（テーブルの格納順）にし、参加者リストの保護者の並び・続柄の「最初に見つかった値」を変えない。在籍中の選手は以前の `getPlayers` と同じ背番号順、添付画像は sort_order → created_at 順。
+5. **参加者リスト・出欠回答は予定詳細の結果を使い回す**（`src/lib/supabase/queries/event-detail.ts` の `getEventDetail`）。結果を予定 ID ごとにタブ内のメモリに残し、`reuse: true`（初回表示）は 60 秒以内の結果を使う。予定詳細・再読み込み・出欠の登録後・家族の回答済みエラー後の取り直しは `reuse: false` で必ず取り直す。出欠の登録（一部でも成功したら）・予定の削除で `invalidateEventDetail`。ログアウト・別ユーザーでのログインで全部捨てる（`onAuthStateChange`。キーにユーザー ID を入れると `getClaims` の JWKS の取得が予定詳細に増えるため）。
+6. 予定詳細の表示内容・権限による編集・削除ボタンの出し分け・添付画像の表示・画像最適化（next/image）・署名 URL の発行（キャッシュ込み）は変えない。使われなくなった `getEvent`・`getAttendances`・`getParentRelationships`・`getEventAttendanceSummary` は削除し、`countFathersByEvent` は events.ts の非公開関数（カレンダー用）にした。
+
+### 結果
+
+- **メリット**: ローカルの `next start` から本番 DB のテスト用チームで、ブラウザから Supabase へのリクエストを数えると、予定詳細（開き直し）は 練習 10 → 5・練習試合 11 → 6・練習なし 6 → 5（保護者・監督とも。予定の分は 6 → 1、練習なしは 2 → 1）。予定詳細 → 参加者リストは 26 → 19（予定の分 7 → 0。残りは選手の写真 18 枚と署名 1 回で変更なし）、予定詳細 → 出欠回答は保護者 9 → 5・監督 6 → 2（予定の分 4 → 0。残りは自分の子供・家族・JWKS）。変更前後のビルドで 5 画面の表示（数字・父の人数・参加者の並びと写真・ボタン）が保護者・監督とも同じ。
+- **デメリット**: (a) 予定詳細で添付画像や出欠集計だけが失敗しても本体を表示する、という以前の部分的な失敗の扱いはなくなり、1 回の取得が失敗すれば画面全体がエラー（再試行で取り直す）。(b) 参加者リスト・出欠回答は、予定詳細を開いてから 60 秒以内に移動した場合、その間のほかの人の回答が反映されない（以前もページを開いた時点の内容で、再読み込みすれば最新になる）。(c) 予定詳細は表示しない選手名・回答者の表示名も受け取る（同じチームのメンバーには以前から RLS で見えている範囲。通信量はテスト用チームで数 KB）。(d) 関数の戻り値の形は TypeScript 側の型（`EventDetailResponse`）と手で合わせる必要がある。
+- **代替案**: (a) 集計まで SQL で返す案は、「参加」の判定や区分の振り分けを SQL と TypeScript の二重に持つことになり、カレンダーと数え方がずれる恐れがあるため採らなかった。(b) PostgREST の埋め込み（`events?select=*,event_attendances(*,players(...),users(...))`）は、`event_attendances` → `users` の外部キーがなく、在籍中の選手・メンバー・続柄を同じリクエストに入れられないため採らなかった。(c) SECURITY DEFINER で RLS を通さずに読む案は、ユーザーの指示どおり使わない（権限の判定を関数の中で作り直すことになる）。
+
+### 関連
+
+- ADR-0049（「参加」の判定）、ADR-0061（父の人数の共通化）、ADR-0102（家族の出欠代理入力）、ADR-0104（自分のデータの使い回し）、CHANGELOG 2026-10-15 第25弾

@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
+> 最終更新: 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
@@ -137,6 +137,7 @@ youth-baseball-app/
 │   │   │       ├── accounting.ts
 │   │   │       ├── albums.ts
 │   │   │       ├── bug-reports.ts
+│   │   │       ├── event-detail.ts # 予定詳細の取得 getEventDetail（DB 関数 get_event_detail の RPC 1 回で予定・添付画像・出欠の全行〔選手名・回答者の表示名と写真つき〕・母数・続柄を受け取り、event-attendance-summary.ts で集計。参加者リスト・出欠回答は 60 秒以内の結果を使い回す〔reuse〕、出欠の登録・予定の削除で invalidateEventDetail。ADR-0105）
 │   │   │       ├── events.ts
 │   │   │       ├── games.ts
 │   │   │       ├── inter-team.ts
@@ -162,7 +163,7 @@ youth-baseball-app/
 │   │   │   └── stats-calculator.ts # 打撃・投手・守備成績集計（守備経過の E を失策として集計、ADR-0087）
 │   │   ├── line/                # LINE LIFF・Messaging API ユーティリティ（share.ts: 「LINEで共有」の本文・URL の組み立てと、イベント修正時の変更判定 getEventShareChanges。ADR-0084）
 │   │   ├── notifications/       # 通知送信ユーティリティ
-│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore〔握力・上体起こし・長座体前屈・シャトルラン・50m走・立ち幅とび・ソフトボール投げの7種目〕・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077 / ADR-0088。単体テスト fitness-score.test.ts〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、avatar-thumbnail.ts〔avatars の写真の一覧用サムネイルの規則。パス・URL の決め方 getAvatarThumbnailPath / getAvatarThumbnailUrl、長辺 320px の縮小サイズ computeAvatarThumbnailSize、WebP → JPEG の書き出し encodeAvatarThumbnail、Cache-Control 1年。ADR-0095。単体テスト avatar-thumbnail.test.ts〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
+│   │   ├── utils/               # 汎用ユーティリティ（team-color.ts〔チームカラー算出・WCAG コントラスト〕、inning-scores.ts〔イニングスコアの形式正規化〕、datetime.ts〔JST整形・formatTimeHm・formatJstDateSlash〔YYYY/MM/DD。DATE 型はそのまま、TIMESTAMPTZ は JST に変換〕・formatJstDateInput〔JST の YYYY-MM-DD。日付入力の初期値〔今日〕にも使い、`toISOString()` の UTC 日付は使わない〕〕、event-types.ts〔イベント種別のラベル・配色・役割述語〕、event-time.ts〔予定の時間帯の表示 formatEventTimeRange〔「09:00〜未定」〕と前後関係の判定、ADR-0072〕、map-link.ts〔予定の地図リンクの検証 normalizeMapUrl / isValidMapUrl〔DB の CHECK と同じ正規表現＋正規化後の hostname / pathname で再判定〕・validateEventMapUrls と表示先の決定 buildMapHref、ADR-0072〕、safe-redirect.ts〔ログイン後の戻り先の検証 getSafeRedirectPath と遷移先の決定 resolveLoginDestination、ADR-0065 / ADR-0066〕、auth-errors.ts〔新規登録・メールログインの結果をエラーコードで画面の案内に振り分ける classifySignUpResult / getEmailLoginErrorMessage と、戻り先を引き継ぐログイン画面のパス buildLoginPath、ADR-0081〕、invite-membership.ts〔本人の team_members 行からの所属状況の判定。招待ページの getInviteMembershipStatus〔ADR-0064〕と、ログイン後の遷移先 resolveMembershipDestination〔/home・/pending・/onboarding、ADR-0066〕〕、login-return-path.ts〔LINE の認証画面をまたぐ戻り先の Cookie、ADR-0065〕、attendance-status.ts〔出欠の「参加」判定〕、event-attendance-summary.ts〔予定詳細の出欠集計 summarizeEventAttendance〔選手・監督コーチ・保護者の3区分・父の人数〕・同じ選手の行の重複排除 dedupePlayerRows・父の人数の数え方 collectAttendingParentUserIdsByEvent / tallyFathersByEvent。純粋関数、ADR-0105。単体テストあり〕、url.ts〔https URL 判定〕、ranking-stats.ts〔ランキングの絞り込み・集計・選手ごとの内訳の純粋関数と足切りの MIN_AT_BATS、F-RANK-001、ADR-0059〕、game-records.ts〔対戦成績の集計と期間の範囲 getPeriodRange〔JST 基準。ランキングと共用〕〕、fitness-fields.ts〔体力測定の種目定義 FITNESS_FIELDS〔単位・step・整数か・良い向き betterDirection・グラフの色・Y 軸ラベル〕と入力値の判定 isValidFitnessValue〕、fitness-records.ts〔測定記録の並び順 compareRecordsChronologically・最新の値と差分 getFitnessLatestValues・最新の1件 pickLatestRecord・グラフの点。純粋関数、ADR-0073〕、fitness-score.ts〔新体力テスト〔6〜11歳〕項目別得点表による 1〜10 点の換算 getFitnessScore〔握力・上体起こし・長座体前屈・シャトルラン・50m走・立ち幅とび・ソフトボール投げの7種目〕・レーダーチャートのデータ getFitnessRadarData・カードの行 getFitnessScoreRows。男女別の得点表を定数で持つ、ADR-0077 / ADR-0088。単体テスト fitness-score.test.ts〕、measurement-errors.ts〔測定の保存・削除で画面にそのまま出すメッセージ〕、measurement-input.ts〔測定値の入力欄の解釈〕、avatar-thumbnail.ts〔avatars の写真の一覧用サムネイルの規則。パス・URL の決め方 getAvatarThumbnailPath / getAvatarThumbnailUrl、長辺 320px の縮小サイズ computeAvatarThumbnailSize、WebP → JPEG の書き出し encodeAvatarThumbnail、Cache-Control 1年。ADR-0095。単体テスト avatar-thumbnail.test.ts〕、card-image-resize.ts〔カード写真の縦横比 CARD_IMAGE_ASPECT_RATIO〔2/3。切り抜き画面に渡す〕と、長辺 1200px までの縮小サイズの計算 computeCardImageSize〕、player-card-measurements.ts〔カードの測定結果。項目ごとに最新の値がある記録を選ぶ pickLatestValue〕、player-card-export.ts〔カードの PNG 化・ダウンロード・Web Share API での共有、ADR-0074〕、public-player.ts〔公開ページの選手情報 toPublicPlayer〔選手名を表示しない設定なら name を null〕と表示名 formatPublicPlayerName〔名前 →「#背番号」→「選手」〕、ADR-0079〕、postgrest-filter.ts〔PostgREST のフィルタに入力を渡すエスケープ。LIKE の % _ \ のエスケープと * の置き換え escapeLikePattern・toContainsPattern・toPrefixPattern、or() の値のクォート quoteFilterValue、ADR-0083〕、public-game-view.ts〔公開試合の表示の純粋関数。個人成績を表示しない設定でライブ速報に返すプレーの絞り込み selectLivePlays〔直近5件＋最後の打席〕、チーム合計の安打数・失策数 calcPublicGameSummary、打席が継続するプレーの定数。サーバーとライブ速報ページで共用、ADR-0080〕 等）
 │   │   └── validations/         # バリデーションメッセージ
 │   └── types/                   # 型定義
 ├── supabase/
@@ -938,32 +939,48 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
 #### 出欠の集計: イベント詳細・カレンダー・参加者一覧の参加人数（F-CAL-002 / F-CAL-003 / F-CAL-004）
 
 ```
-区分の判定（src/lib/supabase/queries/events.ts。モジュール内の非公開関数。イベント詳細の3区分の集計にだけ使う）
+予定詳細・参加者リスト・出欠回答の取得（src/lib/supabase/queries/event-detail.ts。2026-10-15 第25弾、ADR-0105）
+  → getEventDetail(eventId, { reuse, includeDayOffAttendance })
+    → supabase.rpc("get_event_detail")（20261015000001。SECURITY INVOKER のため各テーブルの RLS がそのまま効く）を 1 回:
+        event（events の全列。見えない・存在しない予定は関数全体が NULL → PGRST116 として「データが見つかりませんでした。」）
+        attachments（sort_order → created_at 順）
+        attendance（練習なしは NULL。includeDayOffAttendance のときは練習なしでも返す）
+          rows（event_attendances の全列＋players〔名前・背番号・学年・カード写真〕＋users〔表示名・写真〕。
+                並び順は以前の REST と同じく指定しない）
+          active_players（在籍中の選手。背番号順）/ active_members（在籍中の user_id・permission_group）
+          relationships（選手以外で回答した人の user_children の続柄）
+    → toEventDetail: dedupePlayerRows（同じ選手の行は最新の1件）→ summarizeEventAttendance（3区分・役割・回答率・父の人数）、
+      続柄の Map（最初に見つかった値）
+    → 結果は予定 ID ごとにメモリへ残す。reuse: true（参加者リスト・出欠回答の初回表示）は 60 秒以内の結果を使い、
+      reuse: false（予定詳細・再読み込み・出欠の登録後）は必ず取り直す。出欠の登録（一部成功を含む）・予定の削除で
+      invalidateEventDetail、ログアウト・別ユーザーでのログインで全部捨てる
+
+区分の判定（src/lib/utils/event-attendance-summary.ts。純粋関数）
   → classifyAttendanceRow(row, coachUserIds)
       player_id あり = 選手 / 回答者が在籍中の director・coach = 監督・コーチ / それ以外 = 保護者
 
-父の人数の共通関数（同ファイル。3画面ともこれだけを使う。ADR-0061）
-  → countFathersByEvent(teamId, rows)  ※ export。rows = 出欠行（event_id, player_id, user_id, status）
-    → collectAttendingParentUserIdsByEvent(rows)（非公開の純粋関数）
-        player_id なし・user_id あり・isAttendingStatus(status)（attendance-status.ts、ADR-0049）の行の
-        user_id をイベント別に重複なしで集める。ロール（監督・コーチ）・在籍状態では除外しない
-    → user_children（team_id 一致・relationship = '父'）を全イベント分まとめて 1 回だけ照会
-      （対象者がいなければ照会しない）
+父の人数の数え方（同ファイル。3画面とも同じ。ADR-0061）
+  → collectAttendingParentUserIdsByEvent(rows)
+      player_id なし・user_id あり・isAttendingStatus(status)（attendance-status.ts、ADR-0049）の行の
+      user_id をイベント別に重複なしで集める。ロール（監督・コーチ）・在籍状態では除外しない
+  → tallyFathersByEvent(上の Map, 続柄が「父」の user_id の集合)
     → イベント ID → 父の人数 の Map（「参加」した保護者がいないイベントはキーなし = 0 人）
+  ※ 予定詳細・参加者リストは get_event_detail の relationships から、カレンダーは countFathersByEvent
+    （events.ts の非公開関数。user_children を全イベント分まとめて 1 回照会）から「父」の集合を作る
 
 イベント詳細（src/app/(main)/calendar/[eventId]/page.tsx）
-  → getEventAttendanceSummary(eventId, teamId)
-    → Promise.all: event_attendances（当該イベント。event_id も取得）/ players（母数）/ team_members（在籍中、区分と母数）
-    → dedupePlayerRows（同じ選手の行は最新の1件）→ 3区分に集計
-    → countFathersByEvent(teamId, 出欠行).get(eventId) ?? 0 → fatherCount
+  → getEventDetail(eventId)（取り直す。練習なしは出欠を取らず集計も出さない）
+    = Supabase へのリクエストは予定の分が 1 回（以前は events・event_attachments・event_attendances・
+      players の件数・team_members・user_children の最大 6 回）
   → 選手・監督・コーチ・保護者の3行の下に、独立した1行「うち父 N人（監督・コーチを含む）」を
     右寄せで常に表示（0人も表示。監督・コーチの父も数えるため保護者行の参加数を超えうる）
 
 参加者一覧（src/app/(main)/calendar/[eventId]/members/page.tsx）
-  → Promise.all: getEvent / getAttendances(eventId)（選手情報に grade を含む）
-  → Promise.all: getParentRelationships（続柄バッジ用）/ countFathersByEvent(eventData.team_id, 出欠行)
-                 / getPlayers(eventData.team_id)（出欠対象 = 在籍中の選手全員。2026-10-06 第5弾）
-  → 保護者セクションの見出しに「うち父 N人」（.get(eventData.id) ?? 0）、各行に続柄バッジ（回答者だけ）
+  → getEventDetail(eventId, { reuse: true, includeDayOffAttendance: true })
+    （予定詳細から移動したときは問い合わせない。以前は events・event_attendances・players・users・
+      user_children 2 回・players〔在籍選手〕の 7 回）
+  → 出欠の行・在籍中の選手（出欠対象。2026-10-06 第5弾）・続柄（バッジ用）・父の人数（summary.fatherCount）
+  → 保護者セクションの見出しに「うち父 N人」、各行に続柄バッジ（回答者だけ）
   → 部員セクション: buildPlayerList(在籍選手, player_id ありの出欠行)
       在籍選手ごとに出欠行を突き合わせ、行がなければ「未回答」
       在籍選手以外で出欠行がある選手（回答後に退団）も追加
@@ -979,6 +996,9 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
       かかわらず text-foreground。2026-10-07 第14弾）
 
 出欠回答（src/app/(main)/calendar/[eventId]/attendance/page.tsx）
+  → getEventDetail(eventId, { reuse: true, includeDayOffAttendance: true })（予定と出欠の全行。予定詳細から
+    移動したときは問い合わせない）。家族の取り直し（回答済みの家族があったとき）・再読み込みは reuse なし
+  → 登録後（一部でも成功したら）invalidateEventDetail → 予定詳細へ戻ると取り直して最新の集計を表示
   → 保護者自身: 出欠・役割・保護者のコメント → upsertUserAttendance（保護者自身の行。note = 保護者のコメント）
   → 子供ごと: 出欠・その子のコメント → upsertPlayerAttendance（選手の行。note = 選手のコメント）
     ※ コメントは toAttendanceNote（src/lib/utils/attendance-note.ts）で前後の空白を除き、空なら null
@@ -991,7 +1011,7 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → summarizeCalendarAttendance（src/lib/utils/calendar-attendance.ts、純関数）:
       イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計し、
       表示フィルタ用に「自分」（自分自身の行〔player_id なし〕）・「子供」（自分の子供の選手の行）のイベント ID も求める
-    → countFathersByEvent(teamId, 出欠行)（全イベント分を 1 回で照会）→ fathers
+    → countFathersByEvent(teamId, 出欠行)（events.ts の非公開関数。全イベント分を 1 回で照会し tallyFathersByEvent）→ fathers
     = クエリ 2 回（event_attendances 1 + user_children 1。「参加」した保護者がいなければ 1 回）
     ※ 自分の子供は my-data の共有キャッシュ（取得済みなら問い合わせない）
   → 「👨 父の人数」切替（ページ内 state、既定 OFF）が ON のとき、
@@ -1234,7 +1254,7 @@ DB 側の表記ゆれ解消:
 | `20260912000003_permission_changes.sql` | イベント（`events` / `event_attachments` / `event-attachments` バケット）の INSERT・UPDATE・DELETE を「parent 以外の全ロール + is_admin」に拡大し、連絡投稿（`posts` / `post-images` バケットの INSERT）を「在籍中のチームメンバー全員」に拡大。`posts_update` / `posts_delete`（投稿者本人 or director / is_admin）は変更なし。UI 側の `usePermission.canCreateEvents` / `roles.ts` の `canPostRole` と一致させている。**本番適用済み（2026-09-12）** |
 | `20260912000004_push_subscriptions.sql` | `push_subscriptions` テーブル（Web Push の endpoint と暗号鍵）を新設。RLS は本人の行のみ操作可で、同チームのメンバーにも SELECT を開放しない（endpoint と鍵は端末への送信資格情報に当たるため。送信は service_role で読む）。登録・解除・送信は `/api/push/subscribe|unsubscribe|send` 経由で在籍を検証。404 / 410 を返した購読は API が削除する。**本番適用済み（2026-09-12）**（別途 Vercel 側の VAPID 環境変数設定が必要） |
 | `20260913000001_substitution_position_swap.sql` | `game_substitutions.sub_type` の CHECK に `'position_swap'`（出場中の選手同士の守備位置交換）を追加。学童野球の投球数制限による投手⇔野手の入れ替えを交代記録に残すため。**本番適用済み（2026-09-13、Supabase MCP の apply_migration で適用）** |
-| `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番適用済み（2026-09-21 適用、2026-09-23 確認）**（`schema_migrations` の version `20260921112543`、name `practice_game_umpire_roles`。本番に `can_plate_umpire` / `can_base_umpire` の列があることも確認済み）。未適用の環境では、`getEventAttendanceSummary` の `select` が新列を明示列挙しているため、すべてのイベント詳細の出欠集計が 400／PGRST204 になる |
+| `20260921000001_practice_game_umpire_roles.sql` | `event_attendances.can_plate_umpire` / `can_base_umpire`（BOOLEAN DEFAULT false）を追加。練習試合は審判をチーム内の保護者が務めるため、出欠回答時に球審・塁審の担当可否を記録する（`20260912000002` の役割チェックと同じ仕組み）。列追加のみで RLS 変更なし（冪等）。**本番適用済み（2026-09-21 適用、2026-09-23 確認）**（`schema_migrations` の version `20260921112543`、name `practice_game_umpire_roles`。本番に `can_plate_umpire` / `can_base_umpire` の列があることも確認済み）。未適用の環境では、`getEventAttendanceSummary` の `select` が新列を明示列挙しているため、すべてのイベント詳細の出欠集計が 400／PGRST204 になる（2026-10-15 第25弾以降は `get_event_detail` が全列を返すため、この依存はない） |
 | `20260923000001_bug_reports.sql` | `bug_reports` テーブルを新設（バグ報告）。`reported_by` / `fixed_by` は他の操作者カラムと同じく ON DELETE 未指定（RESTRICT）で、FK 制約名を明示。SELECT / INSERT = 在籍チームメンバー（INSERT は `reported_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK + `fixed_by IS NULL OR fixed_by = auth.uid()`）。全ポリシー `TO authenticated`、`BEGIN` / `COMMIT` で囲んだ冪等スタイル。**本番適用済み（2026-09-23）**（未適用の環境ではバグ報告ページが「サーバーの設定が最新ではありません」〔PGRST205〕になる） |
 | `20260923000002_product_requests.sql` | `product_requests` テーブルを新設（ショップ商品追加リクエスト）。`product_url` に長さ（2000文字）と `LIKE 'https://%'`（大文字小文字を区別）の CHECK を付け、`javascript:` 等のスキームを DB でも拒否する（ADR-0052）。SELECT / INSERT = 在籍チームメンバー（INSERT は `requested_by = auth.uid()`）、UPDATE = 在籍中の is_admin（USING と同条件の WITH CHECK）。冪等。**本番適用済み（2026-09-23）**（未適用の環境では商品リクエストの送信が失敗し、商品管理ページのリクエストタブがエラー表示になる。商品・カテゴリタブは影響を受けない） |
 | `20260923000003_invoice_items_delete_policy.sql` | `invoice_items_delete`（DELETE・`TO authenticated`）を追加。主体条件はロール部分を `invoice_items_insert` と同じ `permission_group IN ('director', 'treasurer') OR is_admin = true`（`team_id` 一致）にし、在籍中（`is_active = true`）の条件を加えた（ADR-0054）。請求編集（`updateInvoice`）は既存明細を delete してから insert し直すが、DELETE ポリシーが無く delete が 0 行で終わり、編集のたびに明細が重複していた。UPDATE ポリシーは追加しない。`DROP POLICY IF EXISTS` → `CREATE POLICY` の冪等スタイル（`BEGIN` / `COMMIT`）。**本番適用済み（2026-09-23、Supabase MCP の apply_migration で適用。`schema_migrations` の version は `20260923014813`）**（ロール条件は `20260923000006` で会計の5ロールに変更） |
@@ -1265,6 +1285,7 @@ DB 側の表記ゆれ解消:
 | `20261006000003_open_player_task_counts.sql` | メンバー画面の選手カードの課題の件数（F-STAT-006、ADR-0092）。DB 関数 `public.get_open_player_task_counts(p_team_id uuid) RETURNS TABLE (player_id uuid, open_count integer)` を `CREATE OR REPLACE` で追加（`LANGUAGE sql`・`STABLE`・`SECURITY DEFINER`・`SET search_path = public`）。`player_tasks` の `cleared_at IS NULL` の行を `player_id` ごとに数え、`auth.uid()` がそのチームの在籍中（`team_members.is_active = true`）のメンバーでなければ 0 行を返す。PUBLIC・anon から EXECUTE を剥がし、authenticated にだけ付ける。`player_tasks` / `player_task_comments` のテーブル・RLS は変更しない。冪等。**作成済み・本番未適用（ユーザーが本番に適用する）**。適用前はメンバー画面の課題の件数バッジが出ないだけで、画面の他の部分は表示される |
 | `20261010000001_family_attendance.sql` | 家族（他の保護者）の出欠代理入力（F-CAL-004、ADR-0102）。(1) 保護者行（`player_id IS NULL`）の重複を `responded_at` の新しい行を残して解消し、`idx_event_attendances_event_user`（`20260331000004` と同じ部分 UNIQUE）を `IF NOT EXISTS` で作成。(2) `public.is_family_guardian(target_user_id uuid, target_team_id uuid) RETURNS boolean`（`LANGUAGE sql`・`STABLE`・`SECURITY DEFINER`・`SET search_path = public`。`auth.uid()` と対象が、そのチームで同じ `player_id` を `user_children` で共有し双方とも在籍中で、自分自身でないとき true。EXECUTE は authenticated のみ）。(3) `event_attendances_insert` を `20260501000002` の定義のまま作り直し、`player_id IS NULL AND responded_by = auth.uid() AND is_family_guardian(user_id, team_id) AND イベントが同じチーム` を OR で追加。`event_attendances_update` は変更しない。冪等。**2026-10-10 に Claude が本番適用（push 前）** |
 | `20261010000002_align_event_attendances_update_policy.sql` | 本番の `event_attendances_update` が `20260403000001` の定義のまま（captain なし・`is_active` 条件なし・WITH CHECK なし）だったため、`DROP POLICY IF EXISTS` → `CREATE POLICY` で `20260501000002` と同じ定義（USING・WITH CHECK とも「在籍中の director / vice_president / captain / coach または `is_admin`」・`user_id = auth.uid()`・`user_children` 経由の `player_id`）に作り直す。`is_family_guardian` の条件は UPDATE に入れない（ADR-0102）。他のポリシー・関数・インデックスは変更しない。冪等。**2026-10-10 に Claude が本番適用（push 前）** |
+| `20261015000001_get_event_detail.sql` | 予定詳細の取得をまとめる関数 `get_event_detail(p_event_id uuid, p_include_day_off_attendance boolean DEFAULT false) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。予定本体・添付画像・出欠の全行（選手名・回答者の表示名と写真つき）・在籍中の選手・在籍中のメンバーの区分・回答者の続柄を返す（練習なしは出欠を NULL）。呼び出した人の RLS がそのまま効く（見えない予定は NULL）。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-15 に Claude が本番適用（push 前。MCP apply_migration、schema_migrations に `20261015015917 get_event_detail` と、出欠の行・続柄の並び順の指定を外した `20261015020904 get_event_detail_scan_order` の 2 件）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0105 |
 
 ---
 

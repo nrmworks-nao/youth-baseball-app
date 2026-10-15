@@ -9,13 +9,7 @@ import { ErrorDisplay } from "@/components/ui/error-display";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import {
-  getEvent,
-  getAttendances,
-  getParentRelationships,
-  countFathersByEvent,
-} from "@/lib/supabase/queries/events";
-import { getPlayers } from "@/lib/supabase/queries/players";
+import { getEventDetail, type EventTargetPlayer } from "@/lib/supabase/queries/event-detail";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
@@ -24,7 +18,7 @@ import {
   type AttendancePlayerStatus,
 } from "@/lib/utils/attendance-player-sort";
 import { AVATAR_EAGER_COUNT } from "@/lib/utils/avatar-thumbnail";
-import type { Event, Player } from "@/types";
+import type { Event } from "@/types";
 
 /** 部員の表示ステータス（回答していない選手は「未回答」。並び順の比較と同じ型） */
 type PlayerListStatus = AttendancePlayerStatus;
@@ -91,7 +85,7 @@ interface PlayerListItem {
  * 学年の降順 → 名前の昇順（メンバー画面の選手タブの既定と同じ比較）。
  */
 function buildPlayerList(
-  targetPlayers: Player[],
+  targetPlayers: EventTargetPlayer[],
   playerAttendances: AttendanceRow[]
 ): PlayerListItem[] {
   const attendanceByPlayerId = new Map<string, AttendanceRow>();
@@ -178,43 +172,27 @@ export default function MembersPage() {
   const [event, setEvent] = useState<Event | null>(null);
   const [attendances, setAttendances] = useState<AttendanceRow[]>([]);
   // 出欠対象の選手（チームの在籍中の選手全員。イベントに対象者を絞る設定はない）
-  const [targetPlayers, setTargetPlayers] = useState<Player[]>([]);
+  const [targetPlayers, setTargetPlayers] = useState<EventTargetPlayer[]>([]);
   // 保護者の続柄（user_id → 父 / 母 など）。続柄バッジに使う
   const [relationshipMap, setRelationshipMap] = useState<Map<string, string>>(() => new Map());
-  // 「参加」と回答した保護者のうち「父」の人数（カレンダー・イベント詳細と同じ countFathersByEvent で数える）
+  // 「参加」と回答した保護者のうち「父」の人数（カレンダー・イベント詳細と同じ数え方）
   const [fatherCount, setFatherCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
+  // reuse: 予定詳細から移動してきたときは、予定詳細で取得した結果を使う（再読み込みは取り直す）
+  const fetchData = useCallback(async (reuse = false) => {
     setIsLoading(true);
     setError(null);
     try {
-      const [eventData, attendanceData] = await Promise.all([
-        getEvent(eventId),
-        getAttendances(eventId),
-      ]);
-      const rows = attendanceData as AttendanceRow[];
-      // 保護者自身の回答行（player_id なし）の user_id から続柄を引く
-      const parentUserIds = [
-        ...new Set(
-          rows
-            .filter((a) => a.player_id === null)
-            .map((a) => a.user_id)
-            .filter((id): id is string => id !== null)
-        ),
-      ];
-      // 続柄（バッジ用）・父の人数（カレンダー・イベント詳細と共通の判定）・出欠対象の選手を並列に取得する
-      const [relationships, fathersByEvent, players] = await Promise.all([
-        getParentRelationships(eventData.team_id, parentUserIds),
-        countFathersByEvent(eventData.team_id, rows),
-        getPlayers(eventData.team_id),
-      ]);
-      setEvent(eventData);
-      setAttendances(rows);
-      setTargetPlayers(players);
-      setRelationshipMap(relationships);
-      setFatherCount(fathersByEvent.get(eventData.id) ?? 0);
+      // 予定・出欠（選手名・回答者の表示名と写真つき）・出欠対象の選手・続柄・父の人数を 1 回の取得で受け取る
+      const detail = await getEventDetail(eventId, { reuse, includeDayOffAttendance: true });
+      const attendance = detail.attendance;
+      setEvent(detail.event);
+      setAttendances(attendance?.rows ?? []);
+      setTargetPlayers(attendance?.activePlayers ?? []);
+      setRelationshipMap(attendance?.relationships ?? new Map());
+      setFatherCount(attendance?.summary.fatherCount ?? 0);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -224,7 +202,7 @@ export default function MembersPage() {
 
   useEffect(() => {
     if (!teamLoading) {
-      fetchData();
+      fetchData(true);
     }
   }, [teamLoading, fetchData]);
 
@@ -233,7 +211,7 @@ export default function MembersPage() {
   }
 
   if (error) {
-    return <ErrorDisplay message={error} onRetry={fetchData} />;
+    return <ErrorDisplay message={error} onRetry={() => fetchData()} />;
   }
 
   if (!event) {
