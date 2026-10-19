@@ -4,6 +4,7 @@ import {
   summarizeEventAttendance,
   type EventAttendanceSummary,
 } from "@/lib/utils/event-attendance-summary";
+import { isTentative } from "@/lib/utils/event-types";
 import type { Event, EventAttachment } from "@/types";
 
 /**
@@ -112,6 +113,8 @@ export function toEventDetail(response: EventDetailResponse): EventDetail {
         activePlayerCount: attendance.active_players.length,
         activeMembers: attendance.active_members,
         fatherUserIds,
+        // 仮予定は保護者の参加可否だけを集めるため、選手を集計しない
+        includePlayers: !isTentative(event.event_type),
       }),
       relationships,
     },

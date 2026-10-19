@@ -27,7 +27,7 @@ import {
   getJstStartOfToday,
   WEEKDAY_LABELS,
 } from "@/lib/utils/datetime";
-import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
+import { EVENT_TYPE_COLORS, isDayOff, isTentative } from "@/lib/utils/event-types";
 import { CreateEventModal } from "@/components/features/calendar/create-event-modal";
 import { EventTypeBadge } from "@/components/features/calendar/event-type-badge";
 import { MapNameLink } from "@/components/features/calendar/map-name-link";
@@ -291,9 +291,17 @@ function CalendarPageInner() {
           ))}
         </div>
         {canCreate && (
-          <Button size="sm" onClick={() => openCreateModal()}>
-            + 新規
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/calendar/tentative/new"
+              className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+            >
+              仮予定を一括登録
+            </Link>
+            <Button size="sm" onClick={() => openCreateModal()}>
+              + 新規
+            </Button>
+          </div>
         )}
       </div>
 
@@ -422,6 +430,7 @@ function CalendarPageInner() {
                     const counts = attendanceCounts[baseId];
                     const isRecurring = !!event.recurrence_rule || !!event.parent_event_id;
                     const dayOff = isDayOff(event.event_type);
+                    const tentative = isTentative(event.event_type);
                     return (
                       <Link
                         key={event.id}
@@ -431,14 +440,20 @@ function CalendarPageInner() {
                           past ? "bg-gray-100 text-gray-400" : `${colors.bg} ${colors.text}`,
                           // 練習なしは破線枠で「予定が入っていない日」であることを補強する
                           dayOff && "border border-dashed border-gray-300",
+                          // 仮予定は琥珀色の破線枠で「まだ確定していない予定」であることを補強する
+                          tentative && "border border-dashed border-amber-400",
                           idx >= 2 && "hidden lg:block"
                         )}
                       >
                         <span className="block truncate">
                           {isRecurring && <span className="mr-0.5 opacity-70">↺</span>}
+                          {/* 仮予定はタイトルの前に「仮」を付ける（セル内に種別バッジがないため） */}
+                          {tentative && (
+                            <span className="mr-0.5 rounded bg-amber-500 px-0.5 font-bold text-white">仮</span>
+                          )}
                           {event.title}
                         </span>
-                        {!dayOff && counts && counts.players > 0 && (
+                        {!dayOff && !tentative && counts && counts.players > 0 && (
                           <span className="block leading-4 opacity-75 lg:leading-5">部員{counts.players}</span>
                         )}
                         {!dayOff && counts && counts.parents > 0 && (
@@ -564,7 +579,8 @@ function CalendarPageInner() {
                       )}
                       {!dayOff && counts && (counts.players > 0 || counts.parents > 0) && (
                         <p className="mt-0.5 text-xs text-gray-500">
-                          {counts.players > 0 && <span>部員{counts.players}</span>}
+                          {/* 仮予定は保護者の参加可否だけを集めるため部員の人数を出さない */}
+                          {counts.players > 0 && !isTentative(event.event_type) && <span>部員{counts.players}</span>}
                           {counts.parents > 0 && <span className="ml-1">保護者{counts.parents}</span>}
                           {showFatherCount && counts.fathers > 0 && (
                             <span className="ml-1 whitespace-nowrap rounded bg-blue-600 px-1 font-bold text-white">

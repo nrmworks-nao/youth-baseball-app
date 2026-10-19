@@ -141,6 +141,83 @@ export async function updateEvent(
   return event as Event;
 }
 
+/** 仮予定の 1 日分の日時（一括登録で日付ごとに 1 行作る） */
+export interface TentativeEventSlot {
+  start_at: string;
+  /** null = 終了時間「未定」（終日は start_at と同じ値） */
+  end_at: string | null;
+  is_all_day: boolean;
+}
+
+/**
+ * 期間内（start_at が from 以上 to 未満）の仮予定の開始日時を取得する
+ * （一括登録画面で、仮予定が登録済みの日を選べなくするため）
+ */
+export async function getTentativeEventStarts(teamId: string, from: string, to: string) {
+  const { data, error } = await supabase
+    .from("events")
+    .select("start_at")
+    .eq("team_id", teamId)
+    .eq("event_type", "tentative")
+    .gte("start_at", from)
+    .lt("start_at", to);
+  if (error) throw error;
+  return ((data ?? []) as { start_at: string }[]).map((e) => e.start_at);
+}
+
+/**
+ * 仮予定の一括登録（選んだ日付分の行を 1 回の INSERT で登録する）
+ *
+ * タイトル・備考は全日共通。出欠は通常の予定と同じ event_attendances に保存される。
+ */
+export async function createTentativeEvents(data: {
+  team_id: string;
+  title: string;
+  description?: string;
+  created_by: string;
+  slots: TentativeEventSlot[];
+}) {
+  if (data.slots.length === 0) return [];
+  const rows = data.slots.map((slot) => ({
+    team_id: data.team_id,
+    title: data.title,
+    event_type: "tentative" as const,
+    description: data.description,
+    start_at: slot.start_at,
+    end_at: slot.end_at,
+    is_all_day: slot.is_all_day,
+    created_by: data.created_by,
+  }));
+  const { data: events, error } = await supabase.from("events").insert(rows).select();
+  if (error) throw error;
+  return (events ?? []) as Event[];
+}
+
+/**
+ * 仮予定を練習・練習試合に確定する
+ *
+ * 同じ events 行の event_type と入力項目を UPDATE する（event_id が変わらないため、
+ * event_attendances の保護者の回答はそのまま引き継がれる。出欠の行には触れない）。
+ * まだ仮予定の行だけを更新し、既に確定済み・削除済みならエラーにする（二重の確定と通知を防ぐ）。
+ */
+export async function confirmTentativeEvent(
+  eventId: string,
+  data: Parameters<typeof updateEvent>[1]
+) {
+  const { data: events, error } = await supabase
+    .from("events")
+    .update(data)
+    .eq("id", eventId)
+    .eq("event_type", "tentative")
+    .select();
+  if (error) throw error;
+  const event = (events ?? [])[0] as Event | undefined;
+  if (!event) {
+    throw new Error("この仮予定は既に確定済みか、削除されています。画面を再読み込みしてください");
+  }
+  return event;
+}
+
 /**
  * イベント削除
  *

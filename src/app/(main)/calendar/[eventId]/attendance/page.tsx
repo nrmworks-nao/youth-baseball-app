@@ -20,7 +20,12 @@ import {
 import { getEventDetail, invalidateEventDetail } from "@/lib/supabase/queries/event-detail";
 import { getAuthUser } from "@/lib/supabase/my-data";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
+import {
+  isRoleEvent,
+  isTentative,
+  usesSupportRoles,
+  usesUmpireRoles,
+} from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
 import { toAttendanceNote } from "@/lib/utils/attendance-note";
 import type { FamilyGuardian } from "@/lib/utils/family-guardians";
@@ -299,10 +304,13 @@ export default function AttendancePage() {
     }
   }, [teamLoading, fetchData]);
 
+  // 仮予定は保護者自身の参加可否だけを集める（子供の出欠・準備手伝い・役割チェックは出さず、送信もしない）
+  const tentative = event != null && isTentative(event.event_type);
+
   // 回答が1つでも選択されているかチェック
   const hasAnySelection =
     myLocalStatus !== null ||
-    Object.values(childLocalStatuses).some((s) => s !== null) ||
+    (!tentative && Object.values(childLocalStatuses).some((s) => s !== null)) ||
     Object.values(familyAnswers).some((a) => !a.answered && a.status !== null);
 
   // 準備手伝いトグルは試合系イベント（練習試合・公式戦）のみ表示
@@ -387,9 +395,9 @@ export default function AttendancePage() {
         );
       }
 
-      // 子供の出欠
+      // 子供の出欠（仮予定では送信しない）
       for (const [playerId, status] of Object.entries(childLocalStatuses) as [string, UIAttendanceStatus | null][]) {
-        if (status) {
+        if (status && !tentative) {
           promises.push(
             upsertPlayerAttendance({
               event_id: eventId,
@@ -511,6 +519,12 @@ export default function AttendancePage() {
 
       <h1 className="text-lg font-bold text-gray-900">出欠回答</h1>
 
+      {tentative && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          仮予定です。保護者の方が参加できるかどうかを回答してください（お子さんの出欠は予定が確定してから回答できます）。
+        </p>
+      )}
+
       {/* 出欠回答フォーム */}
       <Card>
         <CardContent className="space-y-5 pt-4">
@@ -577,8 +591,8 @@ export default function AttendancePage() {
             </div>
           )}
 
-          {/* 子供の出欠登録 */}
-          {children.length > 0 && (
+          {/* 子供の出欠登録（仮予定では出さない） */}
+          {!tentative && children.length > 0 && (
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-gray-900">お子さんの出欠回答</h3>
               {children.map((child) => {

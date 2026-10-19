@@ -10,6 +10,25 @@ import type { EventType } from "@/types";
 /** 「練習なし」イベントの固定タイトル */
 export const DAY_OFF_TITLE = "練習なし";
 
+/** 仮予定の既定タイトル */
+export const TENTATIVE_TITLE = "仮予定";
+
+/**
+ * 仮予定かどうか
+ *
+ * 仮予定は保護者自身の参加可否（と父の人数）だけを集める予定。子供の出欠・準備手伝い・役割チェックは扱わず、
+ * 後から練習・練習試合に確定する（同じ events 行の event_type を更新するため、出欠はそのまま引き継がれる）。
+ */
+export function isTentative(eventType: string): boolean {
+  return eventType === "tentative";
+}
+
+/** 仮予定から確定できる種別（詳細画面の確定ボタンの表示順） */
+export const TENTATIVE_CONFIRM_OPTIONS: { value: EventType; label: string }[] = [
+  { value: "practice", label: "練習" },
+  { value: "practice_game", label: "練習試合" },
+];
+
 /** 「練習なし」種別かどうか */
 export function isDayOff(eventType: string): boolean {
   return eventType === "day_off";
@@ -38,6 +57,7 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   joint_practice: "合同練習",
   meeting: "会議",
   other: "その他",
+  tentative: TENTATIVE_TITLE,
 };
 
 export const EVENT_TYPE_COLORS: Record<
@@ -53,9 +73,11 @@ export const EVENT_TYPE_COLORS: Record<
   // 練習なしは「予定が入っていない日」と一目で分かるよう、他種別より薄い配色にする
   // （text-gray-500 / bg-gray-50 のコントラスト比は約 4.8:1 で WCAG AA を満たす）
   day_off: { bg: "bg-gray-50", text: "text-gray-500", dot: "bg-gray-300" },
+  // 仮予定は確定済みの種別（青・緑・赤・紫・グレー）と区別できるよう琥珀色にする
+  tentative: { bg: "bg-amber-50", text: "text-amber-800", dot: "bg-amber-500" },
 };
 
-/** 作成・編集フォームに並べる種別の選択肢（表示順） */
+/** 作成・編集フォームに並べる種別の選択肢（表示順。仮予定は一括登録画面から登録するため含めない） */
 export const EVENT_TYPE_OPTIONS: { value: EventType; label: string }[] = [
   { value: "practice", label: "練習" },
   { value: "day_off", label: DAY_OFF_TITLE },

@@ -99,6 +99,29 @@ describe("summarizeEventAttendance", () => {
     expect(summary.fatherCount).toBe(2);
   });
 
+  it("仮予定（includePlayers: false）は選手を数えず、父の人数と回答率は保護者・監督・コーチだけで出す", () => {
+    const summary = summarizeEventAttendance({
+      eventId: "e1",
+      rows: [
+        row("p1", null, "present"),
+        row(null, "coach", "present"),
+        row(null, "dad", "present"),
+        row(null, "mom", "absent"),
+      ],
+      activePlayerCount: 6,
+      activeMembers: MEMBERS,
+      fatherUserIds: new Set(["dad"]),
+      includePlayers: false,
+    });
+    expect(summary.players).toEqual({ attending: 0, absent: 0, undecided: 0, noResponse: 0, total: 0 });
+    expect(summary.coaches).toEqual({ attending: 1, absent: 0, undecided: 0, noResponse: 1, total: 2 });
+    expect(summary.parents).toEqual({ attending: 1, absent: 1, undecided: 0, noResponse: 1, total: 3 });
+    expect(summary.fatherCount).toBe(1);
+    expect(summary.responded).toBe(3);
+    expect(summary.totalMembers).toBe(5);
+    expect(summary.responseRate).toBe(60);
+  });
+
   it("在籍中のメンバー・選手がいなければ回答率は null", () => {
     const summary = summarizeEventAttendance({
       eventId: "e1",

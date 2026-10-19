@@ -162,6 +162,8 @@ export interface SummaryAttendanceRow extends FatherCountAttendanceRow {
  * 未回答 = 各母数 - 各回答行数。準備OK・各役割は「参加」回答者のうち各フラグが true の人数。
  * 父の人数は上の区分によらず数える（監督・コーチ区分の父も含む）。
  *
+ * includePlayers: false（仮予定）なら選手を数えない（選手の母数・回答とも 0 にし、回答率も監督・コーチと保護者だけで出す）。
+ *
  * rows は dedupePlayerRows を通した行を渡すこと。
  */
 export function summarizeEventAttendance(input: {
@@ -171,8 +173,12 @@ export function summarizeEventAttendance(input: {
   activeMembers: readonly { user_id: string; permission_group: string }[];
   /** そのチームで続柄が「父」の user_id */
   fatherUserIds: ReadonlySet<string>;
+  /** 選手を集計に含めるか（省略時 true。仮予定は保護者の集計だけのため false） */
+  includePlayers?: boolean;
 }): EventAttendanceSummary {
-  const { eventId, rows, activePlayerCount, activeMembers, fatherUserIds } = input;
+  const { eventId, activeMembers, fatherUserIds, includePlayers = true } = input;
+  const rows = includePlayers ? input.rows : input.rows.filter((row) => row.player_id === null);
+  const activePlayerCount = includePlayers ? input.activePlayerCount : 0;
 
   // 監督・コーチの user_id 集合と、区分ごとのメンバー母数
   const coachUserIds = new Set<string>();

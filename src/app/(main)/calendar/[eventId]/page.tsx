@@ -15,6 +15,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import {
   updateEvent,
+  confirmTentativeEvent,
   deleteEvent,
   uploadEventAttachment,
   deleteEventAttachment,
@@ -35,9 +36,13 @@ import {
 } from "@/lib/utils/datetime";
 import {
   DAY_OFF_TITLE,
+  EVENT_TYPE_LABELS,
   EVENT_TYPE_OPTIONS,
+  TENTATIVE_CONFIRM_OPTIONS,
+  TENTATIVE_TITLE,
   isDayOff,
   isRoleEvent,
+  isTentative,
   usesSupportRoles,
   usesUmpireRoles,
 } from "@/lib/utils/event-types";
@@ -83,6 +88,7 @@ function EditEventModal({
   teamName,
   attachments,
   onAttachmentsChange,
+  confirmAs,
   onClose,
   onUpdated,
 }: {
@@ -92,16 +98,30 @@ function EditEventModal({
   /** 添付画像一覧（親の state。追加・削除は即時反映する） */
   attachments: EventAttachment[];
   onAttachmentsChange: (attachments: EventAttachment[]) => void;
+  /**
+   * 仮予定を確定するときの種別（練習 / 練習試合）。指定時は種別をこの種別に固定し、
+   * 保存で仮予定の行を確定する（出欠はそのまま引き継ぐ）。通知はイベント作成時と同じものを送る
+   */
+  confirmAs?: EventType;
   onClose: () => void;
   onUpdated: () => void;
 }) {
+  // 仮予定のまま編集する（種別は仮予定に固定し、確定は詳細画面の確定ボタンから行う）
+  const tentativeEdit = !confirmAs && isTentative(event.event_type);
+  // 終日の仮予定を確定するときは、時間帯の入力から始める（練習・練習試合は時間があるのが普通のため）
+  const startFromTimes = !!confirmAs && event.is_all_day;
   // フォームの初期値は JST の壁時計で復元する
-  const [title, setTitle] = useState(event.title);
-  const [eventType, setEventType] = useState<EventType>(event.event_type);
+  // 既定タイトル「仮予定」のまま確定するときは、確定する種別名を初期値にする
+  const [title, setTitle] = useState(
+    confirmAs && event.title === TENTATIVE_TITLE ? EVENT_TYPE_LABELS[confirmAs] : event.title
+  );
+  const [eventType, setEventType] = useState<EventType>(confirmAs ?? event.event_type);
   const [date, setDate] = useState(formatJstDateInput(event.start_at));
-  const [startTime, setStartTime] = useState(formatJstTime(event.start_at));
+  const [startTime, setStartTime] = useState(
+    startFromTimes ? "09:00" : formatJstTime(event.start_at)
+  );
   const [endTime, setEndTime] = useState(
-    formatJstTime(event.end_at ?? event.start_at)
+    startFromTimes ? "12:00" : formatJstTime(event.end_at ?? event.start_at)
   );
   // 終了時間「未定」（end_at = NULL）の予定は未定の状態で開く（終日・練習なしは対象外）
   const [endUndecided, setEndUndecided] = useState(
@@ -206,11 +226,13 @@ function EditEventModal({
 
   // 「練習なし」はタイトル固定・時間帯なしの終日イベントとして扱う
   const dayOff = isDayOff(eventType);
+  // 仮予定（確定時を含む）は 1 日ごとの予定のため繰り返し設定を出さない
+  const showRecurrence = !confirmAs && !tentativeEdit;
   // 終日トグルの手動設定分。「練習なし」は種別側で常に終日になるため、
   // ここには手動 ON 分のみ持ち、種別を戻した時に手動設定へ復帰させる。
   // 既存の終日イベント（is_all_day = true、練習なし以外）はトグル ON で開く
   const [allDayManual, setAllDayManual] = useState(
-    event.is_all_day && !isDayOff(event.event_type)
+    event.is_all_day && !isDayOff(event.event_type) && !startFromTimes
   );
   const allDay = dayOff || allDayManual;
   // 「練習なし」に切り替える前のタイトルを保持し、他種別に戻したら復元する
@@ -285,15 +307,18 @@ function EditEventModal({
         : endUndecided
           ? null
           : buildJstTimestamp(date, endTime);
-      const rrule = buildRRule({
-        recurrenceType,
-        recurrenceDays,
-        recurrenceEndType,
-        recurrenceCount,
-        recurrenceUntil,
-      });
+      // 仮予定（確定時を含む）は 1 日ごとの予定のため繰り返しを持たない
+      const rrule = showRecurrence
+        ? buildRRule({
+            recurrenceType,
+            recurrenceDays,
+            recurrenceEndType,
+            recurrenceCount,
+            recurrenceUntil,
+          })
+        : undefined;
 
-      const updated = await updateEvent(event.id, {
+      const fields = {
         title: title.trim(),
         event_type: eventType,
         // 空欄（空白のみを含む）は null を送って DB の値を消す（undefined だと列が更新されない）
@@ -308,7 +333,48 @@ function EditEventModal({
         meeting_place_map_url: mapUrls.meetingPlaceMapUrl,
         items_to_bring: dayOff ? null : itemsToBring.trim() || null,
         recurrence_rule: rrule ?? null,
-      });
+      };
+
+      if (confirmAs) {
+        // 仮予定の確定: 同じ行の種別と入力項目を更新する（出欠の行には触れない）
+        const confirmed = await confirmTentativeEvent(event.id, fields);
+        const user = await getAuthUser();
+        const place = location.trim();
+
+        // 通知はイベント作成時と同じ（LINE通知 + アプリ内通知・Web Push。非同期・失敗許容）
+        void sendNotification({
+          team_id: event.team_id,
+          notification_type: "event",
+          title: `新しい予定: ${title.trim()}`,
+          message_body: allDay
+            ? `${date} 終日${place ? ` 場所: ${place}` : ""}`
+            : `${date} ${formatEventTimeRange(startAt, endAt)} ${place ? `場所: ${place}` : ""}`,
+          link: `/calendar/${event.id}`,
+          meta: { author_name: user?.displayName ?? "", event_title: title.trim() },
+        });
+        void sendPushNotification({
+          teamId: event.team_id,
+          title: "📅 新しいイベント",
+          body: title.trim(),
+          url: `/calendar/${event.id}`,
+          tag: `event-${event.id}`,
+          notificationType: "event",
+        });
+
+        // 作成時と同じ形式の LINE 共有を案内する（閉じたら完了扱い）
+        setShareText(
+          formatEventShareText({
+            mode: "create",
+            teamName,
+            eventId: event.id,
+            title: confirmed.title,
+            event: confirmed,
+          })
+        );
+        return;
+      }
+
+      const updated = await updateEvent(event.id, fields);
 
       // 通知（非同期・失敗許容）
       void sendNotification({
@@ -360,7 +426,9 @@ function EditEventModal({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center">
       <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-900">イベント編集</h2>
+          <h2 className="text-lg font-bold text-gray-900">
+            {confirmAs ? `${EVENT_TYPE_LABELS[confirmAs]}として確定` : "イベント編集"}
+          </h2>
           <button
             onClick={onClose}
             aria-label="閉じる"
@@ -373,6 +441,12 @@ function EditEventModal({
         </div>
 
         <div className="space-y-4">
+          {confirmAs && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              仮予定を{EVENT_TYPE_LABELS[confirmAs]}として確定します。保護者の参加可否の回答はそのまま引き継がれます。
+            </p>
+          )}
+
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">タイトル</label>
             <input
@@ -394,6 +468,17 @@ function EditEventModal({
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">種別</label>
+            {/* 仮予定の確定・仮予定の編集では種別を固定する（確定は詳細画面の確定ボタンから行う） */}
+            {confirmAs || tentativeEdit ? (
+              <p className="flex min-h-[44px] items-center text-sm font-medium text-gray-900">
+                {EVENT_TYPE_LABELS[eventType]}
+                {tentativeEdit && (
+                  <span className="ml-2 text-xs font-normal text-gray-500">
+                    （確定は詳細画面の「確定」ボタンから行えます）
+                  </span>
+                )}
+              </p>
+            ) : (
             <div className="flex flex-wrap gap-2">
               {EVENT_TYPE_OPTIONS.map((opt) => (
                 <button
@@ -412,6 +497,7 @@ function EditEventModal({
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           <div>
@@ -514,8 +600,8 @@ function EditEventModal({
             />
           </div>
 
-          {/* 集合情報（練習なしでは不要なので非表示） */}
-          {!dayOff && (
+          {/* 集合情報（練習なし・仮予定では不要なので非表示） */}
+          {!dayOff && !tentativeEdit && (
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">集合情報（任意）</p>
             <div className="grid grid-cols-2 gap-3">
@@ -558,7 +644,8 @@ function EditEventModal({
           </div>
           )}
 
-          {/* 繰り返し設定（練習なしでも「毎週日曜は練習なし」等で使うため常に表示） */}
+          {/* 繰り返し設定（練習なしでも「毎週日曜は練習なし」等で使うため表示。仮予定は 1 日ごとのため出さない） */}
+          {showRecurrence && (
           <div className="border-t border-gray-100 pt-4">
             <p className="mb-3 text-sm font-semibold text-gray-700">繰り返し設定</p>
             <div>
@@ -649,6 +736,7 @@ function EditEventModal({
               </div>
             )}
           </div>
+          )}
 
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">メモ（任意）</label>
@@ -661,8 +749,8 @@ function EditEventModal({
             />
           </div>
 
-          {/* 添付画像（追加・削除は保存を待たず即時反映。練習なしでは使わないため非表示） */}
-          {!dayOff && (
+          {/* 添付画像（追加・削除は保存を待たず即時反映。練習なし・仮予定では使わないため非表示） */}
+          {!dayOff && !tentativeEdit && (
           <div>
             <p className="mb-1 block text-sm font-medium text-gray-700">添付画像（任意）</p>
             {attachments.length > 0 && (
@@ -746,7 +834,7 @@ function EditEventModal({
               onClick={handleSubmit}
               disabled={!title.trim() || !date || isSubmitting}
             >
-              {isSubmitting ? "保存中..." : "保存"}
+              {isSubmitting ? "保存中..." : confirmAs ? "確定する" : "保存"}
             </Button>
           </div>
         </div>
@@ -754,7 +842,7 @@ function EditEventModal({
 
       {shareText && (
         <LineShareDialog
-          title="イベントを更新しました"
+          title={confirmAs ? "予定を確定しました" : "イベントを更新しました"}
           text={shareText}
           onClose={onUpdated}
         />
@@ -780,6 +868,8 @@ export default function EventDetailPage() {
 
   // 編集モーダル
   const [showEditModal, setShowEditModal] = useState(false);
+  // 仮予定の確定（確定する種別を選んで編集モーダルを開く。null = 閉じている）
+  const [confirmAs, setConfirmAs] = useState<EventType | null>(null);
 
   // 複製モーダル（作成モーダルを複製元プリセット付きで開く）
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
@@ -836,9 +926,10 @@ export default function EventDetailPage() {
     }
   };
 
-  // 編集完了
+  // 編集完了（仮予定の確定を含む）
   const handleEventUpdated = () => {
     setShowEditModal(false);
+    setConfirmAs(null);
     fetchData();
   };
 
@@ -868,6 +959,8 @@ export default function EventDetailPage() {
   const showUmpireRoles = usesUmpireRoles(event.event_type);
   // 終日イベント（練習なし含む）は 00:00 を表示せず日付のみにする
   const isAllDayEvent = event.is_all_day || isDayOff(event.event_type);
+  // 仮予定は保護者の参加可否だけを集める（選手の集計は出さず、確定ボタンを出す）
+  const tentative = isTentative(event.event_type);
 
   // 戻り先はイベント日付の月を表示する（通知などから直接来た場合でも、
   // このイベントの月のカレンダーに戻れるようにする）
@@ -895,12 +988,15 @@ export default function EventDetailPage() {
               </svg>
               編集
             </Button>
+            {/* 仮予定は一括登録画面から登録するため複製しない */}
+            {!tentative && (
             <Button size="sm" variant="outline" onClick={() => setShowDuplicateModal(true)}>
               <svg className="mr-1 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75" />
               </svg>
               複製
             </Button>
+            )}
             <Button size="sm" variant="outline" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setShowDeleteConfirm(true)}>
               <svg className="mr-1 h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
@@ -997,6 +1093,26 @@ export default function EventDetailPage() {
         </CardContent>
       </Card>
 
+      {/* 仮予定の案内と確定ボタン（確定ボタンは作成・編集できる人のみ） */}
+      {tentative && (
+        <Card>
+          <CardContent className="space-y-3 pt-4">
+            <p className="text-sm text-amber-800">
+              仮予定です。保護者の方は参加できるかどうかを「出欠回答」から回答してください。
+            </p>
+            {canEdit && (
+              <div className="grid grid-cols-2 gap-3">
+                {TENTATIVE_CONFIRM_OPTIONS.map((opt) => (
+                  <Button key={opt.value} onClick={() => setConfirmAs(opt.value)}>
+                    {opt.label}として確定
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* 集合情報カード */}
       {(event.meeting_time || event.meeting_place || event.items_to_bring || event.recurrence_rule) && (
         <Card>
@@ -1054,8 +1170,9 @@ export default function EventDetailPage() {
           <CardContent className="pt-4">
             <h2 className="mb-3 text-sm font-semibold text-gray-700">出欠状況</h2>
             <div className="space-y-2">
+              {/* 仮予定は保護者の参加可否だけを集めるため選手の行を出さない */}
               {[
-                { label: "選手", counts: attendanceSummary.players },
+                ...(tentative ? [] : [{ label: "選手", counts: attendanceSummary.players }]),
                 { label: "監督・コーチ", counts: attendanceSummary.coaches },
                 { label: "保護者", counts: attendanceSummary.parents },
               ].map(({ label, counts }) => (
@@ -1157,6 +1274,19 @@ export default function EventDetailPage() {
           attachments={attachments}
           onAttachmentsChange={setAttachments}
           onClose={() => setShowEditModal(false)}
+          onUpdated={handleEventUpdated}
+        />
+      )}
+
+      {/* 仮予定の確定（種別を固定した編集モーダル） */}
+      {confirmAs && event && (
+        <EditEventModal
+          event={event}
+          teamName={currentTeam?.name ?? ""}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
+          confirmAs={confirmAs}
+          onClose={() => setConfirmAs(null)}
           onUpdated={handleEventUpdated}
         />
       )}

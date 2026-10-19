@@ -11,7 +11,12 @@ import { cn } from "@/lib/utils/cn";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { getEventDetail, type EventTargetPlayer } from "@/lib/supabase/queries/event-detail";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
-import { isRoleEvent, usesSupportRoles, usesUmpireRoles } from "@/lib/utils/event-types";
+import {
+  isRoleEvent,
+  isTentative,
+  usesSupportRoles,
+  usesUmpireRoles,
+} from "@/lib/utils/event-types";
 import { isAttendingStatus } from "@/lib/utils/attendance-status";
 import {
   compareAttendancePlayers,
@@ -240,6 +245,8 @@ export default function MembersPage() {
   const playerCounts = { attending: 0, absent: 0, undecided: 0, no_response: 0 };
   for (const item of playerList) playerCounts[item.status]++;
   const parentGroups = groupByStatus(parentAttendances);
+  // 仮予定は保護者の参加可否だけを集めるため、部員のセクションを出さない
+  const showPlayers = !isTentative(event.event_type);
 
   return (
     <div className="space-y-4 p-4">
@@ -256,7 +263,8 @@ export default function MembersPage() {
 
       <h1 className="text-lg font-bold text-gray-900">参加者リスト</h1>
 
-      {/* 部員セクション */}
+      {/* 部員セクション（仮予定では出さない） */}
+      {showPlayers && (
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -282,6 +290,7 @@ export default function MembersPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* 保護者セクション */}
       <Card>
