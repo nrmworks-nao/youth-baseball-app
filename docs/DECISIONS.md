@@ -3738,3 +3738,33 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0049（「参加」の判定）、ADR-0061（父の人数の共通化）、ADR-0102（家族の出欠代理入力）、ADR-0104（自分のデータの使い回し）、CHANGELOG 2026-10-15 第25弾
+
+---
+
+## ADR-0106: ホーム画面の取得は SECURITY INVOKER の Postgres 関数 get_home_summary の 1 回にまとめる
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-20
+
+### コンテキスト
+
+- Supabase の Log Ingestion をさらに減らしたい。2026-10-19 の edge_logs 2,257 件のうち、ホーム画面の取得が 最新の連絡 3 件 62・直近の予定 3 件 59・進行中の試合 54・最近の試合結果 3 件 53（連絡の未読件数〔posts × post_read_status〕122 はヘッダーのポーリング分）。
+- ホーム画面を 1 回開くと、ページの分だけで posts・users（投稿者）・events・games ×2・team_pinned_products・team_challenges・player_goals（＋自分の子供の user_children）の 8〜9 リクエスト、進行中の試合があればさらに試合ごとに game_lineups・game_play_by_play・game_substitutions の 3 リクエスト。進行中の試合がある間は 30 秒ごとに全部を取り直していた。
+
+### 決定
+
+1. **Postgres 関数 `get_home_summary(p_team_id, p_today_start, p_post_limit, p_event_limit, p_game_limit, p_goal_limit) RETURNS jsonb` を 1 回呼ぶ**（`20261020000001`）。ホーム画面で使う全項目（最新の連絡＋投稿者・直近の予定・進行中の試合＋ラインナップ・プレー記録・選手交代・最近の試合結果・おすすめ商品・チームチャレンジ・自分の子供の目標）を返す。「今日」の起点（JST の 0:00）は以前と同じくブラウザで求めて渡す。
+2. **SECURITY INVOKER**（SECURITY DEFINER は使わない）・`search_path = public` 固定・anon の EXECUTE は取り消す。呼び出した人の権限で各テーブルを読むため、今と同じ RLS がそのまま効く。自分の子供は `auth.uid()` の `user_children` から求める。
+3. **取得条件・並び順は以前の各クエリと同じ**にし、画面用の形への変換は以前と同じ TypeScript の関数で行う（アプリからの連絡の投稿者を出さない `isAppPost`、`normalizeInningScores`、`toPlayByPlays` / `toSubstitutions`、`toVisibleTeamPinnedProducts`）。商品の画像・購入リンクの並びは、以前の REST の埋め込み（order 指定なし）と同じく指定しない。
+4. **連絡の未読件数は返さない**: レイアウト（ヘッダー・下部タブのバッジ）が 60 秒ごとに取得している値をホームでも使う（ADR-0104 のまま）。ポーリングの間隔（ヘッダー 60 秒・ホームの試合自動更新 30 秒、どちらもタブ表示中のみ）は変えない。
+5. 使われなくなった `getLatestPosts`・`getUpcomingEventsWithMeeting`・`getInProgressGames`・`getRecentCompletedGames`・`getMyChildrenActiveGoals` は削除した。
+
+### 結果
+
+- **メリット**: ローカルの `next start` から本番 DB のテスト用チームで、アプリを開き直してホーム画面を表示したときのブラウザから Supabase へのリクエストが 保護者 13 → 5・監督 12 → 5（進行中の試合が 1 件あるとき 16 → 5 / 15 → 5）。進行中の試合がある間の 30 秒ごとの取り直しも 1 回（以前は 5〜9 回）。
+- **デメリット**: (a) 以前はプレー記録などの取得だけが失敗してもスコアだけを表示していたが、1 回の取得が失敗するとホームの全項目が空の表示になる（プレー記録の復元の失敗は従来どおりスコアだけを表示）。(b) 関数の戻り値の形は TypeScript 側の型（`HomeSummaryResponse`・`GameSummary`・`LiveGameSummary`）と手で合わせる必要がある。(c) ホームで使わなくなった自分の子供・JWKS の取得はカレンダーに移るため、ホーム → カレンダーは 3 → 5（合計は減る。自分の子供は ADR-0108 で起動時の取得にまとめる）。
+- **代替案**: (a) PostgREST の埋め込みで 1 リクエストにする案は、連絡・予定・試合・商品が互いに関連を持たないため不可。(b) 未読件数も関数に含める案は、ヘッダーのポーリングと二重になるため採らなかった。
+
+### 関連
+
+- ADR-0103（署名URLのキャッシュ）、ADR-0104（自分のデータの使い回し）、ADR-0105（予定詳細の get_event_detail）、CHANGELOG 2026-10-20 第26弾

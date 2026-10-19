@@ -32,7 +32,10 @@ export async function getGames(teamId: string) {
   return (data as Game[]).map(withNormalizedInningScores);
 }
 
-/** ダッシュボード表示用の試合要約（進行中・最新結果） */
+/**
+ * ダッシュボード表示用の試合要約（進行中・最新結果）。
+ * ホーム画面の get_home_summary（20261020000001）が返す列と一致させる（列を増減する場合は両方を更新する）
+ */
 export type GameSummary = Pick<
   Game,
   | "id"
@@ -47,13 +50,10 @@ export type GameSummary = Pick<
   | "is_home"
 >;
 
-/** GameSummary の取得列（型の Pick と一致させる。列を増減する場合は両方を更新する） */
-const GAME_SUMMARY_COLUMNS =
-  "id, opponent_name, game_date, start_time, game_type, status, result, score_team, score_opponent, is_home";
-
 /**
  * ホーム画面のライブスコアボード用の進行中試合
- * （GameSummary + ライブ入力の現在位置・イニング別得点。rebuildStateFromPlays の入力（LiveGameSource）を満たす）
+ * （GameSummary + ライブ入力の現在位置・イニング別得点。rebuildStateFromPlays の入力（LiveGameSource）を満たす）。
+ * get_home_summary が返す列と一致させる（列を増減する場合は両方を更新する）
  */
 export type LiveGameSummary = GameSummary &
   Pick<
@@ -63,55 +63,6 @@ export type LiveGameSummary = GameSummary &
     /** 取得境界で normalizeInningScores により正規化済み */
     inning_scores: InningScore[];
   };
-
-/** LiveGameSummary の取得列（型と一致させる。列を増減する場合は両方を更新する） */
-const LIVE_GAME_COLUMNS = `${GAME_SUMMARY_COLUMNS}, team_id, total_innings, live_inning, live_half, live_balls, live_strikes, inning_scores`;
-
-/**
- * 進行中（status = in_progress）の試合一覧を取得する（ホーム画面のライブスコアボード用）
- * 並び順は試合一覧（getGames）と同じ: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順
- */
-export async function getInProgressGames(teamId: string): Promise<LiveGameSummary[]> {
-  const { data, error } = await orderGamesByDateTimeDesc(
-    supabase
-      .from("games")
-      .select(LIVE_GAME_COLUMNS)
-      .eq("team_id", teamId)
-      .eq("status", "in_progress"),
-    { tiebreak: { column: "created_at" } }
-  );
-  if (error) throw error;
-  const rows = (data ?? []) as Array<
-    Omit<LiveGameSummary, "inning_scores"> & { inning_scores: unknown }
-  >;
-  // inning_scores は旧形式（オブジェクト）が混在するため取得境界で正規化する
-  return rows.map((row) => ({
-    ...row,
-    inning_scores: normalizeInningScores(row.inning_scores),
-  }));
-}
-
-/**
- * 最新の完了試合（status = completed）を取得する（ダッシュボード用）
- * 並び順は試合一覧（getGames）と同じ: 試合日の降順 → 同日内は開始時間の降順（開始時間なしは同日の末尾）→ 登録日時の降順。
- * limit はこの順番の先頭から適用されるため、同日に複数試合があれば開始時間の遅い試合が「最新」になる。
- */
-export async function getRecentCompletedGames(
-  teamId: string,
-  limit = 3
-): Promise<GameSummary[]> {
-  const { data, error } = await orderGamesByDateTimeDesc(
-    supabase
-      .from("games")
-      .select(GAME_SUMMARY_COLUMNS)
-      .eq("team_id", teamId)
-      .eq("status", "completed"),
-    // 同じ日時の試合の並びを登録日時で安定させる
-    { tiebreak: { column: "created_at" } }
-  ).limit(limit);
-  if (error) throw error;
-  return (data ?? []) as GameSummary[];
-}
 
 /** GameRecordRow の取得列（型と一致させる。列を増減する場合は両方を更新する） */
 const GAME_RECORD_COLUMNS =

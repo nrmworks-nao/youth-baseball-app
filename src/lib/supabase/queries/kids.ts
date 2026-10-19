@@ -213,25 +213,6 @@ export interface MyChildGoal extends PlayerGoal {
   player: { id: string; name: string; number: number } | null;
 }
 
-export async function getMyChildrenActiveGoals(
-  userId: string,
-  teamId: string,
-  limit = 3
-): Promise<MyChildGoal[]> {
-  const playerIds = await getMyChildPlayerIds(userId, teamId);
-  if (playerIds.length === 0) return [];
-
-  const { data, error } = await supabase
-    .from("player_goals")
-    .select("*, player:players!player_id(id, name, number)")
-    .in("player_id", playerIds)
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []) as MyChildGoal[];
-}
-
 export async function createPlayerGoal(data: {
   player_id: string;
   team_id: string;

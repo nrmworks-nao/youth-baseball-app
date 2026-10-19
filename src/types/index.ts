@@ -357,7 +357,7 @@ export interface PostReadStatus {
   read_at: string;
 }
 
-// ホーム画面用の最新投稿（getLatestPosts の戻り値型）
+// ホーム画面用の最新投稿（getHomeSummary の latestPosts）
 export interface LatestPost {
   id: string;
   title: string;

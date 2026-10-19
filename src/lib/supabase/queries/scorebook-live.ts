@@ -58,6 +58,14 @@ function looksLikeFieldingSequence(value: string | null): value is string {
   return value != null && /^\d+E?(-\d+E?)*$/.test(value);
 }
 
+/**
+ * game_play_by_play の行（打者・投手を埋め込んだもの）を PlayByPlay にする
+ * （getPlayByPlays と、ホーム画面の get_home_summary の結果で共通）
+ */
+export function toPlayByPlays(rows: unknown[]): PlayByPlay[] {
+  return (rows as PlayByPlayRow[]).map(rowToPlayByPlay);
+}
+
 function rowToPlayByPlay(row: PlayByPlayRow): PlayByPlay {
   // result_detail は旧行では fielding_sequence の複製、特殊プレー（相手投手交代・相手走者のプレー）では補足文字列
   const fieldingDetail = looksLikeFieldingSequence(row.result_detail) ? row.result_detail : null;
@@ -247,6 +255,14 @@ interface SubstitutionRow {
 }
 
 type SubstitutionInsert = Omit<SubstitutionRow, "id" | "created_at">;
+
+/**
+ * game_substitutions の行を Substitution にする
+ * （getSubstitutions と、ホーム画面の get_home_summary の結果で共通）
+ */
+export function toSubstitutions(rows: unknown[]): Substitution[] {
+  return (rows as SubstitutionRow[]).map(rowToSubstitution);
+}
 
 function rowToSubstitution(row: SubstitutionRow): Substitution {
   return {

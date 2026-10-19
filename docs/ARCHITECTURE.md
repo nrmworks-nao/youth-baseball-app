@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
+> 最終更新: 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
@@ -139,6 +139,7 @@ youth-baseball-app/
 │   │   │       ├── bug-reports.ts
 │   │   │       ├── event-detail.ts # 予定詳細の取得 getEventDetail（DB 関数 get_event_detail の RPC 1 回で予定・添付画像・出欠の全行〔選手名・回答者の表示名と写真つき〕・母数・続柄を受け取り、event-attendance-summary.ts で集計。参加者リスト・出欠回答は 60 秒以内の結果を使い回す〔reuse〕、出欠の登録・予定の削除で invalidateEventDetail。ADR-0105）
 │   │   │       ├── events.ts
+│   │   │       ├── home-summary.ts # ホーム画面の取得 getHomeSummary（DB 関数 get_home_summary の RPC 1 回で最新の連絡・直近の予定・進行中の試合〔ラインナップ・プレー記録・選手交代つき〕・最近の試合結果・おすすめ商品・チームチャレンジ・自分の子供の目標を受け取り、以前と同じ変換関数で画面用の形にする。ADR-0106）
 │   │   │       ├── games.ts
 │   │   │       ├── inter-team.ts
 │   │   │       ├── kids.ts
@@ -892,17 +893,24 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
 
 ```
 /home（クライアントコンポーネント）
-  → Promise.all で並列取得（連絡・予定・ピン留め商品・チャレンジ・目標に加えて）
-    → getInProgressGames(teamId)          : status = 'in_progress'、game_date 降順
-    → getRecentCompletedGames(teamId, 3)  : status = 'completed'、game_date 降順 → created_at 降順
-    どちらも GAME_SUMMARY_COLUMNS（= GameSummary 型と対）で必要列のみ取得
+  → getHomeSummary(teamId)（src/lib/supabase/queries/home-summary.ts。2026-10-20 第26弾、ADR-0106）
+    → supabase.rpc("get_home_summary")（20261020000001。SECURITY INVOKER のため各テーブルの RLS がそのまま効く）を 1 回:
+        latest_posts（新着順 3 件＋投稿者の表示名・写真）/ upcoming_events（JST の今日 0:00 以降を開始順に 3 件。集合情報つき）
+        in_progress_games（status = 'in_progress'。試合日の降順 → 開始時間の降順〔NULL は末尾〕→ created_at 降順。
+          live_inning / live_half / live_balls / live_strikes / inning_scores と、試合ごとの lineups〔打順順・選手〕・
+          plays〔イニング → プレー番号順・打者 / 投手〕・subs〔created_at → id 順〕を含む）
+        recent_games（status = 'completed'。並びは同上で 3 件）
+        pinned_products（並び順。公開中の商品のみ＋カテゴリ・画像・購入リンク・ピン留めした人）/ team_challenges / my_child_goals
+    → toHomeSummary: isAppPost の連絡は投稿者を出さない・normalizeInningScores・toPlayByPlays / toSubstitutions・
+      toVisibleTeamPinnedProducts（以前の各クエリ関数と同じ変換）
+    取得列は GameSummary / LiveGameSummary 型と関数の jsonb_build_object を対にして管理する
+  → 連絡の未読件数はレイアウトの値（useUnreadPostCount。ホームからは問い合わせない）
   → 「試合中」カード（該当時のみグリッド全幅）
     → ボタンは全員「試合詳細を見る」→ /games/{id}（2026-10-06 第3弾で権限による /live への分岐を廃止）
     → ライブ入力の再開は /games/{id} の「試合を続ける」（in_progress かつ director / coach / is_admin）
   → 「最新の試合結果」カード → 各行 Link で /games/{id}
-  → 試合中カードのライブスコアボード（30秒ごとに再取得）
-    → getInProgressGames（LIVE_GAME_COLUMNS: live_inning / live_half / live_balls / live_strikes を含む）
-    → getGameLineups / getPlayByPlays / getSubstitutions → buildLiveScoreboard（rebuildStateFromPlays で復元）
+  → 試合中カードのライブスコアボード（進行中の試合がある間は 30 秒ごとに getHomeSummary を取り直す。タブ非表示中は止める）
+    → 取得済みの lineups / plays / subs → buildLiveScoreboard（rebuildStateFromPlays で復元。失敗した試合はスコアのみ）
     → 打者「3番 #10 名前」、B / S / O、投手・投球数、直近のプレー（暴投進塁は「名前 暴投で進塁／生還」）
 ```
 
@@ -1286,6 +1294,7 @@ DB 側の表記ゆれ解消:
 | `20261010000001_family_attendance.sql` | 家族（他の保護者）の出欠代理入力（F-CAL-004、ADR-0102）。(1) 保護者行（`player_id IS NULL`）の重複を `responded_at` の新しい行を残して解消し、`idx_event_attendances_event_user`（`20260331000004` と同じ部分 UNIQUE）を `IF NOT EXISTS` で作成。(2) `public.is_family_guardian(target_user_id uuid, target_team_id uuid) RETURNS boolean`（`LANGUAGE sql`・`STABLE`・`SECURITY DEFINER`・`SET search_path = public`。`auth.uid()` と対象が、そのチームで同じ `player_id` を `user_children` で共有し双方とも在籍中で、自分自身でないとき true。EXECUTE は authenticated のみ）。(3) `event_attendances_insert` を `20260501000002` の定義のまま作り直し、`player_id IS NULL AND responded_by = auth.uid() AND is_family_guardian(user_id, team_id) AND イベントが同じチーム` を OR で追加。`event_attendances_update` は変更しない。冪等。**2026-10-10 に Claude が本番適用（push 前）** |
 | `20261010000002_align_event_attendances_update_policy.sql` | 本番の `event_attendances_update` が `20260403000001` の定義のまま（captain なし・`is_active` 条件なし・WITH CHECK なし）だったため、`DROP POLICY IF EXISTS` → `CREATE POLICY` で `20260501000002` と同じ定義（USING・WITH CHECK とも「在籍中の director / vice_president / captain / coach または `is_admin`」・`user_id = auth.uid()`・`user_children` 経由の `player_id`）に作り直す。`is_family_guardian` の条件は UPDATE に入れない（ADR-0102）。他のポリシー・関数・インデックスは変更しない。冪等。**2026-10-10 に Claude が本番適用（push 前）** |
 | `20261015000001_get_event_detail.sql` | 予定詳細の取得をまとめる関数 `get_event_detail(p_event_id uuid, p_include_day_off_attendance boolean DEFAULT false) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。予定本体・添付画像・出欠の全行（選手名・回答者の表示名と写真つき）・在籍中の選手・在籍中のメンバーの区分・回答者の続柄を返す（練習なしは出欠を NULL）。呼び出した人の RLS がそのまま効く（見えない予定は NULL）。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-15 に Claude が本番適用（push 前。MCP apply_migration、schema_migrations に `20261015015917 get_event_detail` と、出欠の行・続柄の並び順の指定を外した `20261015020904 get_event_detail_scan_order` の 2 件）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0105 |
+| `20261020000001_get_home_summary.sql` | ホーム画面の取得をまとめる関数 `get_home_summary(p_team_id uuid, p_today_start timestamptz, p_post_limit / p_event_limit / p_game_limit / p_goal_limit integer DEFAULT 3) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。最新の連絡＋投稿者・直近の予定・進行中の試合＋ラインナップ・プレー記録・選手交代・最近の試合結果・おすすめ商品・チームチャレンジ・自分（`auth.uid()`）の子供の進行中の目標を返す。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0106 |
 
 ---
 

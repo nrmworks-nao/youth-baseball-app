@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Post, PostPriority, PostCategory, LatestPost } from "@/types";
+import type { Post, PostPriority, PostCategory } from "@/types";
 import { isAppPost } from "@/lib/utils/post-category";
 
 type PostRow = { id: string; author_id: string; category?: string | null; [key: string]: unknown };
@@ -70,44 +70,6 @@ export async function getPosts(teamId: string) {
     users: (!isAppPost(p.category) && usersMap[p.author_id]) || null,
     post_comments: [{ count: commentCountMap[p.id] || 0 }],
     post_reactions: [{ count: reactionCountMap[p.id] || 0 }],
-  }));
-}
-
-/** 直近の投稿取得（分割クエリ：ホーム画面用） */
-export async function getLatestPosts(teamId: string, limit = 3): Promise<LatestPost[]> {
-  // 1. posts を取得（新着順、件数制限）
-  const { data: posts, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("team_id", teamId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  if (!posts || posts.length === 0) return [];
-
-  const typedPosts = posts as PostRow[];
-
-  // 2. 著者情報を取得
-  const authorIds = displayAuthorIds(typedPosts);
-  let usersMap: Record<string, { display_name: string; avatar_url: string | null }> = {};
-  if (authorIds.length > 0) {
-    const { data: users } = await supabase
-      .from("users")
-      .select("id, display_name, avatar_url")
-      .in("id", authorIds);
-    if (users) {
-      usersMap = Object.fromEntries((users as UserRow[]).map((u) => [u.id, { display_name: u.display_name, avatar_url: u.avatar_url }]));
-    }
-  }
-
-  // 3. マージ
-  return typedPosts.map((p): LatestPost => ({
-    id: p.id,
-    title: p.title as string,
-    priority: p.priority as PostPriority,
-    category: p.category as string,
-    created_at: p.created_at as string,
-    users: (!isAppPost(p.category) && usersMap[p.author_id]) || null,
   }));
 }
 

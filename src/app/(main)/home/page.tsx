@@ -6,27 +6,16 @@ import Image from "next/image";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
-import { getLatestPosts } from "@/lib/supabase/queries/posts";
 import { useUnreadPostCount } from "@/hooks/useUnreadPostCount";
-import { getUpcomingEventsWithMeeting } from "@/lib/supabase/queries/events";
 import {
-  getInProgressGames,
-  getRecentCompletedGames,
-  getGameLineups,
-  type GameSummary,
-  type LiveGameSummary,
-} from "@/lib/supabase/queries/games";
-import { getPlayByPlays, getSubstitutions } from "@/lib/supabase/queries/scorebook-live";
+  getHomeSummary,
+  type HomeLiveGame,
+  type HomeUpcomingEvent,
+} from "@/lib/supabase/queries/home-summary";
+import type { GameSummary, LiveGameSummary } from "@/lib/supabase/queries/games";
 import { buildLiveScoreboard, type LiveScoreboard } from "@/lib/scorebook/live-scoreboard";
 import { LiveScoreboardCard } from "@/components/features/home/live-scoreboard-card";
-import { getTeamPinnedProducts } from "@/lib/supabase/queries/shop";
-import { filterVisiblePinnedProducts } from "@/lib/utils/shop-pinned-products";
-import {
-  getTeamChallenges,
-  getMyChildrenActiveGoals,
-  type MyChildGoal,
-} from "@/lib/supabase/queries/kids";
-import { getAuthUser } from "@/lib/supabase/my-data";
+import type { MyChildGoal } from "@/lib/supabase/queries/kids";
 import { formatJstDateShort, formatJstTime, formatTimeHm } from "@/lib/utils/datetime";
 import { EVENT_TYPE_COLORS, isDayOff } from "@/lib/utils/event-types";
 import { formatEventTimeRange } from "@/lib/utils/event-time";
@@ -74,25 +63,18 @@ interface LiveGameEntry {
 }
 
 /**
- * 進行中の各試合について、ライブ入力画面と同じ元データ（ラインナップ・プレー記録・選手交代）を
- * 並列取得し、ライブスコアボードの表示内容を組み立てる
+ * 進行中の各試合について、ライブ入力画面と同じ元データ（ラインナップ・プレー記録・選手交代。
+ * get_home_summary でまとめて取得済み）からライブスコアボードの表示内容を組み立てる
  */
-async function loadLiveGameEntries(games: LiveGameSummary[]): Promise<LiveGameEntry[]> {
-  return Promise.all(
-    games.map(async (game) => {
-      try {
-        const [lineups, plays, subs] = await Promise.all([
-          getGameLineups(game.id),
-          getPlayByPlays(game.id),
-          getSubstitutions(game.id),
-        ]);
-        return { game, board: buildLiveScoreboard(game, lineups, plays, subs) };
-      } catch {
-        // 詳細の取得に失敗してもスコアだけは表示する
-        return { game, board: null };
-      }
-    })
-  );
+function buildLiveGameEntries(games: HomeLiveGame[]): LiveGameEntry[] {
+  return games.map(({ game, lineups, plays, subs }) => {
+    try {
+      return { game, board: buildLiveScoreboard(game, lineups, plays, subs) };
+    } catch {
+      // プレー記録の復元に失敗してもスコアだけは表示する
+      return { game, board: null };
+    }
+  });
 }
 
 function formatTimeOnly(dateStr: string) {
@@ -141,9 +123,7 @@ export default function HomePage() {
   const [recentGames, setRecentGames] = useState<GameSummary[]>([]);
   // 未読件数はレイアウト（下部タブのバッジ）が取得した値を使う
   const unreadCount = useUnreadPostCount();
-  const [upcomingEvents, setUpcomingEvents] = useState<
-    Awaited<ReturnType<typeof getUpcomingEventsWithMeeting>>
-  >([]);
+  const [upcomingEvents, setUpcomingEvents] = useState<HomeUpcomingEvent[]>([]);
   const [pinnedProducts, setPinnedProducts] = useState<VisibleTeamPinnedProduct[]>([]);
   const [teamChallenges, setTeamChallenges] = useState<TeamChallenge[]>([]);
   const [myChildGoals, setMyChildGoals] = useState<MyChildGoal[]>([]);
@@ -152,28 +132,16 @@ export default function HomePage() {
   const fetchData = useCallback(async () => {
     if (!currentTeam) return;
     try {
-      const user = await getAuthUser();
-      if (!user) return;
-
-      const [posts, events, pinned, challenges, myGoals, liveGames, completedGames] =
-        await Promise.all([
-          getLatestPosts(currentTeam.id, 3),
-          getUpcomingEventsWithMeeting(currentTeam.id, 3),
-          getTeamPinnedProducts(currentTeam.id),
-          getTeamChallenges(currentTeam.id),
-          getMyChildrenActiveGoals(user.id, currentTeam.id, 3),
-          // 進行中の試合は取得後すぐに詳細（プレー記録など）も並列取得する
-          getInProgressGames(currentTeam.id).then(loadLiveGameEntries),
-          getRecentCompletedGames(currentTeam.id, 3),
-        ]);
-      setLatestPosts(posts);
-      setInProgressGames(liveGames);
-      setRecentGames(completedGames);
-      setUpcomingEvents(events);
-      // 非公開・取得できない商品のピン留めを除いてから先頭3件を表示する
-      setPinnedProducts(filterVisiblePinnedProducts(pinned).slice(0, 3));
-      setTeamChallenges(challenges);
-      setMyChildGoals(myGoals);
+      // ホーム画面の全項目（進行中の試合のプレー記録なども含む）を 1 回のリクエストで取得する
+      const summary = await getHomeSummary(currentTeam.id);
+      setLatestPosts(summary.latestPosts);
+      setInProgressGames(buildLiveGameEntries(summary.liveGames));
+      setRecentGames(summary.recentGames);
+      setUpcomingEvents(summary.upcomingEvents);
+      // 非公開・取得できない商品のピン留めを除いた先頭3件を表示する
+      setPinnedProducts(summary.pinnedProducts.slice(0, 3));
+      setTeamChallenges(summary.teamChallenges);
+      setMyChildGoals(summary.myChildGoals);
     } catch {
       // ホーム画面ではエラーを静かに処理
     } finally {

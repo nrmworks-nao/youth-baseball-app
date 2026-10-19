@@ -303,11 +303,21 @@ export async function getTeamPinnedProducts(teamId: string): Promise<VisibleTeam
     .eq("shop_products.is_active", true)
     .order("sort_order", { ascending: true });
   if (error) throw error;
-  type PinnedProductRow = Record<string, unknown> & {
-    shop_products?: ProductRow | null;
-    users?: { display_name: string } | null;
-  };
-  const pins = (data ?? []).map((row: PinnedProductRow) => {
+  return toVisibleTeamPinnedProducts(data ?? []);
+}
+
+/** team_pinned_products に商品（shop_products）・ピン留めした人（users）を埋め込んだ行 */
+export type PinnedProductRow = Record<string, unknown> & {
+  shop_products?: ProductRow | null;
+  users?: { display_name: string } | null;
+};
+
+/**
+ * 埋め込み付きのピン留めの行を画面用の形にし、表示できるものだけに絞り込む
+ * （getTeamPinnedProducts と、ホーム画面の get_home_summary の結果で共通）
+ */
+export function toVisibleTeamPinnedProducts(rows: PinnedProductRow[]): VisibleTeamPinnedProduct[] {
+  const pins = rows.map((row) => {
     const { shop_products, users, ...rest } = row;
     return {
       ...rest,
