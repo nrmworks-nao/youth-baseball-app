@@ -556,42 +556,6 @@ export async function insertFamilyAttendance(data: {
   return attendance as EventAttendance;
 }
 
-/**
- * イベントごとの「父」の人数を数える（カレンダー用）
- *
- * 父の人数 = そのイベントに「参加」と回答した保護者（player_id なし・user_id ありの行）のうち、
- * そのチームの user_children.relationship = '父' の行を持つ人を user_id で重複なしに数えた人数。
- * ロール（permission_group）や在籍状態では除外しないため、監督・コーチの父も数える。
- * 予定詳細・参加者リストも同じ数え方（event-attendance-summary.ts）で、同じイベントの父の人数を一致させる。
- * user_children は全イベント分の user_id をまとめて 1 回だけ引く（イベント数に比例して増やさない。
- * 対象者がいなければ引かない）。
- * 戻り値は「参加」した保護者が 1 人以上いるイベントだけをキーに持つ（キーがないイベントは 0 人として扱う）。
- */
-async function countFathersByEvent(
-  teamId: string,
-  rows: readonly FatherCountAttendanceRow[]
-): Promise<Map<string, number>> {
-  const parentUserIdsByEvent = collectAttendingParentUserIdsByEvent(rows);
-  const allUserIds = new Set<string>();
-  for (const userIds of parentUserIdsByEvent.values()) {
-    for (const userId of userIds) allUserIds.add(userId);
-  }
-
-  let fatherUserIds = new Set<string>();
-  if (allUserIds.size > 0) {
-    const { data, error } = await supabase
-      .from("user_children")
-      .select("user_id")
-      .eq("team_id", teamId)
-      .eq("relationship", "父")
-      .in("user_id", [...allUserIds]);
-    if (error) throw error;
-    fatherUserIds = new Set(((data ?? []) as { user_id: string }[]).map((r) => r.user_id));
-  }
-
-  return tallyFathersByEvent(parentUserIdsByEvent, fatherUserIds);
-}
-
 /** カレンダー用のイベント別参加人数 */
 export interface EventAttendanceCounts {
   /** 「参加」の選手数（同じ選手の行が複数あっても 1 人） */
@@ -614,47 +578,68 @@ export interface CalendarAttendance {
   childrenEventIds: Set<string>;
 }
 
+/** カレンダー画面のデータ（予定一覧と出欠の集計） */
+export interface CalendarData extends CalendarAttendance {
+  /** チームの予定（events の全列。開始日時の昇順。繰り返し予定は展開前） */
+  events: Event[];
+}
+
+/** get_calendar_data の戻り値（jsonb）。集計前の行 */
+export interface CalendarDataResponse {
+  /** チームの予定（events の全列。開始日時の昇順） */
+  events: Event[];
+  /** 上の予定の「参加」の出欠行 */
+  attendances: FatherCountAttendanceRow[];
+  /** 「参加」と回答した保護者のうち、このチームで続柄が「父」の user_id */
+  father_user_ids: string[];
+}
+
 /**
- * カレンダー用に、イベントごとの参加人数（部員・保護者・父）と表示フィルタ（自分 / 子供）用の
- * 「参加」イベント ID を一括取得する。
- *
- * クエリは event_attendances を 1 回（自分・子供の「参加」も同じ行から求める。summarizeCalendarAttendance）、
- * 父の照合用の user_children を全イベント分まとめて 1 回（「参加」した保護者がいる場合のみ。countFathersByEvent）。
+ * get_calendar_data の戻り値から、イベントごとの参加人数（部員・保護者・父）と表示フィルタ（自分 / 子供）用の
+ * 「参加」イベント ID を求める（集計は以前の getCalendarAttendance と同じ関数）。
  */
-export async function getCalendarAttendance(
-  teamId: string,
-  eventIds: string[],
+export function toCalendarData(
+  response: CalendarDataResponse,
   userId: string,
   childPlayerIds: string[]
-): Promise<CalendarAttendance> {
-  if (eventIds.length === 0) {
-    return { counts: {}, myEventIds: new Set(), childrenEventIds: new Set() };
-  }
-
-  const { data, error } = await supabase
-    .from("event_attendances")
-    .select("event_id, player_id, user_id, status")
-    .in("event_id", eventIds)
-    .in("status", [...ATTENDING_DB_STATUSES]);
-  if (error) throw error;
-
-  const rows = (data ?? []) as FatherCountAttendanceRow[];
+): CalendarData {
+  const rows = response.attendances;
   const summary = summarizeCalendarAttendance(rows, userId, childPlayerIds);
-
   const counts: Record<string, EventAttendanceCounts> = {};
   for (const [eventId, c] of Object.entries(summary.counts)) {
     counts[eventId] = { ...c, fathers: 0 };
   }
-  // 父の人数（イベント詳細・参加者一覧と同じ数え方）
-  const fathersByEvent = await countFathersByEvent(teamId, rows);
+  // 父の人数（イベント詳細・参加者一覧と同じ数え方。「参加」した保護者のうち続柄が「父」の人）
+  const fathersByEvent = tallyFathersByEvent(
+    collectAttendingParentUserIdsByEvent(rows),
+    new Set(response.father_user_ids)
+  );
   for (const [eventId, fathers] of fathersByEvent) {
     if (counts[eventId]) counts[eventId].fathers = fathers;
   }
   return {
+    events: response.events,
     counts,
     myEventIds: summary.myEventIds,
     childrenEventIds: summary.childrenEventIds,
   };
+}
+
+/**
+ * カレンダー画面のデータ（集計前の行）を取得する。
+ *
+ * 予定一覧（events）・「参加」の出欠（event_attendances）・父の照合用の続柄（user_children）を、
+ * Postgres 関数 get_calendar_data（20261020000004_get_calendar_data.sql、SECURITY INVOKER）で
+ * 1 回のリクエストで受け取る（以前は events・event_attendances・user_children の 3 回）。
+ * 参加人数・父の人数・表示フィルタの集計は toCalendarData（以前と同じ関数）で行う。
+ */
+export async function getCalendarData(teamId: string): Promise<CalendarDataResponse> {
+  const { data, error } = await supabase.rpc("get_calendar_data", {
+    p_team_id: teamId,
+    p_attending_statuses: [...ATTENDING_DB_STATUSES],
+  });
+  if (error) throw error;
+  return data as CalendarDataResponse;
 }
 
 /**

@@ -3829,3 +3829,31 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0096（useAuthUser）、ADR-0097（所属チームの共有ストア）、ADR-0104（自分のデータの使い回し）、CHANGELOG 2026-10-20 第28弾
+
+---
+
+## ADR-0109: カレンダー画面の取得は SECURITY INVOKER の Postgres 関数 get_calendar_data の 1 回にまとめ、集計は今と同じ TypeScript の関数で行う
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-20
+
+### コンテキスト
+
+- 2026-10-19 の edge_logs で、カレンダー画面の予定一覧（`events?select=*&team_id=eq.…&order=start_at.asc`）64 件・父の人数を数える `user_children` 67 件（ほかに参加人数の `event_attendances`）。カレンダーを開くたびに 3 リクエストを順番に出していた（予定の ID が分かってから出欠、出欠が分かってから続柄）。
+
+### 決定
+
+1. **Postgres 関数 `get_calendar_data(p_team_id, p_attending_statuses) RETURNS jsonb` を 1 回呼ぶ**（`20261020000004`）。返すもの: events（全列・start_at の昇順）、その予定の出欠のうち status が `p_attending_statuses` の行の event_id・player_id・user_id・status（並び順の指定なし）、「参加」と回答した保護者（player_id なし・user_id あり）のうちこのチームで `user_children.relationship = '父'` の行を持つ人の user_id。
+2. **SECURITY INVOKER**・`search_path = public` 固定・anon の EXECUTE は取り消す。
+3. **集計は SQL に書かない**: 繰り返し予定の展開（`expandRecurringEvents`）、参加人数（同じ選手は 1 人。`summarizeCalendarAttendance`）、父の人数（`collectAttendingParentUserIdsByEvent` → `tallyFathersByEvent`）、表示フィルタは以前と同じ TypeScript の関数（`toCalendarData`）。「参加」の表記は `ATTENDING_DB_STATUSES` を関数の引数で渡し、判定を SQL と二重に持たない。
+4. 取り直しのタイミングは変えない（カレンダーを開くたび・予定の作成後。月の切り替えでは取り直さない）。使われなくなった `getCalendarAttendance`・`countFathersByEvent` は削除した。
+
+### 結果
+
+- **メリット**: ローカルの `next start` から本番 DB のテスト用チームで、ホーム → カレンダーのブラウザから Supabase へのリクエストが 4 → 2（保護者・監督とも。残りは関数と JWKS）。3 回の順番待ちがなくなり、通信の往復も 1 回になる。
+- **デメリット**: (a) 予定の数に比例して 1 回の応答が大きくなる（以前と同じ行数を 1 回で受け取るだけで、合計の量は同じ）。(b) 関数の戻り値の形は TypeScript 側の型（`CalendarDataResponse`）と手で合わせる必要がある。(c) 開始日時が同じ予定の並びは、以前も今も指定がない（本番では該当なし）。
+- **代替案**: (a) 参加人数・父の人数まで SQL で数える案は、「参加」の判定や同じ選手の数え方を SQL と TypeScript の二重に持つことになり、予定詳細（ADR-0105）と数え方がずれる恐れがあるため採らなかった。(b) PostgREST の埋め込み（`events?select=*,event_attendances(...)`）は、続柄（user_children）を同じリクエストに入れられないため採らなかった。
+
+### 関連
+
+- ADR-0049（「参加」の判定）、ADR-0061（父の人数の共通化）、ADR-0105（予定詳細の get_event_detail）、ADR-0108（自分の子供のキャッシュ）、CHANGELOG 2026-10-20 第29弾

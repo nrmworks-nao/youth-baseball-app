@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
+> 最終更新: 2026-10-20 第29弾（カレンダー画面の取得を Postgres 関数 `get_calendar_data`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000004`、本番適用済み〕。ADR-0109）。前回更新 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
@@ -998,8 +998,8 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
       user_id をイベント別に重複なしで集める。ロール（監督・コーチ）・在籍状態では除外しない
   → tallyFathersByEvent(上の Map, 続柄が「父」の user_id の集合)
     → イベント ID → 父の人数 の Map（「参加」した保護者がいないイベントはキーなし = 0 人）
-  ※ 予定詳細・参加者リストは get_event_detail の relationships から、カレンダーは countFathersByEvent
-    （events.ts の非公開関数。user_children を全イベント分まとめて 1 回照会）から「父」の集合を作る
+  ※ 予定詳細・参加者リストは get_event_detail の relationships から、カレンダーは get_calendar_data の father_user_ids
+    （2026-10-20 第29弾から。それまでは events.ts の countFathersByEvent が user_children を照会）から「父」の集合を作る
 
 イベント詳細（src/app/(main)/calendar/[eventId]/page.tsx）
   → getEventDetail(eventId)（取り直す。練習なしは出欠を取らず集計も出さない）
@@ -1039,14 +1039,19 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
       （子供の欄は別の保護者が入力したコメントも復元。選手の行は保護者間で共有）
 
 カレンダー（src/app/(main)/calendar/page.tsx）
-  → getCalendarAttendance(teamId, eventIds, userId, 子供の選手 ID)（ADR-0104）
-    → event_attendances（全イベント・「参加」のみ）
+  → Promise.all: getCalendarData(teamId)（2026-10-20 第29弾、ADR-0109）/ getMyChildren（my-data の共有キャッシュ）
+    → supabase.rpc("get_calendar_data", { p_team_id, p_attending_statuses: ATTENDING_DB_STATUSES })
+      （20261020000004。SECURITY INVOKER）を 1 回:
+        events（全列・start_at の昇順）/ attendances（その予定の「参加」の行の event_id・player_id・user_id・status）/
+        father_user_ids（「参加」と回答した保護者のうち、このチームで続柄が「父」の user_id）
+  → toCalendarData(取得結果, userId, 子供の選手 ID)（events.ts。以前の getCalendarAttendance と同じ集計）
     → summarizeCalendarAttendance（src/lib/utils/calendar-attendance.ts、純関数）:
       イベント別に players（選手の重複排除）/ parents（player_id なしの行数。監督・コーチも含む）を集計し、
       表示フィルタ用に「自分」（自分自身の行〔player_id なし〕）・「子供」（自分の子供の選手の行）のイベント ID も求める
-    → countFathersByEvent(teamId, 出欠行)（events.ts の非公開関数。全イベント分を 1 回で照会し tallyFathersByEvent）→ fathers
-    = クエリ 2 回（event_attendances 1 + user_children 1。「参加」した保護者がいなければ 1 回）
-    ※ 自分の子供は my-data の共有キャッシュ（取得済みなら問い合わせない）
+    → collectAttendingParentUserIdsByEvent → tallyFathersByEvent(…, father_user_ids) → fathers
+    = Supabase へのリクエストは 1 回（以前は events・event_attendances・user_children の 3 回を順番に）
+  → 繰り返し予定は表示月の前後で expandRecurringEvents（取得は 1 回。月を切り替えても取り直さない）
+  → カレンダーを開くたび・予定の作成後に取り直す
   → 「👨 父の人数」切替（ページ内 state、既定 OFF）が ON のとき、
     リスト表示・月表示の「部員N 保護者N」に「父N」を追加（0 のときは部員・保護者と同じく出さない）
 ```
@@ -1322,6 +1327,7 @@ DB 側の表記ゆれ解消:
 | `20261020000001_get_home_summary.sql` | ホーム画面の取得をまとめる関数 `get_home_summary(p_team_id uuid, p_today_start timestamptz, p_post_limit / p_event_limit / p_game_limit / p_goal_limit integer DEFAULT 3) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。最新の連絡＋投稿者・直近の予定・進行中の試合＋ラインナップ・プレー記録・選手交代・最近の試合結果・おすすめ商品・チームチャレンジ・自分（`auth.uid()`）の子供の進行中の目標を返す。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0106 |
 | `20261020000002_shared_signed_urls.sql` | avatars の共有署名URL（ADR-0107）。テーブル `shared_signed_urls`（PK `(bucket, cache_key)`。`cache_key` = パス＋保存済み URL の `?t=`、`path`、`signed_url`〔NULL = ファイルなし〕、`expires_at`、`created_at`）。RLS 有効・anon / authenticated には常に false のポリシー `shared_signed_urls_no_user_access` だけ・テーブル権限も外し、service_role にだけ SELECT / INSERT / UPDATE / DELETE。関数 `get_shared_avatar_urls(p_user_id uuid, p_cache_keys text[]) RETURNS TABLE (cache_key, allowed, signed_url, expires_at, has_entry)`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`。allowed は avatars の storage の SELECT ポリシーと同じ条件〔パスの先頭のチームの在籍中のメンバー。文字列で比較〕）。EXECUTE は service_role のみ。**2026-10-20 に Claude が本番適用（push 前。MCP の apply_migration が「Invalid or expired requestState」で通らず Management API で適用したため schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5）。全メンバー × avatars の全ファイル 5,766 組で storage のポリシーと判定が一致 |
 | `20261020000003_get_my_context.sql` | アプリ起動時の自分の情報をまとめる関数 `get_my_context() RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。`auth.uid()`・在籍中の所属（team_members の id・permission_group・is_admin ＋ teams 全列）・users（全列）・user_children（全列）＋ players（全列）＋ チーム名を返す（並び順の指定なし）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0108 |
+| `20261020000004_get_calendar_data.sql` | カレンダー画面の取得をまとめる関数 `get_calendar_data(p_team_id uuid, p_attending_statuses text[]) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。events（全列・start_at の昇順）・その予定の「参加」の出欠行（event_id・player_id・user_id・status）・「参加」した保護者のうち続柄が「父」の user_id を返す（集計は TypeScript）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0109 |
 
 ---
 

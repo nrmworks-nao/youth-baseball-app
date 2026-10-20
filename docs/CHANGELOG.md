@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-20 第29弾（Supabase のログ量削減: カレンダー画面の取得を 1 回にまとめる）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 関数の追加（`20261020000004`、push 前に本番適用済み）。
+
+### Changed
+
+- **カレンダー画面の取得を Postgres 関数 `get_calendar_data` の 1 回にした**（ADR-0109）: 予定一覧（events の全列・開始順）・その予定の「参加」の出欠行（event_id・player_id・user_id・status）・「参加」と回答した保護者のうち続柄が「父」の人の user_id を 1 回で受け取る（以前は events・event_attendances・user_children の 3 回）。関数は SECURITY INVOKER で、今と同じ RLS が効く
+  - 繰り返し予定の展開（`expandRecurringEvents`）・参加人数（同じ選手は 1 人）・父の人数・表示フィルタ（自分 / 子供）の集計は以前と同じ TypeScript の関数（`summarizeCalendarAttendance`・`collectAttendingParentUserIdsByEvent` → `tallyFathersByEvent`）。「参加」の表記（`present` / `attend` / `attending`）は `ATTENDING_DB_STATUSES` を関数に渡す
+  - 月を切り替えても取り直さない・カレンダーを開くたび（予定の作成・編集・削除や出欠回答のあとに戻ったとき）と予定の作成後に取り直す動きは変えていない
+  - 削除: `getCalendarAttendance`・`countFathersByEvent`（events.ts）。`getEvents` はアルバムのアップロード画面で使うため残した
+- 画面の表示内容は変えていない
+- **リクエスト数**（ローカルの `next start` から本番 DB のテスト用チーム、Playwright でブラウザから Supabase へ）
+
+  | 画面 | 保護者 変更前 → 後 | 監督 変更前 → 後 |
+  |------|------|------|
+  | アプリを開き直してホーム画面 | 4 → 4 | 4 → 4 |
+  | ホーム → カレンダー | 4 → 2 | 4 → 2 |
+  | メンバー画面（開き直し） | 15 → 15 | 15 → 15 |
+
+  カレンダーの残りの 2 件は get_calendar_data と JWT の公開鍵（JWKS。タブで最初に getClaims したとき）。
+
+- 確認: vitest（全 262 件。追加: `calendar-data.test.ts` 4 件）・tsc・eslint・`npm run build`。変更前後のビルドで、カレンダー（月表示・父の人数の表示・リスト表示・表示フィルタ「自分」「子供」）・ホーム・メンバー画面の表示内容が保護者・監督とも同じ。出欠を変えてからカレンダーに戻ると参加人数が変わる（取り直す）ことを確認。テスト用チームの保護者・監督・コーチで、旧コードの `getEvents` ＋ `getCalendarAttendance` と新しい `getCalendarData` ＋ `toCalendarData` の結果（予定・参加人数・父の人数・表示フィルタ・繰り返しの展開）が一致。本番の実在の保護者・監督（3 チーム。亀山クラブは予定 46 件・「参加」の出欠 359 行・父 11 人）として RLS 越しに（関数の作成ごとロールバック）、予定の行と並び・出欠行・父の対象者が個別のクエリと一致（開始日時が同じ予定はなく、並びは一意）。anon は関数を実行できない
+- テスト用チームで、確認のために予定 `…00e1` の選手04 の出欠を一時的に「参加」にした（確認後に「未定」・回答日時を元に戻した）。第27弾から計測のため退避していた選手10〜18 のサムネイルを元に戻し、退避中に「ファイルなし」として共有テーブルに記録された 9 行を削除した
+
+---
+
 ## [Unreleased] - 2026-10-20 第28弾（Supabase のログ量削減: アプリ起動時の自分の情報を 1 回にまとめる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 関数の追加（`20261020000003`、push 前に本番適用済み）。

@@ -12,9 +12,9 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { getAuthUser } from "@/lib/supabase/my-data";
 import {
-  getEvents,
-  getCalendarAttendance,
+  getCalendarData,
   getMyChildren,
+  toCalendarData,
   type EventAttendanceCounts,
 } from "@/lib/supabase/queries/events";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
@@ -129,7 +129,7 @@ function CalendarPageInner() {
   // 表示フィルタ（すべて / 自分 / 子供）
   const [calendarFilter, setCalendarFilter] = useState<CalendarFilter>("all");
   // 参加人数に「父」の人数（「参加」と回答した保護者のうち user_children.relationship = '父' の人。
-  // 監督・コーチも含む。イベント詳細・参加者一覧と同じ countFathersByEvent の値）を表示するか
+  // 監督・コーチも含む。イベント詳細・参加者一覧と同じ数え方〔event-attendance-summary.ts〕の値）を表示するか
   const [showFatherCount, setShowFatherCount] = useState(false);
   // 自分が「参加」回答したイベント ID / 自分の子供が「参加」のイベント ID（いずれも親イベントの ID）
   const [myEventIds, setMyEventIds] = useState<Set<string>>(() => new Set());
@@ -148,24 +148,25 @@ function CalendarPageInner() {
       const user = await getAuthUser();
       if (!user) throw new Error("ログインが必要です");
 
-      const [data, children] = await Promise.all([
-        getEvents(currentTeam.id),
+      // 予定一覧・「参加」の出欠・父の続柄は get_calendar_data の 1 回で取得する
+      // （自分の子供は my-data の共有キャッシュ。取得済みなら問い合わせない）
+      const [calendarSource, children] = await Promise.all([
+        getCalendarData(currentTeam.id),
         getMyChildren(user.id, currentTeam.id),
       ]);
-      setEvents(data);
       const childPlayerIds = children
         .map((c) => c.player_id)
         .filter((id): id is string => id !== null);
       setHasChildren(childPlayerIds.length > 0);
 
-      // 参加人数と、表示フィルタ用の「参加」イベント ID を一括取得（出欠の問い合わせは 1 回）
-      const { counts, myEventIds: mine, childrenEventIds: ofChildren } =
-        await getCalendarAttendance(
-          currentTeam.id,
-          data.map((e) => e.id),
-          user.id,
-          childPlayerIds
-        );
+      // 参加人数（部員・保護者・父）と、表示フィルタ用の「参加」イベント ID（以前と同じ集計）
+      const {
+        events: data,
+        counts,
+        myEventIds: mine,
+        childrenEventIds: ofChildren,
+      } = toCalendarData(calendarSource, user.id, childPlayerIds);
+      setEvents(data);
       setAttendanceCounts(counts);
       setMyEventIds(mine);
       setChildrenEventIds(ofChildren);
