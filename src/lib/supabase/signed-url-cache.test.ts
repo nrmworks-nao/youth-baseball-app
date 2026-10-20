@@ -93,4 +93,34 @@ describe("createCachedImageUrlsResolver", () => {
     expect(await resolver(["a"])).toEqual({ a: "signed2:a" });
     expect(signer).toHaveBeenCalledTimes(2);
   });
+
+  it("signer が再利用期間（reuseForMs）を返した URL は、その期間だけ同じ URL を使う", async () => {
+    let now = 0;
+    let count = 0;
+    const signer = vi.fn<ImageUrlsSigner>(async (urls) => {
+      count += 1;
+      return {
+        resolved: Object.fromEntries(urls.filter((u) => u !== "gone").map((u) => [u, `shared${count}:${u}`])),
+        missing: urls.filter((u) => u === "gone"),
+        reuseForMs: Object.fromEntries(urls.map((u) => [u, u === "gone" ? 5000 : 3 * LIFETIME_MS])),
+      };
+    });
+    const resolver = createCachedImageUrlsResolver(signer, {
+      isCacheable: () => true,
+      lifetimeMs: LIFETIME_MS,
+      reuseMarginMs: MARGIN_MS,
+      now: () => now,
+    });
+    await resolver(["a", "gone"]);
+    // 自分で署名したときの期間（LIFETIME_MS - MARGIN_MS）を過ぎても、サーバーが決めた期間内なら問い合わせない
+    now = 2 * LIFETIME_MS;
+    expect(await resolver(["a"])).toEqual({ a: "shared1:a" });
+    expect(signer).toHaveBeenCalledTimes(1);
+    // 「ない」の期間（5 秒）を過ぎたら問い合わせ直す
+    expect(await resolver(["gone"])).toEqual({});
+    expect(signer).toHaveBeenCalledTimes(2);
+    // 期間を過ぎたら新しい URL
+    now = 3 * LIFETIME_MS;
+    expect(await resolver(["a"])).toEqual({ a: "shared3:a" });
+  });
 });

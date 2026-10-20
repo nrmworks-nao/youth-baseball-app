@@ -50,23 +50,6 @@ export function parseStorageUrl(
   return { bucket, path };
 }
 
-/** 単一パスの署名URLを取得する。失敗時は null を返す */
-export async function getSignedImageUrl(
-  client: SupabaseClient,
-  bucket: string,
-  path: string,
-  expiresIn = SIGNED_URL_EXPIRES_IN
-): Promise<string | null> {
-  const { data, error } = await client.storage
-    .from(bucket)
-    .createSignedUrl(path, expiresIn);
-  if (error || !data?.signedUrl) {
-    console.error("署名URLの取得に失敗しました:", error);
-    return null;
-  }
-  return data.signedUrl;
-}
-
 /**
  * 複数パスの署名URLをバッチ取得する（createSignedUrls）。
  * 戻り値は path → signedUrl のマップ（ファイルがないなど署名できなかった分はキーを含めない）。
@@ -106,22 +89,6 @@ export async function getSignedImageUrls(
 ): Promise<Record<string, string>> {
   if (paths.length === 0) return {};
   return (await requestSignedImageUrls(client, bucket, paths, expiresIn)) ?? {};
-}
-
-/**
- * 保存済み URL 文字列を表示用 URL に解決する。
- * 対象バケット（albums / avatars / scorebooks）は署名URLへ変換し、
- * 対象外バケット・外部URLはそのままパススルーする。
- * 署名に失敗した場合は null を返す。
- */
-export async function resolveImageUrl(
-  client: SupabaseClient,
-  url: string | null | undefined
-): Promise<string | null> {
-  if (!url) return null;
-  const parsed = parseStorageUrl(url);
-  if (!parsed) return url;
-  return getSignedImageUrl(client, parsed.bucket, parsed.path);
 }
 
 /**
@@ -479,16 +446,16 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 /**
- * 保存済みの画像 URL（avatars 等は署名URLへ解決）から画像を取得し、data URL にして返す。
+ * 保存済みの画像 URL（resolve で表示用 URL に解決する。avatars は共有の署名URL）から画像を取得し、data URL にして返す。
  * カードの画像化（html-to-image）で写真が欠けないよう、表示の時点で画像をページ内に取り込むために使う
  * （data URL は有効期限がなく、画像化のときにクロスオリジンの取得が起きない）。
  * 取得できないときは null。IMAGE_FETCH_TIMEOUT_MS を過ぎても本文まで返ってこないときは中断して例外を投げる。
  */
 export async function fetchImageAsDataUrl(
-  client: SupabaseClient,
+  resolve: (url: string | null | undefined) => Promise<string | null>,
   url: string | null | undefined
 ): Promise<string | null> {
-  const resolved = await resolveImageUrl(client, url);
+  const resolved = await resolve(url);
   if (!resolved) return null;
   // 通信が返ってこないときに読み込み中のまま（ボタンが押せないまま）にならないよう打ち切る
   const controller = new AbortController();

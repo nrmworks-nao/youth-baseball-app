@@ -3,6 +3,12 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // 画像最適化
   images: {
+    // 最適化した画像を Vercel・next start がキャッシュする最短の時間（秒）= 1 日。
+    // avatars の署名URLは全員で共有し、1 日の有効期限の間は同じ URL になる（/api/storage/avatar-urls、ADR-0107）。
+    // 古い写真（Cache-Control: max-age=3600 で保存されたもの）も、署名URLの有効期間中はキャッシュから返す。
+    // 同じ URL のまま中身が変わる画像は置かない（写真・チームのロゴ / バナーは差し替えのたびに ?t= を変える。
+    // 連絡・予定・商品の画像・アルバム・スコアブックはアップロードごとに別のパス）
+    minimumCacheTTL: 86400,
     remotePatterns: [
       {
         protocol: "https",

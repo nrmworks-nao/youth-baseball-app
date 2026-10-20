@@ -9,6 +9,7 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
 import { supabase } from "@/lib/supabase/client";
 import { getAuthUser } from "@/lib/supabase/my-data";
+import { resolveSignedImageUrl } from "@/hooks/useSignedImageUrl";
 import { getPlayerBadges } from "@/lib/supabase/queries/kids";
 import {
   getPlayer,
@@ -137,7 +138,7 @@ export default function PlayerCardPage() {
   useEffect(() => {
     if (!cardImageUrl) return;
     let cancelled = false;
-    fetchImageAsDataUrl(supabase, cardImageUrl)
+    fetchImageAsDataUrl(resolveSignedImageUrl, cardImageUrl)
       .then((dataUrl) => {
         if (!cancelled) setPhotoState({ url: cardImageUrl, dataUrl });
       })

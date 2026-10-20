@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-20 第27弾（Supabase のログ量削減: アバター画像の署名URLを全員で共有する）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。テーブル・DB 関数の追加（`20261020000002`、push 前に本番適用済み）。
+
+### Changed
+
+- **avatars（選手の写真・サムネイル）の署名URLを、サーバーが画像ごとに 1 つだけ発行して全員で共有するようにした**（ADR-0107）。バケットは非公開のまま
+  - 新しい API `POST /api/storage/avatar-urls`（`src/app/api/storage/avatar-urls/route.ts`）: 保存済み URL（public URL 形式 + `?t=`）を最大 200 件まとめて受け取り、保存済みで有効期限が 2 時間より多く残っている署名URLはそのまま、ないもの・期限が近いものは service_role で新しく署名（有効期限 1 日）して `shared_signed_urls` に保存してから返す。保存のキーは「パス＋`?t=`」なので、写真を差し替えると新しい URL になる
+  - 本人確認は `getUser`（テーブルに書き込むため）。認可は avatars の storage の SELECT ポリシーと同じ条件（パスの先頭のチームの在籍中のメンバー）を DB 関数 `get_shared_avatar_urls` で確かめ、満たさないパスの URL は返さない（ファイルがないものと同じ扱い）
+  - ファイルがない（サムネイル未作成など）ことも 1 時間覚え、毎回署名を頼まない
+  - ブラウザ: avatars の署名だけをこの API に切り替えた（`src/lib/supabase/shared-avatar-urls.ts`。albums / scorebooks は従来どおりブラウザで署名）。タブ内のメモリキャッシュ・同じ描画の要求を 1 回にまとめる仕組みはそのままで、同じ URL を API が決めた期間（作り直しの 2 時間前まで）使う。サムネイル（`<img>`）・マイ選手カードの写真の取り込みも同じ共有の URL
+- **画像最適化のキャッシュ時間を 1 日にした**（`next.config.ts` の `images.minimumCacheTTL = 86400`）。共有の署名URLの有効期間中は、古い写真（`Cache-Control: max-age=3600` で保存された 18 枚）も Vercel のキャッシュから返る。同じ URL のまま中身が変わらないよう、チームのロゴ・バナーの URL にも差し替えのたびに `?t=` を付けるようにした（`src/app/(main)/settings/page.tsx`）
+- `storage.ts` の `getSignedImageUrl`・`resolveImageUrl` を削除（使われなくなった）。`fetchImageAsDataUrl` は解決する関数を受け取る形に
+- 画面の表示内容・画像最適化（next/image）は変えていない
+- **リクエスト数**（ローカルの `next start` から本番 DB のテスト用チーム、Playwright。メンバー画面は選手 20 人〔写真 18 枚。うち 9 枚はサムネイルなし＝画像最適化で表示〕。「画像の取得」はサーバー〔Vercel の画像最適化に当たる〕が Supabase から元の写真を取得した回数）
+
+  | メンバー画面 | ブラウザ → Supabase 変更前 → 後 | サーバー → Supabase 変更前 → 後（うち画像の取得） |
+  |------|------|------|
+  | 保護者が開く（1 人目） | 17 → 16 | 9（9）→ 11（9） |
+  | 監督が開く（2 人目） | 17 → 16 | 9（9）→ 2（0） |
+  | 同じブラウザでもう一度開く（保護者・監督とも） | 17 → 7 | 9（9）→ 2（0） |
+
+  変更後のサーバーの 2 件は本人確認（getUser）と `get_shared_avatar_urls`。誰も署名していない写真があるときは、署名・保存・期限切れの行の削除の 3 件が加わる（初回 14 件）。ブラウザの残りは、そのブラウザで初めて見るサムネイル 9 枚と画面のデータ 7 件。ホーム・カレンダーは変化なし（5 / 5）
+
+- 確認: vitest（全 251 件。追加: `shared-signed-urls.test.ts` 8 件・`signed-url-cache.test.ts` 1 件）・tsc・eslint・`npm run build`。変更前後のビルドでホーム・カレンダー・メンバー画面の表示内容が保護者・監督とも同じ。保護者と監督（2 人目）のメンバー画面で、18 枚とも同じ署名URLが返ることを確認。API: 別チーム（亀山クラブ）の写真のパスは返らない・改ざんしたトークン／トークンなし／anon キーは 401・ログアウト済みのトークンは 401・写真を差し替えると新しい URL が返る。本番の全メンバー × avatars の全ファイル（5,766 組）で、関数の判定が storage の SELECT ポリシーの条件と一致。利用者（anon / authenticated）は `shared_signed_urls` を読み書きできず、関数も実行できない
+- テスト用チームで、確認のためにテスト選手03 の写真を同じ画像で 2 回差し替えた（`card_photo_url` の `?t=` が変わった）。計測中は選手10〜18 のサムネイルを `…-thumb.webp.bak` に退避している（第29弾の計測後に戻す）
+
+---
+
 ## [Unreleased] - 2026-10-20 第26弾（Supabase のログ量削減: ホーム画面の取得を 1 回にまとめる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 関数の追加（`20261020000001`、push 前に本番適用済み）。

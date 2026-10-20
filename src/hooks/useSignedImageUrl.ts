@@ -8,7 +8,12 @@ import {
   SIGNED_URL_EXPIRES_IN,
 } from "@/lib/supabase/storage";
 import { createBatchedImageUrlsResolver } from "@/lib/supabase/signed-url-batch";
-import { createCachedImageUrlsResolver } from "@/lib/supabase/signed-url-cache";
+import {
+  createCachedImageUrlsResolver,
+  type SignImageUrlsResult,
+} from "@/lib/supabase/signed-url-cache";
+import { toAvatarCacheKey } from "@/lib/supabase/shared-signed-urls";
+import { signAvatarUrlsViaApi } from "@/lib/supabase/shared-avatar-urls";
 
 /**
  * 署名URLのキャッシュの再利用をやめる、有効期限までの残り時間（ミリ秒）。
@@ -24,12 +29,31 @@ const SIGNED_URL_REUSE_MARGIN_MS = 10 * 60 * 1000;
 const SIGNED_URL_RECHECK_MS = 5 * 60 * 1000;
 
 /**
+ * 保存済み URL を署名する。avatars は全員で共有する署名URL（/api/storage/avatar-urls。サーバーが画像ごとに
+ * 1 つだけ発行し、再利用期間も決める。ADR-0107）、albums / scorebooks はこのブラウザで createSignedUrls
+ */
+async function signStoredImageUrls(urls: string[]): Promise<SignImageUrlsResult> {
+  const avatarUrls = urls.filter((url) => toAvatarCacheKey(url) !== null);
+  const otherUrls = urls.filter((url) => toAvatarCacheKey(url) === null);
+  const [avatars, others] = await Promise.all([
+    avatarUrls.length > 0 ? signAvatarUrlsViaApi(avatarUrls) : null,
+    otherUrls.length > 0 ? signImageUrls(supabase, otherUrls) : null,
+  ]);
+  return {
+    resolved: { ...others?.resolved, ...avatars?.resolved },
+    missing: [...(others?.missing ?? []), ...(avatars?.missing ?? [])],
+    reuseForMs: { ...avatars?.reuseForMs },
+  };
+}
+
+/**
  * 署名URLのキャッシュ（同じ画像には有効期限の手前まで同じ URL を使い、
  * ブラウザ・画像最適化のキャッシュを効かせて Storage への画像の取得を減らす）。
  * 対象は署名するバケットすべて（avatars は差し替えのたびに ?t= が変わり、albums / scorebooks は
- * アップロードごとに別のパスになるため、同じキーで古い画像を返すことはない）
+ * アップロードごとに別のパスになるため、同じキーで古い画像を返すことはない）。
+ * avatars はサーバーが返した再利用期間（共有の署名URLを作り直す 2 時間前まで）だけ同じ URL を使う
  */
-const cachedResolveImageUrls = createCachedImageUrlsResolver((urls) => signImageUrls(supabase, urls), {
+const cachedResolveImageUrls = createCachedImageUrlsResolver(signStoredImageUrls, {
   isCacheable: (url) => parseStorageUrl(url) !== null,
   lifetimeMs: SIGNED_URL_EXPIRES_IN * 1000,
   reuseMarginMs: SIGNED_URL_REUSE_MARGIN_MS,
@@ -57,6 +81,17 @@ const resolveImageUrlsBatched = (urls: string[]) => {
   clearCacheOnUserChange();
   return batchedResolveImageUrls(urls);
 };
+
+/**
+ * 保存済みの画像 URL 1 つを表示用 URL に解決する（フックを使わない処理用。カード写真の取り込みなど）。
+ * 署名する対象はフックと同じキャッシュ・まとめ方で解決し、対象外はそのまま返す。解決できなければ null
+ */
+export async function resolveSignedImageUrl(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  if (!parseStorageUrl(url)) return url;
+  const map = await resolveImageUrlsBatched([url]);
+  return map[url] ?? null;
+}
 
 /**
  * 保存済みの画像 URL 文字列を表示用 URL に解決するフック。

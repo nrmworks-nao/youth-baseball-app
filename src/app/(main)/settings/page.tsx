@@ -56,8 +56,11 @@ async function uploadTeamImage(
   if (error) throw error;
 
   const {
-    data: { publicUrl },
+    data: { publicUrl: storedPublicUrl },
   } = supabase.storage.from("team-assets").getPublicUrl(path);
+  // 同じパスに上書きするため、差し替えのたびに URL が変わるよう登録時刻（?t=）を付ける
+  // （画像最適化のキャッシュ〔next.config の minimumCacheTTL = 1 日〕に古いロゴ・バナーが残らないように）
+  const publicUrl = `${storedPublicUrl}?t=${Date.now()}`;
 
   // teams テーブルを更新
   const column = type === "logo" ? "logo_url" : "banner_url";
