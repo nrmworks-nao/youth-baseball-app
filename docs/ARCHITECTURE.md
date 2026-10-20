@@ -1,6 +1,6 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
+> 最終更新: 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
 > 2026-10-05（プレー種別に牽制悪送球 `pickoff_error` を追加。守備経過〔E 付き〕の解析を `src/lib/scorebook/fielding-sequence.ts` に集約し、E の野手を失策として集計。エンジンに `recordPickoffErrorAdvances` を追加。DB 変更なし、ADR-0087）
@@ -119,8 +119,8 @@ youth-baseball-app/
 │   │   │   ├── current-team-store.ts # 所属チームを共有するストアの仕組み（1回だけの取得・30 分たってからの mount で裏で取り直し・ユーザーが変わったら破棄。単体テストあり、ADR-0097 / ADR-0104）
 │   │   │   ├── auth-claims.ts   # getClaims の結果からユーザーを取り出す claimsToUser と、同時の呼び出しをまとめる createAuthUserReader（単体テストあり、ADR-0104）
 │   │   │   ├── session-cache.ts # ログイン中の自分のデータを使い回すキャッシュ createSessionCache（進行中の取得をまとめる・失敗は残さない・TTL。単体テストあり、ADR-0104）
-│   │   │   ├── my-data.ts       # 自分のデータ（getAuthUser〔getClaims〕・getMyProfile・getMyChildLinks と invalidateMyProfile / invalidateMyChildren。ログアウト・ユーザー切り替えで破棄。ADR-0104）
-│   │   │   ├── current-team.ts  # アプリで1つの所属チームのストアと refreshCurrentTeam（チーム設定・権限の変更のあとに呼ぶ）
+│   │   │   ├── my-data.ts       # 自分のデータ（getAuthUser〔getClaims〕と、get_my_context の 1 回の取得をキャッシュする getMyContext。getMyMemberships・getMyMembershipInTeam・getMyProfile・getMyChildLinks はここから取り出す。invalidateMyProfile / invalidateMyChildren。ログアウト・ユーザー切り替えで破棄。ADR-0104・ADR-0108）
+│   │   │   ├── current-team.ts  # アプリで1つの所属チームのストアと refreshCurrentTeam（チーム設定・権限の変更のあとに呼ぶ）。所属は my-data.ts の getMyMemberships（起動時は共有の取得結果、取り直しは fresh。ADR-0108）
 │   │   │   ├── server.ts        # サーバーサイド Supabase クライアント（SERVICE_ROLE_KEY使用）
 │   │   │   ├── api-auth.ts      # API Route 共通の認可ヘルパー（fetchVerifiedUserId〔getUser〕/ verifyAccessToken〔getClaims〕/ requireTeamAdmin / resolveRequester〔getUser〕/ resolveRequesterForRead〔getClaims〕/ isActiveTeamMember / findTeamByValidInviteCode）
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定。選手・保護者・表示名の API が成功したら my-data のキャッシュを捨てる）
@@ -364,14 +364,26 @@ youth-baseball-app/
     getUser() はマイページのログイン設定（最新のメール・パスワードの設定状態）だけ
   ※ 表示だけなら useAuthUser（getSession。ADR-0096）
 
+自分の所属・プロフィール・子供: getMyContext(userId)（2026-10-20 第28弾、ADR-0108）
+  → supabase.rpc("get_my_context")（20261020000003。SECURITY INVOKER）を 1 回:
+      user_id（auth.uid()。キーのユーザーと違えば使わない）/ memberships（在籍中の team_members の id・役割・
+      チーム管理者 ＋ teams 全列）/ profile（users 全列）/ children（user_children ＋ players 全列 ＋ チーム名）
+      ※ 並び順は以前の REST と同じく指定しない
+  → createSessionCache（src/lib/supabase/session-cache.ts。キー = ユーザー ID、30 分）で 1 つだけ持ち、
+    getMyMemberships / getMyMembershipInTeam / getMyProfile / getMyChildLinks はここから取り出す
+    （起動時はストア・ヘッダーの表示名・各ページの子供の取得が同じ 1 回にまとまる）
+
 所属チーム（team_members）: useCurrentTeam → current-team-store（ADR-0097）
+  → fetchMemberships = getMyMemberships(userId, { fresh })。起動時の最初の取得は fresh: false（共有の結果を使う）、
+    取得済みのユーザーの取り直し・所属が空だったときの再試行は fresh: true（キャッシュを捨てて問い合わせる）
   → ログイン中は 1 回の取得結果を使い回す（30 分たってからの mount で裏で取り直し）
   → 参加・退団・役割変更・チーム設定の変更のあと refreshCurrentTeam()
+  → 選手詳細・マイ選手カード・getMyPlayerTaskAccess の「その選手のチームでの自分の役割」は getMyMembershipInTeam
+    （以前は team_members に問い合わせ直していた）
 
 自分の子供（user_children + players(*) + チーム名、全チーム分）: getMyChildLinks
-自分のプロフィール（users）: getMyProfile
-  → createSessionCache（src/lib/supabase/session-cache.ts。キー = ユーザー ID、30 分）
-  → 変更のあと invalidateMyChildren() / invalidateMyProfile()
+自分のプロフィール（users）: getMyProfile（行がなければ以前の .single() と同じ PGRST116）
+  → 変更のあと invalidateMyChildren() / invalidateMyProfile()（どちらも getMyContext のキャッシュをまとめて捨てる）
     （子供の追加・編集、callApi の /api/teams/players*、updatePlayer・写真の登録、チームへの参加 /
       プロフィール・通知設定・LINE 連携の保存、/api/teams/members/display-name、チームへの参加。
       invalidateMyProfile はヘッダーの表示名を取り直すイベント my-profile:updated も送る）
@@ -1309,6 +1321,7 @@ DB 側の表記ゆれ解消:
 | `20261015000001_get_event_detail.sql` | 予定詳細の取得をまとめる関数 `get_event_detail(p_event_id uuid, p_include_day_off_attendance boolean DEFAULT false) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。予定本体・添付画像・出欠の全行（選手名・回答者の表示名と写真つき）・在籍中の選手・在籍中のメンバーの区分・回答者の続柄を返す（練習なしは出欠を NULL）。呼び出した人の RLS がそのまま効く（見えない予定は NULL）。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-15 に Claude が本番適用（push 前。MCP apply_migration、schema_migrations に `20261015015917 get_event_detail` と、出欠の行・続柄の並び順の指定を外した `20261015020904 get_event_detail_scan_order` の 2 件）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0105 |
 | `20261020000001_get_home_summary.sql` | ホーム画面の取得をまとめる関数 `get_home_summary(p_team_id uuid, p_today_start timestamptz, p_post_limit / p_event_limit / p_game_limit / p_goal_limit integer DEFAULT 3) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。最新の連絡＋投稿者・直近の予定・進行中の試合＋ラインナップ・プレー記録・選手交代・最近の試合結果・おすすめ商品・チームチャレンジ・自分（`auth.uid()`）の子供の進行中の目標を返す。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5 で確認）。ADR-0106 |
 | `20261020000002_shared_signed_urls.sql` | avatars の共有署名URL（ADR-0107）。テーブル `shared_signed_urls`（PK `(bucket, cache_key)`。`cache_key` = パス＋保存済み URL の `?t=`、`path`、`signed_url`〔NULL = ファイルなし〕、`expires_at`、`created_at`）。RLS 有効・anon / authenticated には常に false のポリシー `shared_signed_urls_no_user_access` だけ・テーブル権限も外し、service_role にだけ SELECT / INSERT / UPDATE / DELETE。関数 `get_shared_avatar_urls(p_user_id uuid, p_cache_keys text[]) RETURNS TABLE (cache_key, allowed, signed_url, expires_at, has_entry)`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`。allowed は avatars の storage の SELECT ポリシーと同じ条件〔パスの先頭のチームの在籍中のメンバー。文字列で比較〕）。EXECUTE は service_role のみ。**2026-10-20 に Claude が本番適用（push 前。MCP の apply_migration が「Invalid or expired requestState」で通らず Management API で適用したため schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5）。全メンバー × avatars の全ファイル 5,766 組で storage のポリシーと判定が一致 |
+| `20261020000003_get_my_context.sql` | アプリ起動時の自分の情報をまとめる関数 `get_my_context() RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。`auth.uid()`・在籍中の所属（team_members の id・permission_group・is_admin ＋ teams 全列）・users（全列）・user_children（全列）＋ players（全列）＋ チーム名を返す（並び順の指定なし）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0108 |
 
 ---
 

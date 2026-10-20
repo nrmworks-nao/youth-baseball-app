@@ -266,4 +266,22 @@ describe("createCurrentTeamStore", () => {
     expect(deps.fetchMemberships).toHaveBeenCalledTimes(4);
     expect(store.getSnapshot()).toEqual({ teams: [], currentTeam: null, currentMembership: null, isLoading: false });
   });
+
+  it("起動時の最初の取得は共有の取得結果を使ってよく（fresh: false）、取り直し・空の再試行は必ず問い合わせる（fresh: true）", async () => {
+    const { store, deps, state } = setup({ memberships: { u1: [] } });
+    mount(store);
+    await flush();
+    // 所属が空 → 再試行（チーム作成直後のタイミング対策）
+    state.memberships = { u1: [membership("t1", "チーム1")] };
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.mocked(deps.fetchMemberships).mock.calls.map((c) => c[1])).toEqual([
+      { fresh: false },
+      { fresh: true },
+    ]);
+    // 取得済みのユーザーの取り直し（refresh）
+    store.refresh();
+    await flush();
+    expect(vi.mocked(deps.fetchMemberships).mock.calls.at(-1)?.[1]).toEqual({ fresh: true });
+  });
 });
+

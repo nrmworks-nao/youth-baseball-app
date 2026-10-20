@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ImageCropper } from "@/components/ui/image-cropper";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay, EmptyState } from "@/components/ui/error-display";
-import { supabase } from "@/lib/supabase/client";
-import { getAuthUser } from "@/lib/supabase/my-data";
+import { getAuthUser, getMyMembershipInTeam } from "@/lib/supabase/my-data";
 import { resolveSignedImageUrl } from "@/hooks/useSignedImageUrl";
 import { getPlayerBadges } from "@/lib/supabase/queries/kids";
 import {
@@ -103,13 +102,8 @@ export default function PlayerCardPage() {
       // 編集権限チェック
       const user = await getAuthUser();
       if (user) {
-        const { data: myMember } = await supabase
-          .from("team_members")
-          .select("permission_group, is_admin")
-          .eq("user_id", user.id)
-          .eq("team_id", playerData.team_id)
-          .eq("is_active", true)
-          .single();
+        // 自分の所属は画面をまたいで共有する（my-data.ts。get_my_context の取得結果）
+        const myMember = await getMyMembershipInTeam(user.id, playerData.team_id);
 
         const isAdmin =
           myMember?.is_admin === true ||

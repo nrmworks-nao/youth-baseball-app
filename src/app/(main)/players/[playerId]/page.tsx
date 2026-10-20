@@ -10,8 +10,7 @@ import { Select } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
-import { supabase } from "@/lib/supabase/client";
-import { getAuthUser } from "@/lib/supabase/my-data";
+import { getAuthUser, getMyMembershipInTeam } from "@/lib/supabase/my-data";
 import {
   getPlayer,
   getPlayerAllStats,
@@ -145,13 +144,8 @@ export default function PlayerDashboardPage() {
       setParents(parentData);
 
       // 編集権限チェック: チーム管理者/vice_president or 自分の子供
-      const { data: myMember } = await supabase
-        .from("team_members")
-        .select("permission_group, is_admin")
-        .eq("user_id", user.id)
-        .eq("team_id", playerData.team_id)
-        .eq("is_active", true)
-        .single();
+      // 自分の所属は画面をまたいで共有する（my-data.ts。get_my_context の取得結果）
+      const myMember = await getMyMembershipInTeam(user.id, playerData.team_id);
 
       const isAdmin =
         myMember?.is_admin === true ||

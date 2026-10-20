@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { createCurrentTeamStore } from "@/lib/supabase/current-team-store";
-import type { Team, TeamWithRole, PermissionGroup } from "@/types";
+import { getMyMemberships } from "@/lib/supabase/my-data";
 
 const CURRENT_TEAM_KEY = "currentTeamId";
 
@@ -13,22 +13,9 @@ export const currentTeamStore = createCurrentTeamStore({
     const { data, error } = await supabase.auth.getSession();
     return { userId: data.session?.user.id ?? null, error: error ? error.message : null };
   },
-  async fetchMemberships(userId) {
-    const { data, error } = await supabase
-      .from("team_members")
-      .select("id, permission_group, is_admin, teams(*)")
-      .eq("user_id", userId)
-      .eq("is_active", true);
-    if (error) throw error;
-    return (data || []).map(
-      (row: Record<string, unknown>): TeamWithRole => ({
-        team: row.teams as Team,
-        permission_group: row.permission_group as PermissionGroup,
-        is_admin: (row.is_admin as boolean) ?? false,
-        member_id: row.id as string,
-      })
-    );
-  },
+  // 所属はプロフィール・子供と一緒に get_my_context の 1 回で取得し、my-data.ts のキャッシュと共有する
+  // （起動時は同時に呼ばれたプロフィール・子供の取得と 1 回にまとまる。取り直しのときは fresh で必ず問い合わせる）
+  fetchMemberships: (userId, { fresh }) => getMyMemberships(userId, { fresh }),
   getStoredTeamId() {
     if (typeof window === "undefined") return null;
     return localStorage.getItem(CURRENT_TEAM_KEY);

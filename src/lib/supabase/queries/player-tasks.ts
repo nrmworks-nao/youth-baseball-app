@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import { getAuthUser, getMyChildLinks } from "@/lib/supabase/my-data";
+import { getAuthUser, getMyChildLinks, getMyMembershipInTeam } from "@/lib/supabase/my-data";
 import { hasErrorCode } from "@/lib/utils/measurement-errors";
 import { toOpenTaskCountMap } from "@/lib/utils/player-task-status";
 import type {
@@ -331,20 +331,11 @@ export async function getMyPlayerTaskAccess(
   playerId: string,
   teamId: string
 ): Promise<PlayerTaskAccess> {
-  const [memberRes, myChildLinks] = await Promise.all([
-    supabase
-      .from("team_members")
-      .select("permission_group, is_admin")
-      .eq("user_id", userId)
-      .eq("team_id", teamId)
-      .eq("is_active", true)
-      .maybeSingle(),
-    // 自分の子供は画面をまたいで共有する（my-data.ts）
+  // 自分の所属・子供は画面をまたいで共有する（my-data.ts。get_my_context の取得結果）
+  const [member, myChildLinks] = await Promise.all([
+    getMyMembershipInTeam(userId, teamId),
     getMyChildLinks(userId),
   ]);
-  if (memberRes.error) throw memberRes.error;
-
-  const member = memberRes.data as { permission_group: unknown; is_admin: boolean | null } | null;
   if (!member) return { permissionGroup: null, isAdmin: false, isGuardian: false };
   return {
     permissionGroup: isPermissionGroup(member.permission_group) ? member.permission_group : null,

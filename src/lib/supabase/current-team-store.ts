@@ -28,8 +28,12 @@ export interface CurrentTeamSnapshot {
 export interface CurrentTeamStoreDeps {
   /** 保存済みのセッションのユーザー ID（通信エラーなどは error に入れる） */
   getSessionUserId(): Promise<{ userId: string | null; error: string | null }>;
-  /** 在籍中の所属（失敗時は例外） */
-  fetchMemberships(userId: string): Promise<TeamWithRole[]>;
+  /**
+   * 在籍中の所属（失敗時は例外）。
+   * fresh: false はアプリ起動時の最初の取得（ほかの部品と共有している取得結果があれば使ってよい）、
+   * true は取り直し（取得済みのユーザーの再取得・所属が空だったときの再試行）で、必ず問い合わせる
+   */
+  fetchMemberships(userId: string, options: { fresh: boolean }): Promise<TeamWithRole[]>;
   getStoredTeamId(): string | null;
   setStoredTeamId(teamId: string): void;
   /** セッションが確立しないとき（未ログイン） */
@@ -159,7 +163,9 @@ export function createCurrentTeamStore(deps: CurrentTeamStoreDeps): CurrentTeamS
         return;
       }
 
-      const teamList = await deps.fetchMemberships(userId);
+      const teamList = await deps.fetchMemberships(userId, {
+        fresh: retryCount > 0 || loadedUserId === userId,
+      });
       if (gen !== generation) return;
 
       // チーム作成直後のタイミング問題対策: 結果が空で再試行回数が残っている場合リトライ
