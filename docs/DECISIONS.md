@@ -3857,3 +3857,34 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0049（「参加」の判定）、ADR-0061（父の人数の共通化）、ADR-0105（予定詳細の get_event_detail）、ADR-0108（自分の子供のキャッシュ）、CHANGELOG 2026-10-20 第29弾
+
+---
+
+## ADR-0110: 課題のリンクは、LINE 内ではまず liff.openWindow(external)、使えなければ openExternalBrowser=1 で開く。@line/liff は LINE 内ブラウザのときだけ動的 import する
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-25
+
+### コンテキスト
+
+- 課題の本文・コメントに YouTube の URL を書くことが多く、リンクにしてスマホでは YouTube アプリで開きたい。
+- LINE アプリ内ブラウザでは、通常のリンクは LINE 内で開き、YouTube アプリが開かない。
+- `initializeLiff()` はログイン画面とマイページでしか呼ばれていない。課題画面を直接開いた・再読み込みしたときは LIFF が未初期化で、`liff.openWindow` が使えずリンクが LINE 内で開いていた。
+- `@line/liff`（約 29KB）を課題画面のバンドルに含めると、LINE 以外で開いた人にも読み込ませることになる。
+
+### 決定
+
+1. **`@line/liff` は LINE アプリ内ブラウザ（UA に `Line/`）で、表示するテキストに URL があるときだけ動的 import する**（`LinkifiedText`）。読み込み後、未初期化なら `initializeLiff()` を呼ぶ。読み込みと初期化の Promise はモジュールスコープで共有し、複数の `LinkifiedText` が同時にマウントされても 1 回だけにする。失敗しても画面にエラーは出さない。
+2. **LINE 内のクリックは、まず `liff.openWindow({ url, external: true })`**（`openExternalUrl`。`isInLiffBrowser()` が true のときだけ）で外部ブラウザ・OS に渡す。YouTube はユニバーサルリンク・アプリリンクでアプリが開く。
+3. **LIFF 経由で開けないとき**（LIFF URL 以外から開いた LINE 内ブラウザ・初期化前のクリック・初期化失敗、または `openExternalUrl` が false）は、**`openExternalBrowser=1` を付けた URL に遷移**して LINE に外部ブラウザで開かせる。付けるのはクリック時だけで、`<a href>` は元の URL のまま（長押しのコピー等で余計なクエリが付かない）。組み立ては純粋関数 `withOpenExternalBrowser`（`URL` の `searchParams` で追加、既存のクエリ・ハッシュは保持、重複させない）。
+4. LINE 以外の Android の YouTube は intent URL（`buildAndroidYouTubeIntentUrl`。未インストール時は `browser_fallback_url` でブラウザ）。それ以外は通常の遷移（iOS はユニバーサルリンク）。
+
+### 結果
+
+- **メリット**: LINE 内で課題画面を直接開いても、LIFF URL 以外から開いても、リンクを外部ブラウザ・YouTube アプリで開ける。LINE 以外の利用者には `@line/liff` を読み込ませない。
+- **デメリット**: (a) `openExternalBrowser=1` はリンク先の URL にクエリを足すため、リンク先がこのクエリを嫌う場合は影響しうる（YouTube では問題ない）。`searchParams` で再シリアライズするため、既存クエリの表記（`%20` と `+` 等）が変わることがある。(b) LINE 内で `openExternalBrowser=1` を使った場合、Android の YouTube は intent ではなく外部ブラウザ経由になる。(c) 課題画面で LIFF を初期化するため、LIFF URL から開いた LINE 内では `liff.init` の通信が 1 回増える（URL があるときだけ）。
+- **代替案**: (a) `@line/liff` を静的 import してアプリ全体で初期化する案は、LINE 以外の利用者にもバンドルを読ませるため採らなかった。(b) `openExternalBrowser=1` だけにする案は、LIFF 内では `liff.openWindow` の方が確実にアプリへ渡せるため、LIFF を優先した。
+
+### 関連
+
+- F-STAT-006、ADR-0075（選手の課題）、CHANGELOG 2026-10-25 第30弾

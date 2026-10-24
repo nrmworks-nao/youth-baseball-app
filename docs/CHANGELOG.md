@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにし、スマホでは YouTube アプリで開く）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Added
+
+- **課題の本文・コメントの URL をリンクにした**（F-STAT-006、ADR-0110）: 課題画面のカード（`task-card.tsx`）の本文・コメントを `LinkifiedText`（`src/components/features/player-tasks/linkified-text.tsx`）で表示する。改行・空白はそのまま、リンクは新しいタブ（`rel="noopener noreferrer"`）
+  - `splitTextWithUrls`（`src/lib/utils/linkify.ts`）: http(s) の URL を ASCII の URL 文字で切り出す（日本語に直結した URL は日本語の手前で終える）。末尾の句読点と、対応しない閉じ括弧はリンクに含めない
+  - `isYouTubeUrl` / `buildAndroidYouTubeIntentUrl`（`src/lib/utils/youtube-link.ts`）: YouTube の判定（ポート・ユーザー情報付きは対象外）と、Android で YouTube アプリを開く intent URL（未インストール時はブラウザ）
+  - リンクの開き方: LINE アプリ内ブラウザは `liff.openWindow({ external: true })`（`liff.ts` の `openExternalUrl`）で外部ブラウザ・OS に渡す。Android の YouTube は intent URL。それ以外は通常の遷移（iOS はユニバーサルリンクで YouTube アプリが開く）
+  - `@line/liff` は LINE アプリ内ブラウザのときだけ動的 import する（課題画面のバンドルに含めない）
+
+### Fixed
+
+- **LINE 内で課題画面を直接開いた・再読み込みしたとき、リンクが LINE 内ブラウザで開き YouTube アプリが開かなかった**: LIFF の初期化（`initializeLiff`）はログイン画面とマイページでしか呼ばれておらず、未初期化のままだったため
+  - `LinkifiedText` で、URL があり LINE の UA のときに、LIFF の読み込みに続けて未初期化なら初期化する。読み込みと初期化の Promise はモジュールで共有し、複数のカードが同時に表示されても 1 回だけ行う。失敗してもエラーは出さない
+  - LINE の UA なのに LIFF 経由で開けないとき（LIFF URL 以外から開いた LINE 内ブラウザ・初期化前のクリック・初期化失敗、または `openExternalUrl` が false）は、`openExternalBrowser=1` を付けた URL に遷移して LINE に外部ブラウザで開かせる。付けるのはクリック時だけで、`<a href>` は元の URL のまま
+  - `withOpenExternalBrowser`（`youtube-link.ts`）: `URL` の `searchParams` で追加し、既存のクエリ・ハッシュは残す。すでに付いていれば重複させない。URL として解釈できなければそのまま返す
+- 確認: vitest（全 296 件。追加: `linkify.test.ts` の `withOpenExternalBrowser` 5 件）・tsc・eslint・`npm run build`
+
+---
+
 ## [Unreleased] - 2026-10-20 第29弾（Supabase のログ量削減: カレンダー画面の取得を 1 回にまとめる）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 関数の追加（`20261020000004`、push 前に本番適用済み）。
