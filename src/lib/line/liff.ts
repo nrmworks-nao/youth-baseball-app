@@ -410,3 +410,18 @@ export function isLoggedIn(): boolean {
 export function isInLiffBrowser(): boolean {
   return isInitialized && liff.isInClient();
 }
+
+/**
+ * URL を LINE アプリの外（外部ブラウザ・OS）で開く。
+ * YouTube などはユニバーサルリンク・アプリリンクで対応アプリが開く。
+ * @returns 開けたら true。LIFF 未初期化・失敗時は false（呼び出し側で通常のリンク遷移にする）
+ */
+export function openExternalUrl(url: string): boolean {
+  if (!isInitialized) return false;
+  try {
+    liff.openWindow({ url, external: true });
+    return true;
+  } catch {
+    return false;
+  }
+}

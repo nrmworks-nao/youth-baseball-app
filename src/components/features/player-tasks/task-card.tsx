@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CharCounter } from "@/components/features/player-tasks/char-counter";
+import { LinkifiedText } from "@/components/features/player-tasks/linkified-text";
 import { PLAYER_TASK_MAX_LENGTH } from "@/lib/supabase/queries/player-tasks";
 import { formatTaskPerson } from "@/lib/utils/player-tasks";
 import { formatJstDateTimeCompact } from "@/lib/utils/datetime";
@@ -180,7 +181,9 @@ export function TaskCard({
           </div>
         </form>
       ) : (
-        <p className="whitespace-pre-wrap break-words text-sm text-gray-900">{task.content}</p>
+        <p className="whitespace-pre-wrap break-words text-sm text-gray-900">
+          <LinkifiedText text={task.content} />
+        </p>
       )}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
         <p className="text-[11px] text-gray-500">
@@ -227,7 +230,7 @@ export function TaskCard({
             {comments.map((comment) => (
               <li key={comment.id} className="rounded-lg bg-gray-50 p-2">
                 <p className="whitespace-pre-wrap break-words text-sm text-gray-800">
-                  {comment.content}
+                  <LinkifiedText text={comment.content} />
                 </p>
                 <p className="mt-1 text-[11px] text-gray-500">
                   {formatTaskPerson(comment.creator, comment.creator_role)}{" "}
