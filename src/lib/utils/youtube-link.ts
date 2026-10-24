@@ -48,3 +48,23 @@ export function buildAndroidYouTubeIntentUrl(url: string): string {
     `S.browser_fallback_url=${encodeURIComponent(url)};end`
   );
 }
+
+/** LINE アプリ内ブラウザから外部ブラウザで開かせるクエリ */
+const OPEN_EXTERNAL_BROWSER_PARAM = "openExternalBrowser";
+
+/**
+ * LINE アプリ内ブラウザで開いたとき外部ブラウザで開くよう、openExternalBrowser=1 を付けた URL。
+ * 既存のクエリ・ハッシュは保持し、すでに付いていれば重複させない。
+ * URL として解釈できないときは元の URL をそのまま返す
+ */
+export function withOpenExternalBrowser(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.searchParams.has(OPEN_EXTERNAL_BROWSER_PARAM)) return url;
+  parsed.searchParams.append(OPEN_EXTERNAL_BROWSER_PARAM, "1");
+  return parsed.toString();
+}

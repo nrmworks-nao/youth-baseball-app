@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { splitTextWithUrls } from "./linkify";
-import { buildAndroidYouTubeIntentUrl, isYouTubeUrl } from "./youtube-link";
+import {
+  buildAndroidYouTubeIntentUrl,
+  isYouTubeUrl,
+  withOpenExternalBrowser,
+} from "./youtube-link";
 
 const url = (value: string) => ({ type: "url", value, href: value });
 const text = (value: string) => ({ type: "text", value });
@@ -152,5 +156,41 @@ describe("buildAndroidYouTubeIntentUrl", () => {
       "intent://youtu.be/abc?si=x#Intent;scheme=https;package=com.google.android.youtube;" +
         "S.browser_fallback_url=https%3A%2F%2Fyoutu.be%2Fabc%3Fsi%3Dx;end"
     );
+  });
+});
+
+describe("withOpenExternalBrowser", () => {
+  it("クエリがなければ ?openExternalBrowser=1 を付ける", () => {
+    expect(withOpenExternalBrowser("https://youtu.be/abc")).toBe(
+      "https://youtu.be/abc?openExternalBrowser=1"
+    );
+  });
+
+  it("既存のクエリは残して末尾に付ける", () => {
+    expect(
+      withOpenExternalBrowser("https://www.youtube.com/watch?v=abc&t=30")
+    ).toBe("https://www.youtube.com/watch?v=abc&t=30&openExternalBrowser=1");
+  });
+
+  it("ハッシュはクエリの後ろに残す", () => {
+    expect(
+      withOpenExternalBrowser("https://example.com/page?a=1#section")
+    ).toBe("https://example.com/page?a=1&openExternalBrowser=1#section");
+    expect(withOpenExternalBrowser("https://example.com/page#section")).toBe(
+      "https://example.com/page?openExternalBrowser=1#section"
+    );
+  });
+
+  it("すでに openExternalBrowser があれば重複させない", () => {
+    expect(
+      withOpenExternalBrowser("https://youtu.be/abc?openExternalBrowser=1")
+    ).toBe("https://youtu.be/abc?openExternalBrowser=1");
+    expect(
+      withOpenExternalBrowser("https://youtu.be/abc?openExternalBrowser=1#t")
+    ).toBe("https://youtu.be/abc?openExternalBrowser=1#t");
+  });
+
+  it("URL として解釈できなければそのまま返す", () => {
+    expect(withOpenExternalBrowser("not a url")).toBe("not a url");
   });
 });
