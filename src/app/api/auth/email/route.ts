@@ -1,6 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { getLoginDestination } from "@/lib/supabase/login-destination";
+import {
+  getLoginDestination,
+  getLoginUserState,
+} from "@/lib/supabase/login-destination";
+import {
+  resolveMembershipDestination,
+  type MembershipDestination,
+} from "@/lib/utils/invite-membership";
 import { ensureUserProfile } from "@/lib/supabase/ensure-user-profile";
 
 /** リクエストボディ（ユーザーの識別には使わない。本人は access_token から特定する） */
@@ -29,6 +36,7 @@ function parseRequestBody(body: unknown): EmailAuthRequestBody {
  *
  * クライアント側でsignInWithPassword/signUp後（およびログイン画面の既存セッション復帰時）に呼ばれ、
  * public.users の行が無ければ作り、セッションCookieを設定し、チーム所属に応じた遷移先を返す
+ * （users の行と team_members は 1 回で取り、行があれば users には書き込まない）
  */
 export async function POST(req: Request) {
   try {
@@ -60,18 +68,34 @@ export async function POST(req: Request) {
       );
     }
 
+    // public.users の本人の行と team_members（遷移先の判定用）を 1 回で取る。
+    // 行があれば書き込まない（既存の行は変更しない）。取得に失敗したときは今までどおり
+    // 「行が無ければ作る」を書き込みで行い、遷移先は team_members を問い合わせて決める
+    const state = await getLoginUserState(supabaseAdmin, "id", user.id, "id");
+    if (!state.ok) {
+      console.error("usersテーブル取得エラー:", state.message);
+    }
+    // 取得できた所属から決めた遷移先（取得に失敗したときは null）
+    let knownDestination: MembershipDestination | null = null;
+
     // public.users の行が無ければ作る（新規登録・ログインの区別なく。既存の行は変更しない）。
     // 「Confirm email」が有効だった期間の登録者は signUp でセッションが返らず行が無いまま
     // ログインしてくるため、ここで作らないとチーム参加・作成が外部キーで失敗する。
     // 作れないまま進めても同じ外部キーで後から失敗するだけなので、ログインを失敗として返す
     // （LINE ログインの利用者が既存セッションでここを通っても、既存の行は上書きされない）
-    const profileError = await ensureUserProfile(supabaseAdmin, user);
-    if (profileError) {
-      console.error("usersテーブル作成エラー:", profileError);
-      return NextResponse.json(
-        { error: "ユーザー情報の登録に失敗しました。再度お試しください。" },
-        { status: 500 }
-      );
+    if (!state.ok || !state.user) {
+      const profileError = await ensureUserProfile(supabaseAdmin, user);
+      if (profileError) {
+        console.error("usersテーブル作成エラー:", profileError);
+        return NextResponse.json(
+          { error: "ユーザー情報の登録に失敗しました。再度お試しください。" },
+          { status: 500 }
+        );
+      }
+    }
+    if (state.ok) {
+      // users の行が無かった人は team_members の行も無い（外部キー）ため、空の所属で決める
+      knownDestination = resolveMembershipDestination(state.memberships);
     }
 
     if (isSignUp) {
@@ -97,7 +121,8 @@ export async function POST(req: Request) {
     }
 
     // チーム所属（在籍中・承認待ち・なし）に応じた遷移先
-    const redirectTo = await getLoginDestination(supabaseAdmin, user.id);
+    const redirectTo =
+      knownDestination ?? (await getLoginDestination(supabaseAdmin, user.id));
 
     const response = NextResponse.json({
       userId: user.id,

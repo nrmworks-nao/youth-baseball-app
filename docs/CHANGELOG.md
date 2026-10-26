@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-26 第32弾（Supabase のログ量削減: ログイン時の users の upsert を減らす）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Changed
+
+- **ログイン時に、登録済みで内容が変わらないときは public.users に書き込まないようにした**（ADR-0112）。2026-10-24 の edge_logs では、サーバーから `users` の upsert（`POST ?on_conflict=id`）が 39 件あった。書き込んでいたのは次の 2 か所
+  - `/api/auth/line`（LINE ログイン）: `id`・`line_id`・`line_display_name`・`line_picture_url`・`display_name`（LINE の名前）を毎回上書き
+  - `/api/auth/email`（メールログイン・ログイン画面の既存セッション復帰。LINE の利用者も通る）: `ensureUserProfile` が「行が無ければ作る」（`ON CONFLICT (id) DO NOTHING`。行があっても毎回リクエストが出ていた）
+- 読み取りを 1 回にまとめた: 新しい `getLoginUserState`（`src/lib/supabase/login-destination.ts`）が、users の本人の行と、その人の `team_members`（在籍状態を問わず。遷移先の判定用）を埋め込みで 1 回に取る
+  - LINE: もともとあった `line_id` の逆引きを、この 1 回に置き換えた。書き込む行（`buildLineUserRow`）と登録済みの行が同じなら（`isLineUserRowUpToDate`、`src/lib/utils/line-user-row.ts`）書き込まない。遷移先は同じ 1 回で取った所属で決める。初回ログイン（逆引きで見つからない）のときは今までどおり upsert と `team_members` の問い合わせ
+  - メール: 行があれば書き込まず、同じ 1 回で取った所属で遷移先を決める。行が無ければ今までどおり `ensureUserProfile` で作る（users の行が無い人は `team_members` も無い〔外部キー〕ので、所属は空として決める）。読み取りに失敗したときは今までどおり書き込みと `team_members` の問い合わせ
+  - 書き込む内容・初回ログインと内容が変わったときの登録・遷移先は以前と同じ
+- **リクエスト数**（第31弾と同じ方法。WebKit〔iPhone 15〕でメールログイン → 巡回）: サーバーから Supabase 保護者 7 → 6・監督 7 → 6（ログイン時の users の upsert ＋ `team_members` の 2 → users の読み取り 1）。LINE ログイン（ローカルでは LINE のトークンがないため実行できない）は、内容が同じなら逆引き・upsert・`team_members` の 3 → 1 の見込み
+- 確認: 本番の LINE ログインの利用者 5 人（読み取りのみ）で、`line_id` の逆引きの 1 回で取った所属が `team_members` の直接の取得と同じ件数で、遷移先は /home。プロフィールが同じなら「書き込まない」、名前が変わったら「書き込む」になる。5 人中 2 人はアプリで変えた表示名が LINE の名前と違うため、今までどおりログインのたびに LINE の名前で上書きされる（既存の動き。変えていない）。存在しないユーザーは行なし・所属なし。vitest（全 307 件。追加: `line-user-row.test.ts` 7 件）・tsc・eslint・`npm run build`
+
+---
+
 ## [Unreleased] - 2026-10-26 第31弾（Supabase のログ量削減: アバター共有署名URLの API の問い合わせを減らす）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261025000001`〔新しいテーブル・関数。push 前に本番適用済み〕、`20261025000002`〔旧テーブル・関数の削除。新しいコードのデプロイ後に本番適用〕）。

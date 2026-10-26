@@ -3918,3 +3918,31 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0104（本人確認の方針）、ADR-0107（共有署名URL）、CHANGELOG 2026-10-26 第31弾
+
+---
+
+## ADR-0112: ログイン時の public.users への書き込みは、users の行と team_members を 1 回で読んで、無いか内容が変わったときだけ行う
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-26
+
+### コンテキスト
+
+- 2026-10-24 の edge_logs で、サーバーから `users` の upsert（`POST ?on_conflict=id`）が 39 件、ログイン API の遷移先判定の `team_members`（`select=is_active,left_at&user_id=eq.…`）が多数あった。
+- `/api/auth/line` は LINE のプロフィール（`line_id`・`line_display_name`・`line_picture_url`・`display_name`）をログインのたびに上書きで upsert し、`/api/auth/email` は `ensureUserProfile`（`ON CONFLICT (id) DO NOTHING`）で毎回リクエストを出していた。どちらも行があって内容が同じでも書き込みのリクエストが出る。
+
+### 決定
+
+1. **1 回の読み取りで判断する**: `getLoginUserState` が users を親にして `team_members(is_active, left_at)` を埋め込み（`team_members.user_id → users.id` の外部キー）、本人の行と所属を 1 回で取る。LINE はもともとの `line_id` の逆引きをこれに置き換え、メールは `id` で取る。
+2. **書き込むのは行が無いときと内容が変わったときだけ**: LINE は書き込む行（`buildLineUserRow`）と登録済みの行を比べ（`isLineUserRowUpToDate`）、同じなら書き込まない。メールは行が無いときだけ `ensureUserProfile`。書き込む内容は以前と同じ（LINE は表示名も LINE の名前で上書きする既存の動きを変えない）。
+3. **遷移先は同じ読み取りの所属で決める**（`resolveMembershipDestination`）。LINE の初回ログイン（逆引きで見つからない）と、読み取りに失敗したときは以前どおり `getLoginDestination` で問い合わせる。users の行が無い人は外部キーにより `team_members` も無いため、メールで行を作ったときは所属を空として決める。
+
+### 結果
+
+- **メリット**: 登録済みで内容が同じとき、ログイン 1 回あたりのサーバーから Supabase への問い合わせがメール 2 → 1（upsert・`team_members` → 読み取り 1）、LINE 3 → 1（逆引き・upsert・`team_members` → 読み取り 1）。初回ログインは以前と同じ回数。
+- **デメリット**: 読み取りの応答に `team_members` の 2 列が加わる（1 人の所属は数行）。LINE で、アプリで表示名を変えた人は LINE の名前と違うため、今までどおり毎回書き込みになる（既存の上書きの動きを変えないため）。
+- **代替案**: 条件つきの書き込み（PostgREST の UPDATE に `neq` の条件を付ける）は、初回ログインの INSERT と分ける必要があり、遷移先の `team_members` の問い合わせも残るため、読み取り 1 回にまとめる方にした。
+
+### 関連
+
+- ADR-0066（ログイン後の遷移先）、ADR-0081（ensureUserProfile）、CHANGELOG 2026-10-26 第32弾

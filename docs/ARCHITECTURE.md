@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-26 第31弾（アバター共有署名URLの API: 保存済みの URL を返すだけなら getClaims、書き込むときだけ getUser。保存先をパスごとに 1 行の `avatar_signed_urls`〔関数 `get_avatar_signed_urls`、`20261025000001`〕にし、作り直しは 1 回の upsert。ADR-0111）
+> 最終更新: 2026-10-26 第32弾（ログイン API: users の本人の行と team_members を `getLoginUserState` の 1 回で取り、行が無いか内容が変わったときだけ users に書き込む。遷移先も同じ読み取りで決める。DB 変更なし。ADR-0112）
+> 2026-10-26 第31弾（アバター共有署名URLの API: 保存済みの URL を返すだけなら getClaims、書き込むときだけ getUser。保存先をパスごとに 1 行の `avatar_signed_urls`〔関数 `get_avatar_signed_urls`、`20261025000001`〕にし、作り直しは 1 回の upsert。ADR-0111）
 > 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにした〔`LinkifiedText`・`linkify.ts`・`youtube-link.ts`〕。LINE 内では LIFF を必要なときだけ読み込み・初期化して外部で開く。DB 変更なし。ADR-0110）
 > 2026-10-20 第29弾（カレンダー画面の取得を Postgres 関数 `get_calendar_data`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000004`、本番適用済み〕。ADR-0109）。前回更新 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
@@ -128,7 +129,7 @@ youth-baseball-app/
 │   │   │   ├── api-client.ts    # クライアント→内部APIの共通 fetch ヘルパー（callApi。Bearer付与・/api/ パス限定。選手・保護者・表示名の API が成功したら my-data のキャッシュを捨てる）
 │   │   │   ├── public-game.ts   # 公開試合のデータ取得 getPublicGameData（すべて service role。公開の条件・選手名・個人成績の設定をサーバー側で判定し、使う列だけを返す。公開試合 API・結果ページ・ライブ速報の OGP で共用。サーバーサイド専用、ADR-0079 / ADR-0080）
 │   │   │   ├── public-team.ts   # チーム公開ページのデータ取得 getPublicTeamData（service role。チーム名・地域・ロゴと公開・終了の試合一覧のみ。公開チーム API とページで共用。サーバーサイド専用、ADR-0080）
-│   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）
+│   │   │   ├── login-destination.ts # ログイン API の遷移先の判定 getLoginDestination（service_role で本人の team_members 全行を取得。サーバーサイド専用、ADR-0066）と、users の本人の行＋team_members を 1 回で取る getLoginUserState（ADR-0112）
 │   │   │   ├── ensure-user-profile.ts # ログイン時に public.users の行が無ければ作る ensureUserProfile（ON CONFLICT (id) DO NOTHING。/api/auth/email から呼ぶ。サーバーサイド専用、ADR-0081）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── signed-url-batch.ts # 署名URLの解決要求を次のタスクまで集めて1回の問い合わせにまとめる createBatchedImageUrlsResolver（単体テストあり、ADR-0099）
@@ -205,16 +206,18 @@ youth-baseball-app/
     → サーバーサイド: LINE API でトークン検証しプロフィール取得
       （accessToken: /v2/profile、idToken: /oauth2/v2.1/verify）
     → users テーブルを line_id で逆引きして既存ユーザーを特定
+      （getLoginUserState。比較に使う列と team_members〔遷移先の判定用〕も同じ 1 回で取る。ADR-0112）
       → 既存: auth 側の現在メールを取得（実メール設定済みでも動作）
       → 新規: ダミーメール（line_*@line.youth-baseball.local）で
         Supabase Auth ユーザーを作成
     → admin.generateLink(magiclink) + verifyOtp でセッション確立
       （メール送信なし・SMTP 不要。決定的パスワードでの
         signInWithPassword は廃止、ADR-0027）
-    → users テーブルに line_id / line_display_name / line_picture_url を UPSERT
+    → users テーブルに line_id / line_display_name / line_picture_url / display_name を UPSERT
+      （逆引きで取った行と内容が同じなら書き込まない。isLineUserRowUpToDate、src/lib/utils/line-user-row.ts）
   → セッション確立（sb-access-token / sb-refresh-token Cookie）
-  → レスポンスの redirectTo（getLoginDestination〔src/lib/supabase/login-destination.ts〕が
-    本人の team_members 全行から resolveMembershipDestination で決める。在籍中 → /home、
+  → レスポンスの redirectTo（逆引きで取った team_members、初回ログインは getLoginDestination
+    〔src/lib/supabase/login-destination.ts〕で取った本人の team_members 全行から resolveMembershipDestination で決める。在籍中 → /home、
     承認待ちのみ → /pending、どちらも無し〔退団済みのみを含む〕→ /onboarding、取得失敗 → /home。ADR-0066）と
     戻り先（?redirect= を優先し、無ければ Cookie login_return_path）から
     resolveLoginDestination（src/lib/utils/safe-redirect.ts）で遷移先を決める（ADR-0065）
@@ -235,15 +238,17 @@ youth-baseball-app/
       （getEmailLoginErrorMessage、src/lib/utils/auth-errors.ts。ADR-0081）
   → POST /api/auth/email（access_token / refresh_token）
     → access_token からユーザーを検証（リクエストボディの userId は受け取らない）
-    → public.users の行が無ければ作る（ensureUserProfile、src/lib/supabase/ensure-user-profile.ts。
+    → users の本人の行と team_members を getLoginUserState の 1 回で取る（ADR-0112）
+    → public.users の行が無ければ作る（行があれば書き込まない。ensureUserProfile、src/lib/supabase/ensure-user-profile.ts。
       INSERT ... ON CONFLICT (id) DO NOTHING で既存の行は変更しない。表示名は
       user_metadata.display_name → メールアドレスの @ より前 → 「ユーザー」。失敗したら 500。ADR-0081）
-    → 認証 Cookie を設定し、getLoginDestination の遷移先を返す
+    → 認証 Cookie を設定し、同じ読み取りの team_members で決めた遷移先を返す
+      （読み取りに失敗したときは getLoginDestination で問い合わせる）
   → LINE と同じ方法（consumeLoginDestination → resolveLoginDestination）で遷移先を決める
 
 ※ /login の既存セッション復帰（redirectIfSessionExists）も /api/auth/email を呼ぶため、
   LINE ログインの利用者も通る。public.users の行は既にあるので変更されない
-  （LINE ログインの /api/auth/line は従来どおり users を上書きで UPSERT する）
+  （LINE ログインの /api/auth/line は従来どおり users を上書きで UPSERT する。内容が同じなら書き込まない）
 ```
 
 #### 新規登録

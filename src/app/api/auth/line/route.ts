@@ -6,7 +6,19 @@ import {
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { buildLineDummyEmail } from "@/lib/utils/auth";
-import { getLoginDestination } from "@/lib/supabase/login-destination";
+import {
+  getLoginDestination,
+  getLoginUserState,
+} from "@/lib/supabase/login-destination";
+import {
+  resolveMembershipDestination,
+  type MembershipStateRow,
+} from "@/lib/utils/invite-membership";
+import {
+  LINE_USER_ROW_COLUMNS,
+  buildLineUserRow,
+  isLineUserRowUpToDate,
+} from "@/lib/utils/line-user-row";
 
 /**
  * LINE認証後のSupabase Auth連携API
@@ -24,7 +36,7 @@ import { getLoginDestination } from "@/lib/supabase/login-destination";
  * - usersテーブルを line_id で逆引きして既存ユーザーを特定
  * - 未登録なら Supabase Auth ユーザーを作成
  * - generateLink(magiclink) + verifyOtp でセッション確立（メール送信なし・SMTP不要）
- * - usersテーブルにUPSERT
+ * - usersテーブルにUPSERT（登録済みで内容が同じなら書き込まない）
  * - team_membersの所属チェック（在籍中 → /home、承認待ちのみ → /pending、なし → /onboarding）
  * - セッションCookieを設定
  *
@@ -125,20 +137,23 @@ export async function POST(req: Request) {
     });
 
     // 1. usersテーブルを line_id で逆引きして既存ユーザーを特定
-    //    （実メール設定済みのユーザーはダミーメールでは特定できないため）
-    const { data: existingUser, error: lookupError } = await supabaseAdmin
-      .from("users")
-      .select("id")
-      .eq("line_id", lineProfile.userId)
-      .maybeSingle();
+    //    （実メール設定済みのユーザーはダミーメールでは特定できないため）。
+    //    書き込みが必要かの判定に使う列と、遷移先の判定に使う team_members も同じ 1 回で取る
+    const lookup = await getLoginUserState(
+      supabaseAdmin,
+      "line_id",
+      lineProfile.userId,
+      LINE_USER_ROW_COLUMNS
+    );
 
-    if (lookupError) {
-      console.error("LINE認証 - ユーザー逆引きエラー:", lookupError.message);
+    if (!lookup.ok) {
+      console.error("LINE認証 - ユーザー逆引きエラー:", lookup.message);
       return NextResponse.json(
         { error: "認証処理に失敗しました" },
         { status: 500 }
       );
     }
+    const existingUser = lookup.user;
 
     // 2. セッション確立に使う auth メールを決定
     let authEmail: string;
@@ -223,7 +238,9 @@ export async function POST(req: Request) {
       authUserId,
       lineProfile.userId,
       lineProfile.displayName,
-      lineProfile.pictureUrl
+      lineProfile.pictureUrl,
+      existingUser,
+      lookup.memberships
     );
 
     const response = NextResponse.json({
@@ -295,32 +312,39 @@ async function createSessionForEmail(
 
 /**
  * usersテーブルにUPSERTし、遷移先を決定する
+ *
+ * line_id の逆引き（getLoginUserState）で取った本人の行が、書き込む内容と同じなら UPSERT しない
+ * （ログインのたびに同じ内容を書き込まない）。初回ログイン・LINE の名前や写真が変わったとき・
+ * アプリで変えた表示名を戻すときは今までどおり UPSERT する。
+ * 遷移先は、逆引きで取った行が本人の行なら同じ 1 回で取った team_members で決め、
+ * そうでなければ（初回ログインなど）team_members を問い合わせる。
  */
 async function determineRedirect(
   supabaseAdmin: SupabaseClient,
   authUserId: string,
   lineUserId: string,
   displayName: string,
-  pictureUrl?: string
+  pictureUrl: string | undefined,
+  existingUser: Record<string, unknown> | null,
+  existingMemberships: MembershipStateRow[]
 ): Promise<string> {
-  // usersテーブルにUPSERT
-  const { error: upsertError } = await supabaseAdmin.from("users").upsert(
-    {
-      id: authUserId,
-      line_id: lineUserId,
-      line_display_name: displayName,
-      line_picture_url: pictureUrl || null,
-      display_name: displayName,
-    },
-    { onConflict: "id" }
-  );
+  const row = buildLineUserRow(authUserId, lineUserId, displayName, pictureUrl);
 
-  if (upsertError) {
-    console.error("usersテーブルUPSERTエラー:", upsertError.message);
-    // エラーでも続行（遷移先判定は行う）
+  if (!isLineUserRowUpToDate(existingUser, row)) {
+    const { error: upsertError } = await supabaseAdmin
+      .from("users")
+      .upsert(row, { onConflict: "id" });
+
+    if (upsertError) {
+      console.error("usersテーブルUPSERTエラー:", upsertError.message);
+      // エラーでも続行（遷移先判定は行う）
+    }
   }
 
   // チーム所属（在籍中・承認待ち・なし）に応じた遷移先
+  if (existingUser?.id === authUserId) {
+    return resolveMembershipDestination(existingMemberships);
+  }
   return getLoginDestination(supabaseAdmin, authUserId);
 }
 
