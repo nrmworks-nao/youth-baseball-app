@@ -3946,3 +3946,34 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 ### 関連
 
 - ADR-0066（ログイン後の遷移先）、ADR-0081（ensureUserProfile）、CHANGELOG 2026-10-26 第32弾
+
+---
+
+## ADR-0113: ヘッダーの未読件数は Supabase Realtime の変更通知で取り直す（通知は postgres_changes、連絡は DB トリガからの private Broadcast）
+
+- **ステータス**: Accepted
+- **日付**: 2026-10-26
+
+### コンテキスト
+
+- 2026-10-24 の edge_logs で、HEAD `notifications`（未読通知件数）223・HEAD `posts`（未読連絡件数）191。どちらも (main) レイアウトの 60 秒ごとのポーリング（タブ表示中のみ）で、ほとんどは件数が変わっていない。
+- Realtime の postgres_changes は、INSERT・UPDATE は購読者ごとに RLS を確かめてから届けるが、DELETE は filter が効かず RLS も確かめられない（行が消えているため、主キーだけが全購読者に届く）。posts の削除を postgres_changes で購読すると、他チームの連絡の削除が届く。
+- 本番の publication `supabase_realtime` には何も入っておらず、`realtime.messages` のポリシーもパーティションもなかった。
+
+### 決定
+
+1. **通知は postgres_changes**: `notifications` を publication に追加し、`user_id=eq.{自分}` の INSERT・UPDATE を購読する。RLS（`user_id = auth.uid()`）で他人の通知は届かない。
+2. **連絡は DB トリガからの private Broadcast**: posts の AFTER INSERT OR DELETE トリガが `realtime.send` でトピック `team-posts:{team_id}`・イベント `post_changed`・中身 `{op}` だけを送る。`realtime.messages` の SELECT ポリシーで、そのチームの在籍中のメンバーだけが参加できる。利用者向けの INSERT ポリシーは作らない（利用者からは送れない）。
+3. **トリガ関数 `broadcast_team_post_change` は SECURITY DEFINER**: トリガは書き込んだ利用者の権限で動き、`realtime.send` は SECURITY INVOKER で `realtime.messages`（RLS あり）に INSERT する。INVOKER のままだと利用者向けの INSERT ポリシーが必要になり、そのポリシーで利用者が Realtime 経由でも任意のメッセージを送れてしまうため、所有者（postgres、RLS を通らない）の権限で送る。`search_path = public` に固定し、EXECUTE は PUBLIC・anon・authenticated から外す（トリガからの呼び出しには要らない）。`realtime.send` は失敗しても WARNING だけなので、連絡の書き込みは失敗しない。
+4. **取り直しの仕方**（`startRealtimeAwareRefresh`）: 変更の通知は 3 秒まとめて 1 回。購読が SUBSCRIBED の間は念のため 5 分ごと、SUBSCRIBED でない間は 60 秒ごと（以前と同じ）に取得する。いったんつながってから切れて、つながり直したときは 1 回取り直す。タブが表示されている間だけ購読し、表示に戻ったら 1 回取得してから購読し直す。
+5. **自分の既読**は Realtime ではなくアプリ内のイベントで取り直す（通知は `notifications:updated`、連絡は新しい `posts:read-updated`）。
+
+### 結果
+
+- **メリット**: テスト用チームで、ホームを 10 分表示したままのブラウザから Supabase へのリクエストが 20 → 4（保護者・監督とも）。別の人の連絡・通知は数秒で件数に反映され、連絡を読むとすぐ件数が減る（以前は最大 60 秒後）。
+- **デメリット**: (a) ページを読み込むたびに Realtime の WebSocket の接続が 1 件加わる（巡回 7 回の読み込みで 95 → 102）。1 回の表示が 30 秒を超えると全体では少なくなる。(b) 通知の削除は購読しないため、通知が削除されたときのベルは次の取得（5 分以内）まで減らない（通知を消す画面はない）。(c) `realtime.messages` のパーティションは Realtime が作るため、長く使われていなかった直後の最初の購読は失敗することがある（その間は 60 秒ごとの取得で補い、Realtime が作った後はつながる）。(d) 連絡の追加・削除のたびに realtime.messages に 1 行入る（Realtime が数日で消す）。
+- **代替案**: (a) posts も postgres_changes で購読する案は、DELETE が他チームにも届くため採らなかった。INSERT だけ postgres_changes にして削除をポーリングに残す案は、削除の反映が遅れるうえ仕組みが 2 つになるため採らなかった。(b) 通知も Broadcast にする案は、publication に入れるだけで RLS がそのまま効く postgres_changes の方が単純なため採らなかった。
+
+### 関連
+
+- CHANGELOG 2026-10-12 第22弾（表示中のタブだけのポーリング `startVisibilityAwarePolling`）、CHANGELOG 2026-10-26 第33弾

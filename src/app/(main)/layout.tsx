@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { startVisibilityAwarePolling } from "@/lib/utils/visibility-polling";
+import { startRealtimeAwareRefresh } from "@/lib/utils/realtime-refresh";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -34,10 +34,15 @@ import { PushSubscriptionSync } from "@/components/push-subscription-sync";
 import { INTER_TEAM_PERMISSION_GROUPS, usePermission } from "@/hooks/usePermission";
 import { ACCOUNTING_MANAGER_GROUPS, getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
-import { getUnreadCount } from "@/lib/supabase/queries/posts";
+import {
+  getUnreadCount,
+  POSTS_READ_UPDATED_EVENT,
+  subscribeToTeamPostChanges,
+} from "@/lib/supabase/queries/posts";
 import {
   getUnreadNotificationCount,
   NOTIFICATIONS_UPDATED_EVENT,
+  subscribeToMyNotificationChanges,
 } from "@/lib/supabase/queries/notifications";
 import { supabase } from "@/lib/supabase/client";
 import { getMyProfile, MY_PROFILE_UPDATED_EVENT } from "@/lib/supabase/my-data";
@@ -478,9 +483,20 @@ function useUnreadPostCount() {
         // ignore
       }
     }
-    // ポーリング: 60秒ごとに再取得（タブが非表示の間は止め、表示に戻ったらすぐ取得する）
-    const stopPolling = startVisibilityAwarePolling(fetch, 60000);
-    return () => { cancelled = true; stopPolling(); };
+    // チームの連絡の追加・削除を Realtime で受けて取り直す（まとめて 1 回）。念のため 5 分ごと、
+    // Realtime がつながっていない間は 60 秒ごとに取得する。タブが非表示の間は購読をやめ、
+    // 表示に戻ったら 1 回取得してから購読し直す（ADR-0113）
+    const teamId = currentTeam.id;
+    const stopRefresh = startRealtimeAwareRefresh(fetch, (handlers) =>
+      subscribeToTeamPostChanges(teamId, handlers)
+    );
+    // 自分が連絡を読んだら（既読が変わったら）すぐ取り直す
+    window.addEventListener(POSTS_READ_UPDATED_EVENT, fetch);
+    return () => {
+      cancelled = true;
+      stopRefresh();
+      window.removeEventListener(POSTS_READ_UPDATED_EVENT, fetch);
+    };
   }, [currentTeam, userId]);
 
   return key && countState?.key === key ? countState.count : 0;
@@ -502,13 +518,18 @@ function useUnreadNotificationCount() {
         // ignore
       }
     }
-    // ポーリング: 60秒ごとに再取得（タブが非表示の間は止め、表示に戻ったらすぐ取得する）
-    const stopPolling = startVisibilityAwarePolling(fetchCount, 60000);
-    // 既読化に成功したら60秒を待たずに件数を取り直す
+    // 自分の通知の追加・更新を Realtime で受けて取り直す（まとめて 1 回）。念のため 5 分ごと、
+    // Realtime がつながっていない間は 60 秒ごとに取得する。タブが非表示の間は購読をやめ、
+    // 表示に戻ったら 1 回取得してから購読し直す（ADR-0113）
+    const currentUserId = userId;
+    const stopRefresh = startRealtimeAwareRefresh(fetchCount, (handlers) =>
+      subscribeToMyNotificationChanges(currentUserId, handlers)
+    );
+    // 既読化に成功したら Realtime を待たずに件数を取り直す
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
     return () => {
       cancelled = true;
-      stopPolling();
+      stopRefresh();
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
     };
   }, [userId]);

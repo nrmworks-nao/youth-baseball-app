@@ -1,4 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
+import { subscribeRealtimeChannel } from "@/lib/supabase/realtime-channel";
+import type { RealtimeHandlers } from "@/lib/utils/realtime-refresh";
 import type { AppNotification, TeamLineConfig } from "@/types";
 
 // === 通知 ===
@@ -33,6 +35,27 @@ export async function getUnreadNotificationCount(userId: string) {
     .eq("is_read", false);
   if (error) throw error;
   return count ?? 0;
+}
+
+/**
+ * 自分の通知の追加・更新（既読など）を Realtime で購読する（ヘッダーの未読通知件数用。ADR-0113）。
+ * notifications は publication supabase_realtime に入っており（20261026000001）、Realtime は購読者ごとに
+ * RLS（user_id = auth.uid()）を確かめてから届けるため、他人の通知の変更は届かない
+ */
+export function subscribeToMyNotificationChanges(
+  userId: string,
+  handlers: RealtimeHandlers
+): () => void {
+  const filter = `user_id=eq.${userId}`;
+  return subscribeRealtimeChannel(
+    `unread-notifications:${userId}`,
+    {},
+    (channel, onChange) =>
+      channel
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter }, onChange)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter }, onChange),
+    handlers
+  );
 }
 
 /** 通知を既読にする */

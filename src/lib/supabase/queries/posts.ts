@@ -1,4 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
+import { subscribeRealtimeChannel } from "@/lib/supabase/realtime-channel";
+import type { RealtimeHandlers } from "@/lib/utils/realtime-refresh";
 import type { Post, PostPriority, PostCategory } from "@/types";
 import { isAppPost } from "@/lib/utils/post-category";
 
@@ -277,6 +279,9 @@ export async function removeReaction(postId: string, userId: string) {
   if (error) throw error;
 }
 
+/** 自分の連絡の既読が変わったことを知らせるイベント名（ヘッダー・下部タブの未読連絡件数をすぐ取り直す） */
+export const POSTS_READ_UPDATED_EVENT = "posts:read-updated";
+
 /** 既読登録（2回目以降は既存の既読時刻を上書きせず、初回確認時のまま保持する） */
 export async function markAsRead(postId: string, userId: string) {
   const { error } = await supabase
@@ -286,6 +291,24 @@ export async function markAsRead(postId: string, userId: string) {
       { onConflict: "post_id,user_id", ignoreDuplicates: true }
     );
   if (error) throw error;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(POSTS_READ_UPDATED_EVENT));
+}
+
+/**
+ * チームの連絡の追加・削除を Realtime で購読する（未読連絡件数用。ADR-0113）。
+ * posts のトリガが private の Broadcast（トピック team-posts:{teamId}、イベント post_changed、中身は操作の種類だけ）を
+ * 送る（20261026000001）。参加できるのは realtime.messages のポリシーで、そのチームの在籍中のメンバーだけ
+ */
+export function subscribeToTeamPostChanges(
+  teamId: string,
+  handlers: RealtimeHandlers
+): () => void {
+  return subscribeRealtimeChannel(
+    `team-posts:${teamId}`,
+    { private: true },
+    (channel, onChange) => channel.on("broadcast", { event: "post_changed" }, onChange),
+    handlers
+  );
 }
 
 /**
@@ -294,7 +317,8 @@ export async function markAsRead(postId: string, userId: string) {
  * 自分の既読（post_read_status）がないチームの連絡を、件数だけ 1 回の問い合わせで数える
  * （post_read_status を自分の行に絞って左結合し、結合先がないものだけを head + count で数える）。
  * 以前はチームの連絡の ID を全部取得してから既読を照会しており（2 回）、連絡が増えるほど
- * 取得量と URL が大きくなっていた。レイアウトが 60 秒ごとに呼ぶため、ここでの削減が効く。
+ * 取得量と URL が大きくなっていた。レイアウトが連絡の追加・削除・既読のたびと 5 分ごと（Realtime が
+ * つながっていない間は 60 秒ごと）に呼ぶ（ADR-0113）。
  */
 export async function getUnreadCount(teamId: string, userId: string) {
   const { count, error } = await supabase

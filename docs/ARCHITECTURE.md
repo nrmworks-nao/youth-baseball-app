@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-26 第32弾（ログイン API: users の本人の行と team_members を `getLoginUserState` の 1 回で取り、行が無いか内容が変わったときだけ users に書き込む。遷移先も同じ読み取りで決める。DB 変更なし。ADR-0112）
+> 最終更新: 2026-10-26 第33弾（ヘッダーの未読件数を Supabase Realtime で更新: 通知は postgres_changes〔notifications を publication に追加〕、連絡は posts のトリガからの private Broadcast〔`team-posts:{team_id}`〕。SUBSCRIBED の間は 5 分ごと、それ以外は 60 秒ごとに念のため取得。`20261026000001`、本番適用済み。ADR-0113）
+> 2026-10-26 第32弾（ログイン API: users の本人の行と team_members を `getLoginUserState` の 1 回で取り、行が無いか内容が変わったときだけ users に書き込む。遷移先も同じ読み取りで決める。DB 変更なし。ADR-0112）
 > 2026-10-26 第31弾（アバター共有署名URLの API: 保存済みの URL を返すだけなら getClaims、書き込むときだけ getUser。保存先をパスごとに 1 行の `avatar_signed_urls`〔関数 `get_avatar_signed_urls`、`20261025000001`〕にし、作り直しは 1 回の upsert。ADR-0111）
 > 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにした〔`LinkifiedText`・`linkify.ts`・`youtube-link.ts`〕。LINE 内では LIFF を必要なときだけ読み込み・初期化して外部で開く。DB 変更なし。ADR-0110）
 > 2026-10-20 第29弾（カレンダー画面の取得を Postgres 関数 `get_calendar_data`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000004`、本番適用済み〕。ADR-0109）。前回更新 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
@@ -396,9 +397,19 @@ youth-baseball-app/
       invalidateMyProfile はヘッダーの表示名を取り直すイベント my-profile:updated も送る）
   → ログアウト・別ユーザーでのログイン（onAuthStateChange）ですべて破棄
 
-連絡の未読件数: (main) レイアウトの useUnreadPostCount → getUnreadCount（60 秒ごと、非表示タブでは停止）
+連絡の未読件数: (main) レイアウトの useUnreadPostCount → getUnreadCount（ADR-0113）
+  取り直すとき: チームの連絡の追加・削除（Realtime の private Broadcast team-posts:{team_id} / post_changed。
+    posts のトリガ broadcast_team_post_change が送る。参加できるのは realtime.messages のポリシーで在籍中のメンバーだけ）、
+    自分の既読（markAsRead の後のイベント posts:read-updated）、念のため 5 分ごと（購読が SUBSCRIBED でない間は 60 秒ごと）
+  ※ 変更の通知は 3 秒まとめて 1 回。タブが非表示の間は購読もタイマーも止め、表示に戻ったら 1 回取得してから購読し直す
+    （startRealtimeAwareRefresh、src/lib/utils/realtime-refresh.ts / subscribeRealtimeChannel、src/lib/supabase/realtime-channel.ts）
   → posts に自分の post_read_status を左結合し、結合先がないものを HEAD + count（1 リクエスト）
   → UnreadPostCountContext でホームも同じ値を使う
+
+通知の未読件数（ヘッダーのベル）: (main) レイアウトの useUnreadNotificationCount → getUnreadNotificationCount（ADR-0113）
+  取り直すとき: 自分の通知の INSERT・UPDATE（Realtime の postgres_changes、filter user_id=eq.{自分}。notifications は
+    publication supabase_realtime に入っており、RLS で他人の通知は届かない）、既読化の後のイベント notifications:updated、
+    念のため 5 分ごと（購読が SUBSCRIBED でない間は 60 秒ごと）。まとめ方・表示中だけの購読は連絡と同じ
 ```
 
 #### API Route（サーバーサイド処理）
@@ -1352,7 +1363,8 @@ DB 側の表記ゆれ解消:
 | `20261020000003_get_my_context.sql` | アプリ起動時の自分の情報をまとめる関数 `get_my_context() RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。`auth.uid()`・在籍中の所属（team_members の id・permission_group・is_admin ＋ teams 全列）・users（全列）・user_children（全列）＋ players（全列）＋ チーム名を返す（並び順の指定なし）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0108 |
 | `20261020000004_get_calendar_data.sql` | カレンダー画面の取得をまとめる関数 `get_calendar_data(p_team_id uuid, p_attending_statuses text[]) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。events（全列・start_at の昇順）・その予定の「参加」の出欠行（event_id・player_id・user_id・status）・「参加」した保護者のうち続柄が「父」の user_id を返す（集計は TypeScript）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0109 |
 | `20261025000001_avatar_signed_urls.sql` | avatars の共有署名URLの保存先をパスごとに 1 行にする（ADR-0111）。テーブル `avatar_signed_urls`（PK `path`、`version`〔保存済み URL の `?t=`。空文字可〕、`signed_url`〔NULL = ファイルなし〕、`expires_at`、`updated_at`）。RLS 有効・anon / authenticated には常に false のポリシー `avatar_signed_urls_no_user_access` だけ・テーブル権限も外し、service_role にだけ SELECT / INSERT / UPDATE / DELETE。関数 `get_avatar_signed_urls(p_user_id uuid, p_paths text[]) RETURNS TABLE (path, version, signed_url, expires_at, has_entry)`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）は avatars の storage の SELECT ポリシーと同じ条件〔パスの先頭のチームの在籍中のメンバー。文字列で比較〕を満たすパスの行だけを返す。EXECUTE は service_role のみ。**2026-10-26 に Claude が本番適用（push 前。MCP の apply_migration が「Invalid or expired requestState」で通らず Management API で適用したため schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5） |
-| `20261025000002_drop_shared_signed_urls.sql` | 旧テーブル `shared_signed_urls`・旧関数 `get_shared_avatar_urls`（`20261020000002`）を削除（ADR-0111）。デプロイ前のコードが使うため、**新しいコードのデプロイ完了後に本番適用する** |
+| `20261025000002_drop_shared_signed_urls.sql` | 旧テーブル `shared_signed_urls`・旧関数 `get_shared_avatar_urls`（`20261020000002`）を削除（ADR-0111）。デプロイ前のコードが使うため、新しいコードのデプロイ完了後に適用する。**2026-10-26 に Claude が本番適用（第31弾のデプロイ後、旧関数の呼び出しが edge_logs で約 50 分止まったことを確認してから。Management API、schema_migrations には記録なし）** |
+| `20261026000001_unread_counts_realtime.sql` | ヘッダーの未読件数の Realtime 化（ADR-0113）。`notifications` を publication `supabase_realtime` に追加（追加済みなら何もしない）。関数 `broadcast_team_post_change()`（`LANGUAGE plpgsql SECURITY DEFINER`、`search_path = public`。`realtime.send({op}, 'post_changed', 'team-posts:' || team_id, true)`。EXECUTE は PUBLIC・anon・authenticated から外す）と posts の `AFTER INSERT OR DELETE` トリガ `posts_broadcast_change`。`realtime.messages` の SELECT ポリシー `team_posts_broadcast_read_active_member`（authenticated。`extension = 'broadcast'` かつトピックが `team-posts:{在籍中のチーム}`）。**2026-10-26 に Claude が本番適用（push 前。ロールバック付きトライアル → Management API で適用。schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5） |
 
 ---
 

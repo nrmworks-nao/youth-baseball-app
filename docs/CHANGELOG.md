@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-26 第33弾（Supabase のログ量削減: ヘッダーの未読件数を Supabase Realtime で更新する）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261026000001`、push 前に本番適用済み）。あわせて第31弾の `20261025000002`（旧 `shared_signed_urls`・`get_shared_avatar_urls` の削除）を、第31弾のデプロイ後に旧関数の呼び出しが止まったこと（edge_logs で約 50 分）を確かめてから本番適用した。
+
+### Changed
+
+- **ヘッダーの未読通知件数（ベル）と未読連絡件数（下部タブ・ホーム）を、60 秒ごとのポーリングから「変更があったときだけ取り直す」にした**（ADR-0113）。2026-10-24 の edge_logs では HEAD `notifications` 223・HEAD `posts` 191（どちらも 60 秒ごと）
+  - 通知: 自分の `user_id` の `notifications` の INSERT・UPDATE を Realtime（postgres_changes、filter `user_id=eq.{自分}`）で購読（`subscribeToMyNotificationChanges`）。`notifications` を publication `supabase_realtime` に追加した
+  - 連絡: 自分のチームの連絡の追加・削除を、posts のトリガが送る private の Broadcast（トピック `team-posts:{team_id}`、イベント `post_changed`、中身は操作の種類だけ）で購読（`subscribeToTeamPostChanges`）。postgres_changes の DELETE は filter が効かず RLS も確かめられないため（他チームの連絡の削除まで届く）、Broadcast にした。受け取れるのは `realtime.messages` のポリシーでそのチームの在籍中のメンバーだけ
+  - 自分の既読: 通知は今までどおり `notifications:updated`、連絡は新しいアプリ内のイベント `posts:read-updated`（`markAsRead` の成功後）で取り直す。連絡を読むと、未読連絡件数がすぐ減るようになった（以前は最大 60 秒後）
+  - 変更の通知は 3 秒まとめて 1 回だけ取り直す。購読が SUBSCRIBED の間は念のため 5 分ごとに取得し、SUBSCRIBED でない間（接続中・切断・エラー）は今までと同じ 60 秒ごとに取得する。いったんつながってから切れて、つながり直したときは 1 回取り直す
+  - タブが表示されている間だけ購読する。非表示になったら購読をやめ、表示に戻ったら 1 回取得してから購読し直す（`startRealtimeAwareRefresh`、`src/lib/utils/realtime-refresh.ts`。同じトピックの解除が終わってから購読し直す `subscribeRealtimeChannel`、`src/lib/supabase/realtime-channel.ts`）
+- DB（`20261026000001_unread_counts_realtime.sql`）: `notifications` を publication に追加、`broadcast_team_post_change()`（SECURITY DEFINER。理由は ADR-0113）と posts の AFTER INSERT OR DELETE トリガ `posts_broadcast_change`、`realtime.messages` の SELECT ポリシー `team_posts_broadcast_read_active_member`（authenticated、Broadcast で、トピックがそのチームの在籍中のメンバー）
+- 画面の表示内容は変えていない（変更前後のビルドで、保護者・監督ともホーム・メンバー・連絡・通知・カレンダーの表示テキスト・画像の数・ベルと連絡の件数が同じ）
+- **リクエスト数**（第31弾と同じ方法。WebKit〔iPhone 15〕）
+
+  | | 保護者 変更前 → 後 | 監督 変更前 → 後 |
+  |------|------|------|
+  | ログイン後、ホームを 10 分間表示したまま（ログインを除く） | 20 → 4 | 20 → 4 |
+  | 　うち HEAD notifications / HEAD posts | 10・10 → 2・2（5 分ごと） | 同じ |
+  | ログインと巡回（第31弾と同じ手順。ページの読み込み 7 回） | 95 → 102 | 95 → 102 |
+
+  巡回で増えた 7 件は Realtime の WebSocket の接続（ページを読み込むたびに 1 回）。REST のリクエストは同じ。表示したままなら 1 分あたり 2 件減るため、1 回の表示が 30 秒を超えると少なくなる。
+
+- 確認: (1) 本番のテスト用チームで、保護者が `team-posts:{テスト用チーム}` を購読すると SUBSCRIBED、別チーム（亀山クラブ）のトピックは CHANNEL_ERROR（参加できない）。監督が連絡を追加・削除すると INSERT・DELETE が届き、中身は `op` と送信 ID だけ。保護者・コーチ宛ての通知を作ると、保護者には自分の通知の INSERT・UPDATE（既読）だけが届き、コーチの `user_id` で filter した購読・filter なしの購読にもコーチの通知は届かない、(2) ローカルの `next start`（変更後）を WebKit で保護者として表示したまま、監督が連絡を投稿すると連絡の件数が 1 → 2、保護者宛ての通知を作るとベルが 2 → 3（それぞれ取得 1 回）、コーチ宛ての通知では取得しない、連絡を削除すると 2 → 1、保護者がその連絡を開くとすぐ 2 → 1。確認用の連絡・通知は削除済み（既読の行は連絡の削除で消える）、(3) `realtime.messages` のパーティションが本番になかったため、最初の購読は `MissingPartition` で CHANNEL_ERROR になり、Realtime がパーティション（10/25〜10/29）を作った後はつながった（Realtime が使われている間は Realtime が日ごとに作る。つながらない間は 60 秒ごとの取得で補う）。vitest（全 314 件。追加: `realtime-refresh.test.ts` 7 件）・tsc・eslint・`npm run build`
+
+---
+
 ## [Unreleased] - 2026-10-26 第32弾（Supabase のログ量削減: ログイン時の users の upsert を減らす）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
