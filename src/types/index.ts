@@ -217,7 +217,7 @@ export interface Invitation {
 
 // イベント種別
 // day_off = 練習なし（終日イベントとして 00:00 JST で登録される）
-// tentative = 仮予定（保護者の参加可否だけを集める。後から練習・練習試合に確定する）
+// tentative = 仮予定（保護者の参加可否だけを集める。後から練習・練習試合・大会〔game〕に確定する）
 export type EventType =
   | "practice"
   | "practice_game"

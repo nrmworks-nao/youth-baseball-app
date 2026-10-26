@@ -40,6 +40,7 @@ import {
   EVENT_TYPE_OPTIONS,
   TENTATIVE_CONFIRM_OPTIONS,
   TENTATIVE_TITLE,
+  getTentativeConfirmLabel,
   isDayOff,
   isRoleEvent,
   isTentative,
@@ -99,7 +100,7 @@ function EditEventModal({
   attachments: EventAttachment[];
   onAttachmentsChange: (attachments: EventAttachment[]) => void;
   /**
-   * 仮予定を確定するときの種別（練習 / 練習試合）。指定時は種別をこの種別に固定し、
+   * 仮予定を確定するときの種別（練習 / 練習試合 / 大会 = 公式戦）。指定時は種別をこの種別に固定し、
    * 保存で仮予定の行を確定する（出欠はそのまま引き継ぐ）。通知はイベント作成時と同じものを送る
    */
   confirmAs?: EventType;
@@ -108,12 +109,12 @@ function EditEventModal({
 }) {
   // 仮予定のまま編集する（種別は仮予定に固定し、確定は詳細画面の確定ボタンから行う）
   const tentativeEdit = !confirmAs && isTentative(event.event_type);
-  // 終日の仮予定を確定するときは、時間帯の入力から始める（練習・練習試合は時間があるのが普通のため）
+  // 終日の仮予定を確定するときは、時間帯の入力から始める（練習・練習試合・大会は時間があるのが普通のため）
   const startFromTimes = !!confirmAs && event.is_all_day;
   // フォームの初期値は JST の壁時計で復元する
-  // 既定タイトル「仮予定」のまま確定するときは、確定する種別名を初期値にする
+  // 既定タイトル「仮予定」のまま確定するときは、確定ボタンの呼び名（練習 / 練習試合 / 大会）を初期値にする
   const [title, setTitle] = useState(
-    confirmAs && event.title === TENTATIVE_TITLE ? EVENT_TYPE_LABELS[confirmAs] : event.title
+    confirmAs && event.title === TENTATIVE_TITLE ? getTentativeConfirmLabel(confirmAs) : event.title
   );
   const [eventType, setEventType] = useState<EventType>(confirmAs ?? event.event_type);
   const [date, setDate] = useState(formatJstDateInput(event.start_at));
@@ -427,7 +428,7 @@ function EditEventModal({
       <div className="w-full max-w-lg overflow-y-auto max-h-[90vh] rounded-t-2xl bg-white p-6 sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">
-            {confirmAs ? `${EVENT_TYPE_LABELS[confirmAs]}として確定` : "イベント編集"}
+            {confirmAs ? `${getTentativeConfirmLabel(confirmAs)}として確定` : "イベント編集"}
           </h2>
           <button
             onClick={onClose}
@@ -443,7 +444,7 @@ function EditEventModal({
         <div className="space-y-4">
           {confirmAs && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              仮予定を{EVENT_TYPE_LABELS[confirmAs]}として確定します。保護者の参加可否の回答はそのまま引き継がれます。
+              仮予定を{getTentativeConfirmLabel(confirmAs)}として確定します。保護者の参加可否の回答はそのまま引き継がれます。
             </p>
           )}
 
@@ -1007,6 +1008,13 @@ export default function EventDetailPage() {
         )}
       </div>
 
+      {/* 仮予定の案内（タイトルより上に出して、仮予定だと最初に分かるようにする） */}
+      {tentative && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          仮予定です。保護者の方は参加できるかどうかを「出欠回答」から回答してください。
+        </p>
+      )}
+
       {/* イベント情報 */}
       <Card>
         <CardContent className="space-y-3 pt-4">
@@ -1093,22 +1101,20 @@ export default function EventDetailPage() {
         </CardContent>
       </Card>
 
-      {/* 仮予定の案内と確定ボタン（確定ボタンは作成・編集できる人のみ） */}
-      {tentative && (
+      {/* 仮予定の確定ボタン（作成・編集できる人のみ） */}
+      {tentative && canEdit && (
         <Card>
           <CardContent className="space-y-3 pt-4">
-            <p className="text-sm text-amber-800">
-              仮予定です。保護者の方は参加できるかどうかを「出欠回答」から回答してください。
+            <p className="text-sm text-gray-700">
+              確定として登録する場合は、ボタンを押してください
             </p>
-            {canEdit && (
-              <div className="grid grid-cols-2 gap-3">
-                {TENTATIVE_CONFIRM_OPTIONS.map((opt) => (
-                  <Button key={opt.value} onClick={() => setConfirmAs(opt.value)}>
-                    {opt.label}として確定
-                  </Button>
-                ))}
-              </div>
-            )}
+            <div className="grid grid-cols-3 gap-3">
+              {TENTATIVE_CONFIRM_OPTIONS.map((opt) => (
+                <Button key={opt.value} onClick={() => setConfirmAs(opt.value)}>
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}

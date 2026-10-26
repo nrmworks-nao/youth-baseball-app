@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-26 第35弾（仮予定の確定先に大会を追加）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Changed
+
+- **仮予定の確定先に「大会」（公式戦 = `game`）を追加**（F-CAL-005）。確定の仕組み（種別を固定した編集フォーム → 同じ `events` 行を UPDATE、`event_attendances` には触れない、確定済み・削除済みはエラー、作成時と同じ通知）は練習・練習試合と同じ。確定後は通常の公式戦として子供の出欠・準備手伝い・役割チェックを回答できる
+  - `TENTATIVE_CONFIRM_OPTIONS` に `game`（ボタン文言「大会」）を追加。`isTentativeConfirmType` / `getTentativeConfirmLabel`（`src/lib/utils/event-types.ts`）を追加し、`confirmTentativeEvent` は確定先以外の種別をエラーにする。確定フォームの見出し・既定タイトルは確定ボタンの呼び名（「大会として確定」「大会」）
+- 予定の詳細の確定ボタンの文言を「練習」「練習試合」「大会」だけにし、ボタンの上に「確定として登録する場合は、ボタンを押してください」を表示（作成・編集の権限がある人のみ）
+- 予定の詳細の「仮予定です。…」の案内を、戻るリンクの直下（タイトルより上）に移動（文言は同じ）
+- 仮予定の一括登録画面の案内文を「「練習」「練習試合」「大会」に確定できます」に変更
+
+---
+
 ## [Unreleased] - 2026-10-26 第34弾（Supabase のログ量削減: サムネイルの画像をタブのメモリに持つ）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。

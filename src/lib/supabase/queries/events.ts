@@ -6,6 +6,7 @@ import { getJstStartOfToday } from "@/lib/utils/datetime";
 import { ATTENDING_DB_STATUSES } from "@/lib/utils/attendance-status";
 import { pickFamilyGuardians, type FamilyGuardian } from "@/lib/utils/family-guardians";
 import { summarizeCalendarAttendance } from "@/lib/utils/calendar-attendance";
+import { isTentativeConfirmType } from "@/lib/utils/event-types";
 import {
   collectAttendingParentUserIdsByEvent,
   tallyFathersByEvent,
@@ -169,7 +170,7 @@ export async function createTentativeEvents(data: {
 }
 
 /**
- * 仮予定を練習・練習試合に確定する
+ * 仮予定を練習・練習試合・大会（公式戦）に確定する
  *
  * 同じ events 行の event_type と入力項目を UPDATE する（event_id が変わらないため、
  * event_attendances の保護者の回答はそのまま引き継がれる。出欠の行には触れない）。
@@ -179,6 +180,9 @@ export async function confirmTentativeEvent(
   eventId: string,
   data: Parameters<typeof updateEvent>[1]
 ) {
+  if (!isTentativeConfirmType(data.event_type)) {
+    throw new Error("仮予定は練習・練習試合・大会のいずれかに確定してください");
+  }
   const { data: events, error } = await supabase
     .from("events")
     .update(data)

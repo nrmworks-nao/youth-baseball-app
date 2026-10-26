@@ -17,17 +17,36 @@ export const TENTATIVE_TITLE = "仮予定";
  * 仮予定かどうか
  *
  * 仮予定は保護者自身の参加可否（と父の人数）だけを集める予定。子供の出欠・準備手伝い・役割チェックは扱わず、
- * 後から練習・練習試合に確定する（同じ events 行の event_type を更新するため、出欠はそのまま引き継がれる）。
+ * 後から練習・練習試合・大会（公式戦）に確定する（同じ events 行の event_type を更新するため、出欠はそのまま引き継がれる）。
  */
 export function isTentative(eventType: string): boolean {
   return eventType === "tentative";
 }
 
-/** 仮予定から確定できる種別（詳細画面の確定ボタンの表示順） */
+/**
+ * 仮予定から確定できる種別（詳細画面の確定ボタンの表示順）
+ *
+ * label は確定ボタンの文言。大会は公式戦（game）として確定する。
+ */
 export const TENTATIVE_CONFIRM_OPTIONS: { value: EventType; label: string }[] = [
   { value: "practice", label: "練習" },
   { value: "practice_game", label: "練習試合" },
+  { value: "game", label: "大会" },
 ];
+
+/** 仮予定から確定できる種別か */
+export function isTentativeConfirmType(eventType: string): boolean {
+  return TENTATIVE_CONFIRM_OPTIONS.some((opt) => opt.value === eventType);
+}
+
+/** 仮予定の確定先の呼び名（確定ボタンと同じ。確定先でない種別は種別名） */
+export function getTentativeConfirmLabel(eventType: string): string {
+  return (
+    TENTATIVE_CONFIRM_OPTIONS.find((opt) => opt.value === eventType)?.label ??
+    EVENT_TYPE_LABELS[eventType] ??
+    eventType
+  );
+}
 
 /** 「練習なし」種別かどうか */
 export function isDayOff(eventType: string): boolean {
