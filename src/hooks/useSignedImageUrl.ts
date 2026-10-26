@@ -14,6 +14,7 @@ import {
 } from "@/lib/supabase/signed-url-cache";
 import { toAvatarCacheKey } from "@/lib/supabase/shared-signed-urls";
 import { signAvatarUrlsViaApi } from "@/lib/supabase/shared-avatar-urls";
+import { avatarThumbnailCache } from "@/lib/utils/image-object-url-cache";
 
 /**
  * 署名URLのキャッシュの再利用をやめる、有効期限までの残り時間（ミリ秒）。
@@ -59,7 +60,7 @@ const cachedResolveImageUrls = createCachedImageUrlsResolver(signStoredImageUrls
   reuseMarginMs: SIGNED_URL_REUSE_MARGIN_MS,
 });
 
-/** ログアウト・別ユーザーでのログインで署名URLのキャッシュを消す（ブラウザで初めて解決するときに購読する） */
+/** ログアウト・別ユーザーでのログインで署名URLとサムネイルの画像のキャッシュを消す（ブラウザで初めて解決するときに購読する） */
 let isSubscribedToAuthChanges = false;
 function clearCacheOnUserChange() {
   if (isSubscribedToAuthChanges) return;
@@ -67,7 +68,11 @@ function clearCacheOnUserChange() {
   let currentUserId: string | null | undefined;
   supabase.auth.onAuthStateChange((_event, session) => {
     const userId = session?.user.id ?? null;
-    if (currentUserId !== undefined && currentUserId !== userId) cachedResolveImageUrls.clear();
+    if (currentUserId !== undefined && currentUserId !== userId) {
+      cachedResolveImageUrls.clear();
+      // 取得済みのサムネイルの画像（blob URL）も捨てる
+      avatarThumbnailCache.clear();
+    }
     currentUserId = userId;
   });
 }

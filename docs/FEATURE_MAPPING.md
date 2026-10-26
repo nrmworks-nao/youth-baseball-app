@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-10-26 第33弾（ヘッダーの未読通知件数・未読連絡件数を Supabase Realtime で更新〔F-NOTIF-003・F-COM-003〕。通知は postgres_changes、連絡は posts のトリガからの private Broadcast。念のため 5 分ごと〔つながっていない間は 60 秒ごと〕に取得。連絡を読むと件数がすぐ減る。`20261026000001`。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0113）
+> 最終更新: 2026-10-26 第34弾（一覧の写真〔メンバー画面・予定の参加者リスト・メンバー図鑑〕のサムネイルを 1 回だけ取得してタブのメモリに持つ。`src/lib/utils/image-object-url-cache.ts`・`AvatarThumbnail`・`useAvatarImageUrls`〔thumbnailKey〕。表示は変更なし。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0114）
+> 2026-10-26 第33弾（ヘッダーの未読通知件数・未読連絡件数を Supabase Realtime で更新〔F-NOTIF-003・F-COM-003〕。通知は postgres_changes、連絡は posts のトリガからの private Broadcast。念のため 5 分ごと〔つながっていない間は 60 秒ごと〕に取得。連絡を読むと件数がすぐ減る。`20261026000001`。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0113）
 > 2026-10-26 第32弾（ログイン〔F-AUTH-001〕: users の本人の行と team_members を 1 回で取り、行が無いか内容が変わったときだけ users に書き込む。`getLoginUserState`・`src/lib/utils/line-user-row.ts`。表示・遷移先は変更なし。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0112）
 > 2026-10-26 第31弾（選手の写真の共有署名URL〔`/api/storage/avatar-urls`〕の Supabase への問い合わせを減らした。保存済みの URL を返すだけなら getClaims、書き込むときだけ getUser、保存先はパスごとに 1 行の `avatar_signed_urls`〔`20261025000001`〕。表示は変更なし。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0111）
 > 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにした〔`LinkifiedText`・`linkify.ts`・`youtube-link.ts`〕。LINE 内は LIFF を初期化して `liff.openWindow(external)`、使えなければ `openExternalBrowser=1`。Android の YouTube は intent URL。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。DB 変更なし。ADR-0110）
