@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-26 第36弾（LIFF SDK を v2.31.1 以降へ更新〔CVE-2026-112148 対応〕）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Security
+
+- **LIFF SDK を v2.31.1 以降へ更新（CVE-2026-112148 対応）**。`@line/liff` を 2.28.0 → 2.31.2 に更新（`package.json` は `^2.31.2`）。v2.20.0〜v2.31.0 には、外部ブラウザで細工したクエリパラメータ付きの URL から LIFF アプリを開くと XSS になる脆弱性があり、2026-11-24 頃に旧バージョンの利用制限が予定されている（[LINE Developers のお知らせ](https://developers.line.biz/ja/news/2026/10/20/liff-sdk-issue/)）
+  - `package-lock.json` で変わったのは `@line/liff` と配下の `@liff/*` だけ（`@liff/activity`・`@liff/calendar`・`@liff/verify-id-token` が新たに入る）。`npm install` は推移的依存の `@line/bot-sdk`（10.6.0、`@liff/send-messages` の `^10.0.0` を満たす）・`axios` なども上げようとしたため、それらは元の版に戻した（`npm ci` で入り、`npm install` を再実行しても lock が変わらないことを確認）
+  - 2.29.0〜2.31.2 のリリースノートに、アプリが使う API（`init` / `login` / `logout` / `getProfile` / `getIDToken` / `getAccessToken` / `isInClient` / `isLoggedIn` / `openWindow`）の破壊的変更はない。v2.31.2 で LIFF ブラウザ内のクエリパラメータ値の `?` を `&` に置き換えなくなったが、ログイン後の戻り先は `liff.login` の `redirectUri`（`/login` 固定）に含めず Cookie で受け渡している（ADR-0065、`src/lib/utils/login-return-path.ts`）ため影響しない
+  - 型チェック（`tsc --noEmit`）・lint・テスト（324 件）・build とも成功し、非推奨 API の警告もない
+
+---
+
 ## [Unreleased] - 2026-10-26 第35弾（仮予定の確定先に大会を追加）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。

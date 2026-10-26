@@ -27,7 +27,7 @@
 | グラフ | Recharts | ^3.8.1 | レーダーチャート・棒グラフ等 |
 | DOM の画像化 | html-to-image | ^1.11.13 | マイ選手カードの PNG 化（F-KIDS-001、ADR-0074）。クライアントで動的 import |
 | 認証・DB | Supabase | @supabase/supabase-js ^2.100.1 | PostgreSQL + Auth + Storage |
-| LINE連携 | LINE LIFF SDK | @line/liff ^2.28.0 | ソーシャルログイン + Messaging API |
+| LINE連携 | LINE LIFF SDK | @line/liff ^2.31.2 | ソーシャルログイン + Messaging API |
 | テスト | Vitest | ^3.2.7 | 純粋関数の単体テスト（`npm test`、`vitest.config.ts` で `@/` の別名を解決）。現在は `src/lib/line/share.test.ts` |
 | ホスティング | Vercel | — | GitHub Flowで自動デプロイ |
 | ソース管理 | GitHub | — | GitHub Flow採用 |
