@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにした〔`LinkifiedText`・`linkify.ts`・`youtube-link.ts`〕。LINE 内では LIFF を必要なときだけ読み込み・初期化して外部で開く。DB 変更なし。ADR-0110）
+> 最終更新: 2026-10-26 第31弾（アバター共有署名URLの API: 保存済みの URL を返すだけなら getClaims、書き込むときだけ getUser。保存先をパスごとに 1 行の `avatar_signed_urls`〔関数 `get_avatar_signed_urls`、`20261025000001`〕にし、作り直しは 1 回の upsert。ADR-0111）
+> 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにした〔`LinkifiedText`・`linkify.ts`・`youtube-link.ts`〕。LINE 内では LIFF を必要なときだけ読み込み・初期化して外部で開く。DB 変更なし。ADR-0110）
 > 2026-10-20 第29弾（カレンダー画面の取得を Postgres 関数 `get_calendar_data`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000004`、本番適用済み〕。ADR-0109）。前回更新 2026-10-20 第28弾（アプリ起動時の自分の所属チーム・プロフィール・子供を Postgres 関数 `get_my_context`〔SECURITY INVOKER〕の 1 回にまとめ、my-data.ts のキャッシュで共有〔`20261020000003`、本番適用済み〕。ADR-0108）。前回更新 2026-10-20 第27弾（avatars の署名URLをサーバーが画像ごとに 1 つだけ発行して全員で共有する API `/api/storage/avatar-urls` と保存テーブル `shared_signed_urls`〔`20261020000002`、本番適用済み〕。画像最適化のキャッシュ時間を 1 日に。ADR-0107）。前回更新 2026-10-20 第26弾（ホーム画面の取得を Postgres 関数 `get_home_summary`〔SECURITY INVOKER〕の 1 回にまとめた〔`20261020000001`、本番適用済み〕。ADR-0106）。前回更新 2026-10-15 第25弾（予定詳細の取得を Postgres 関数 `get_event_detail`〔SECURITY INVOKER〕の 1 回にまとめ、参加者リスト・出欠回答では予定詳細の取得結果を 60 秒間使い回す〔`20261015000001`、本番適用済み〕。ADR-0105）。前回更新 2026-10-10 第20弾（本番の `event_attendances_update` を `20260501000002` の定義〔captain あり・在籍中のみ・WITH CHECK あり〕に作り直した〔`20261010000002`、本番適用済み〕）。前回更新 2026-10-10 第19弾（家族〔同じ選手に紐づく他の保護者〕の出欠代理入力。`event_attendances_insert` に SECURITY DEFINER 関数 `is_family_guardian` による家族分の保護者行の INSERT を追加し、UPDATE は変更なし〔`20261010000001`、本番適用済み〕。ADR-0102）。前々回更新 2026-10-06 第8弾（メンバー画面の選手カードの課題の件数を、件数だけを返す SECURITY DEFINER 関数 `get_open_player_task_counts` で取得し、在籍中のメンバー全員に表示するようにした〔`20261006000003`、作成済み・本番未適用〕。`player_tasks` の RLS は変更なし。ADR-0092）。前回更新 2026-10-06 第6弾（試合登録を在籍中のメンバー全員〔役割を問わない〕ができるようにした。RLS の保護者用ポリシーを在籍中メンバー用の `games_insert_member`・`game_lineups_insert_member` に置き換え〔`20261006000002`、作成済み・本番未適用〕。`canCreateGame` を在籍中メンバー全員に。ADR-0090）
 > 2026-10-06 第4弾（試合登録を保護者もできるようにした。RLS に保護者用の `games_insert_parent`・`game_lineups_insert_parent` を追加〔`20261006000001`、作成済み・本番未適用〕。`usePermission` に `canCreateGame` を追加。ADR-0089）
 > 2026-10-06（成長ダッシュボードの体力測定カードで、ソフトボール投げを新体力テストの得点・レーダーチャート〔7軸〕に追加。`src/lib/utils/fitness-score.ts` の得点表に `softball_throw` を追加。DB 変更なし、ADR-0088）
@@ -82,7 +83,7 @@ youth-baseball-app/
 │   │   │   │   ├── games/[gameId]/  # 公開試合データ（getPublicGameData。公開・進行中/終了・チームの公開ページ有効のときだけ返す）
 │   │   │   │   └── teams/[teamId]/  # 公開チームデータ（チーム設定は service role）
 │   │   │   ├── scorebook/       # スコアブックAI解析 (analyze)
-│   │   │   ├── storage/avatar-urls/ # avatars の共有署名URL（POST。getUser で本人確認、get_shared_avatar_urls で storage の SELECT ポリシーと同じ認可、shared_signed_urls に保存。ADR-0107）
+│   │   │   ├── storage/avatar-urls/ # avatars の共有署名URL（POST。getClaims で本人確認〔書き込むときだけ getUser〕、get_avatar_signed_urls で storage の SELECT ポリシーと同じ認可、avatar_signed_urls にパスごとに 1 行で保存。ADR-0107 / ADR-0111）
 │   │   │   ├── teams/           # チーム操作 (create, join, leave, players, players/guardians, members/approve, members/reject, members/profile, invite/[code], basic-info〔他チームの基本情報。200件まで〕, search〔公開チーム検索。team_search_directory を絞り込み 50件ずつ、ADR-0083〕)
 │   │   │   ├── users/           # ユーザー操作 (children, profile)
 │   │   │   └── webhooks/        # LINE Webhook受信
@@ -131,7 +132,7 @@ youth-baseball-app/
 │   │   │   ├── ensure-user-profile.ts # ログイン時に public.users の行が無ければ作る ensureUserProfile（ON CONFLICT (id) DO NOTHING。/api/auth/email から呼ぶ。サーバーサイド専用、ADR-0081）
 │   │   │   ├── storage.ts       # Supabase Storage ユーティリティ
 │   │   │   ├── signed-url-batch.ts # 署名URLの解決要求を次のタスクまで集めて1回の問い合わせにまとめる createBatchedImageUrlsResolver（単体テストあり、ADR-0099）
-│   │   │   ├── shared-signed-urls.ts # avatars の共有署名URLの決まり（有効期限 1 日・作り直し 2 時間前・ファイルなし 1 時間）と純粋関数 toAvatarCacheKey / decideSharedSignedUrl（単体テストあり、ADR-0107）
+│   │   │   ├── shared-signed-urls.ts # avatars の共有署名URLの決まり（有効期限 1 日・作り直し 2 時間前・ファイルなし 1 時間）と純粋関数 toAvatarCacheKey〔パスと版 ?t=〕/ isNewerVersion・newerVersion〔版の比較〕/ decideSharedSignedUrl（単体テストあり、ADR-0107 / ADR-0111）
 │   │   │   ├── shared-avatar-urls.ts # ブラウザから /api/storage/avatar-urls を呼ぶ signAvatarUrlsViaApi（署名URLのキャッシュの問い合わせ役。ADR-0107）
 │   │   │   ├── signed-url-cache.ts # 署名URLのメモリキャッシュ createCachedImageUrlsResolver（保存済み URL をキーに有効期限の手前まで再利用、単体テストあり、ADR-0103）
 │   │   │   ├── badges.ts        # バッジ関連クエリ
@@ -419,12 +420,14 @@ youth-baseball-app/
         （ファイルがない URL も覚える。ログアウト・ユーザー切り替えで消す）
     → signStoredImageUrls（キャッシュにない分だけ）
       → avatars: signAvatarUrlsViaApi → POST /api/storage/avatar-urls（2026-10-20 第27弾、ADR-0107）
-          → getUser で本人確認（無効・ログアウト済みは 401）
-          → get_shared_avatar_urls(user_id, キー〔パス + ?t=〕)（service_role だけが実行可。SECURITY INVOKER）
-              allowed = storage の SELECT ポリシーと同じ条件（パスの先頭のチームの在籍中のメンバー）＋ 保存済みの行
-          → 見てはいけない → 「ない」（URL は返さない）/ 保存済みで残り 2 時間超 → そのまま /
-            ない・残りが少ない → service_role の createSignedUrls（1 日）→ shared_signed_urls に upsert
-            （ファイルがないものは 1 時間覚える。期限切れから 1 日たった行は削除）
+          → getClaims で本人確認（署名と有効期限。無効は 401）（2026-10-26 第31弾、ADR-0111）
+          → get_avatar_signed_urls(検証済みの sub, パス)（service_role だけが実行可。SECURITY INVOKER）
+              storage の SELECT ポリシーと同じ条件（パスの先頭のチームの在籍中のメンバー）を満たすパスの行だけ返る
+          → 行がない（見てはいけない）→ 「ない」（URL は返さない）/ 保存済みで残り 2 時間超・版〔?t=〕が同じか新しい → そのまま /
+            保存済みの行がない・残りが少ない・求められた版の方が新しい（写真の差し替え）
+              → getUser でセッションが今も有効か確認（ログアウト済みは 401）
+              → service_role の createSignedUrls（1 日）→ avatar_signed_urls にパスごとに 1 回の upsert
+            （ファイルがないものは 1 時間覚える。行はパスごとに 1 つなので削除は要らない）
           ← { signed: { 保存済み URL: { url, reuseForMs } }, missing: { 保存済み URL: reuseForMs } }
           ※ 同じ写真には全員に同じ URL → 画像最適化（minimumCacheTTL 1 日）・ブラウザのキャッシュが利用者をまたいで効く
       → albums / scorebooks: signImageUrls（src/lib/supabase/storage.ts）
@@ -1343,6 +1346,8 @@ DB 側の表記ゆれ解消:
 | `20261020000002_shared_signed_urls.sql` | avatars の共有署名URL（ADR-0107）。テーブル `shared_signed_urls`（PK `(bucket, cache_key)`。`cache_key` = パス＋保存済み URL の `?t=`、`path`、`signed_url`〔NULL = ファイルなし〕、`expires_at`、`created_at`）。RLS 有効・anon / authenticated には常に false のポリシー `shared_signed_urls_no_user_access` だけ・テーブル権限も外し、service_role にだけ SELECT / INSERT / UPDATE / DELETE。関数 `get_shared_avatar_urls(p_user_id uuid, p_cache_keys text[]) RETURNS TABLE (cache_key, allowed, signed_url, expires_at, has_entry)`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`。allowed は avatars の storage の SELECT ポリシーと同じ条件〔パスの先頭のチームの在籍中のメンバー。文字列で比較〕）。EXECUTE は service_role のみ。**2026-10-20 に Claude が本番適用（push 前。MCP の apply_migration が「Invalid or expired requestState」で通らず Management API で適用したため schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5）。全メンバー × avatars の全ファイル 5,766 組で storage のポリシーと判定が一致 |
 | `20261020000003_get_my_context.sql` | アプリ起動時の自分の情報をまとめる関数 `get_my_context() RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。`auth.uid()`・在籍中の所属（team_members の id・permission_group・is_admin ＋ teams 全列）・users（全列）・user_children（全列）＋ players（全列）＋ チーム名を返す（並び順の指定なし）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0108 |
 | `20261020000004_get_calendar_data.sql` | カレンダー画面の取得をまとめる関数 `get_calendar_data(p_team_id uuid, p_attending_statuses text[]) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。events（全列・start_at の昇順）・その予定の「参加」の出欠行（event_id・player_id・user_id・status）・「参加」した保護者のうち続柄が「父」の user_id を返す（集計は TypeScript）。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-10-20 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0109 |
+| `20261025000001_avatar_signed_urls.sql` | avatars の共有署名URLの保存先をパスごとに 1 行にする（ADR-0111）。テーブル `avatar_signed_urls`（PK `path`、`version`〔保存済み URL の `?t=`。空文字可〕、`signed_url`〔NULL = ファイルなし〕、`expires_at`、`updated_at`）。RLS 有効・anon / authenticated には常に false のポリシー `avatar_signed_urls_no_user_access` だけ・テーブル権限も外し、service_role にだけ SELECT / INSERT / UPDATE / DELETE。関数 `get_avatar_signed_urls(p_user_id uuid, p_paths text[]) RETURNS TABLE (path, version, signed_url, expires_at, has_entry)`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）は avatars の storage の SELECT ポリシーと同じ条件〔パスの先頭のチームの在籍中のメンバー。文字列で比較〕を満たすパスの行だけを返す。EXECUTE は service_role のみ。**2026-10-26 に Claude が本番適用（push 前。MCP の apply_migration が「Invalid or expired requestState」で通らず Management API で適用したため schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5） |
+| `20261025000002_drop_shared_signed_urls.sql` | 旧テーブル `shared_signed_urls`・旧関数 `get_shared_avatar_urls`（`20261020000002`）を削除（ADR-0111）。デプロイ前のコードが使うため、**新しいコードのデプロイ完了後に本番適用する** |
 
 ---
 

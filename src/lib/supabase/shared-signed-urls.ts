@@ -1,10 +1,11 @@
 /**
  * avatars の署名URLを全員で共有する仕組み（/api/storage/avatar-urls）の、サーバー・ブラウザ共通の決まりと純粋関数。
  *
- * - 署名URLはサーバー（service_role）が画像ごとに 1 つだけ発行し、shared_signed_urls テーブルに保存して全員に返す
- *   （20261020000002_shared_signed_urls.sql）。同じ画像には常に同じ URL が返るため、Vercel の画像最適化・
- *   ブラウザのキャッシュが利用者をまたいで効く。バケットは非公開のまま
- * - 保存のキーは「バケット内のパス＋保存済み URL の ?t=」。写真を差し替えると ?t= が変わり、別のキー（新しい URL）になる
+ * - 署名URLはサーバー（service_role）が画像ごとに 1 つだけ発行し、avatar_signed_urls テーブルに保存して全員に返す
+ *   （20261025000001_avatar_signed_urls.sql。以前は 20261020000002 の shared_signed_urls）。同じ画像には常に同じ URL が
+ *   返るため、Vercel の画像最適化・ブラウザのキャッシュが利用者をまたいで効く。バケットは非公開のまま
+ * - 保存は「バケット内のパス」ごとに 1 行で、保存済み URL の ?t=（版）も持つ。写真を差し替えると ?t= が新しくなり、
+ *   署名し直した新しい URL で同じ行を上書きする（行が増えないため、古い行の削除は要らない）
  * - 署名URLの有効期限は SHARED_SIGNED_URL_EXPIRES_IN 秒（1 日）。残りが SHARED_SIGNED_URL_REFRESH_MARGIN_MS を
  *   切ったら作り直す。ブラウザはそれまでの間（reuseForMs）だけ同じ URL を使う
  * - ファイルがない（サムネイル未作成など）・見てはいけないパスは「ない」として返し、MISSING_REUSE_MS の間は問い合わせない
@@ -28,10 +29,10 @@ export const SHARED_SIGNED_URL_BUCKET = "avatars";
 const AVATARS_PUBLIC_PATH_PATTERN =
   /\/storage\/v1\/object\/public\/avatars\/([^?#]+)(?:\?([^#]*))?/;
 
-/** 保存済み URL（avatars の public URL 形式 + ?t=）から、署名するパスと保存のキーを求める。avatars 以外は null */
+/** 保存済み URL（avatars の public URL 形式 + ?t=）から、署名するパスと版（?t= の値。なければ空文字）を求める。avatars 以外は null */
 export function toAvatarCacheKey(
   storedUrl: string
-): { path: string; cacheKey: string } | null {
+): { path: string; version: string } | null {
   const match = storedUrl.match(AVATARS_PUBLIC_PATH_PATTERN);
   if (!match) return null;
   const [, path, query] = match;
@@ -39,13 +40,31 @@ export function toAvatarCacheKey(
   if (!path.includes("/") || path.startsWith("/") || path.endsWith("/"))
     return null;
   const t = query ? new URLSearchParams(query).get("t") : null;
-  return { path, cacheKey: t ? `${path}?t=${t}` : path };
+  return { path, version: t ?? "" };
 }
 
-/** get_shared_avatar_urls が返す 1 行 */
+/**
+ * 版 candidate が current より新しいか（candidate の写真で署名し直すべきか）。
+ * ?t= は登録時刻のミリ秒（storage.ts）なので数値で比べる。数値でないものは、異なれば新しいとみなす
+ */
+export function isNewerVersion(candidate: string, current: string): boolean {
+  if (candidate === current) return false;
+  if (/^\d+$/.test(candidate) && /^\d+$/.test(current))
+    return BigInt(candidate) > BigInt(current);
+  return true;
+}
+
+/** 2 つの版のうち新しい方 */
+export function newerVersion(a: string, b: string): string {
+  return isNewerVersion(b, a) ? b : a;
+}
+
+/**
+ * get_avatar_signed_urls が返す 1 行。見てはいけないパス（パスのチームの在籍中のメンバーでない）の行は返らない
+ */
 export interface SharedSignedUrlRow {
-  cache_key: string;
-  allowed: boolean;
+  path: string;
+  version: string | null;
   signed_url: string | null;
   expires_at: string | null;
   has_entry: boolean;
@@ -60,13 +79,20 @@ export type SharedSignedUrlDecision =
   /** 新しく署名して保存する */
   | { kind: "sign" };
 
-/** 保存済みの行と現在時刻から、キーごとに「そのまま返す / ない / 署名し直す」を決める */
+/**
+ * 保存済みの行・求められた版・現在時刻から、パスごとに「そのまま返す / ない / 署名し直す」を決める。
+ * row が undefined = 関数が行を返さなかった（見てはいけないパス）。
+ * 保存済みの版の方が新しいときは、そのパスの今のファイル（新しい写真）の URL なのでそのまま使う
+ */
 export function decideSharedSignedUrl(
-  row: SharedSignedUrlRow,
+  row: SharedSignedUrlRow | undefined,
+  requestedVersion: string,
   nowMs: number
 ): SharedSignedUrlDecision {
-  if (!row.allowed) return { kind: "missing", reuseForMs: MISSING_REUSE_MS };
+  if (!row) return { kind: "missing", reuseForMs: MISSING_REUSE_MS };
   if (!row.has_entry || !row.expires_at) return { kind: "sign" };
+  if (isNewerVersion(requestedVersion, row.version ?? ""))
+    return { kind: "sign" };
   const remaining = new Date(row.expires_at).getTime() - nowMs;
   if (row.signed_url === null) {
     return remaining > 0

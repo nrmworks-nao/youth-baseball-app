@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-10-26 第31弾（Supabase のログ量削減: アバター共有署名URLの API の問い合わせを減らす）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261025000001`〔新しいテーブル・関数。push 前に本番適用済み〕、`20261025000002`〔旧テーブル・関数の削除。新しいコードのデプロイ後に本番適用〕）。
+
+### Changed
+
+- **`POST /api/storage/avatar-urls` の Supabase への問い合わせを減らした**（ADR-0111）。2026-10-24 の edge_logs では、サーバーから `/auth/v1/user` 98・`rpc/get_shared_avatar_urls` 47・`shared_signed_urls` の DELETE 16・POST 16 があった
+  - 本人確認: 保存済みの URL を返すだけのときは `getClaims`（`resolveRequesterForRead`。署名と有効期限の検証で、公開鍵はサーバーのメモリに 10 分キャッシュ）。新しく署名して書き込むときだけ `getUser`（`resolveRequester`）でセッションが今も有効なことを確かめる（ログアウト済みは 401）
+  - 認可: 新しい関数 `get_avatar_signed_urls(p_user_id, p_paths)`（SECURITY INVOKER・`search_path` 固定・service_role だけが実行可）の中で、avatars の storage の SELECT ポリシーと同じ条件（パスの先頭のチームの在籍中のメンバー）を満たすパスの行だけを返す。渡すユーザー ID は検証したトークンの `sub` だけ。条件と返す URL は以前と同じ
+  - 保存先を「パスごとに 1 行」の `avatar_signed_urls` にした（`?t=` は版 `version` として持つ）。写真を差し替えると新しい版で同じ行を上書きするため、古い行の削除が要らず、作り直しは 1 回の upsert だけ（以前は upsert と期限切れの行の DELETE の 2 回）。古い `?t=` の URL で問い合わせた人には、保存済みの新しい写真の URL を返す（版を戻さない）
+  - 旧テーブル `shared_signed_urls`・旧関数 `get_shared_avatar_urls` は `20261025000002` で削除（デプロイ前のコードが使うため、デプロイ後に適用）
+- 画面の表示内容は変えていない（変更前後のビルドで、保護者・監督ともホーム・メンバー・連絡・通知・カレンダーの表示テキストと画像の数が同じ）
+- **リクエスト数**（ローカルの `next start` から本番 DB のテスト用チーム。Playwright の WebKit〔iPhone 15 のエミュレーション〕でログイン → ホームを 3 回開き直し → メンバー → 連絡 → ホーム → メンバー → メンバーを 3 回開き直し。サーバーから Supabase への fetch を数えた）
+
+  | | 保護者 変更前 → 後 | 監督 変更前 → 後 |
+  |------|------|------|
+  | サーバーから Supabase（合計） | 11 → 7 | 11 → 7 |
+  | うち `/auth/v1/user` | 5 → 1（ログイン時の 1 件だけ） | 5 → 1 |
+  | うち署名URLの関数 | 4 → 4 | 4 → 4 |
+  | 署名し直すとき（関数のほか） | getUser・署名・upsert・DELETE の 4 → getUser・署名・upsert の 3 | 同じ |
+
+  ブラウザから Supabase へのリクエスト（95 件）は変わらない。サーバーの公開鍵（JWKS）の取得はサーバーのプロセスごとに 10 分に 1 回加わる。
+
+- 確認（B1 のビルド〔ローカルの `next start`〕に対して）: (1) 別チーム（亀山クラブ）の画像のパスを渡すと URL は返らず missing になる、(2) 署名を改ざんしたトークン・中身（sub）を書き換えたトークン・トークンなしは 401、(3) ログアウト済みのトークンは、新しい URL の発行が必要なとき 401（保存済みの URL を返すだけのときは、RLS と同じ基準で 200）、(4) テスト選手05 の写真を差し替える（同じ画像を同じパスにアップロードし、`card_photo_url` の `?t=` を更新）と新しい URL が返り、古い `?t=` の URL で問い合わせても新しい URL が返る。vitest（全 300 件。`shared-signed-urls.test.ts` を版の比較に合わせて書き換え・追加）・tsc・eslint・`npm run build`
+- 本番のテスト用チームのデータ変更: テスト選手05 の写真を同じ画像で差し替え（`card_photo_url` の `?t=` が変化）
+
+---
+
 ## [Unreleased] - 2026-10-25 第30弾（課題の本文・コメントの URL をリンクにし、スマホでは YouTube アプリで開く）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
