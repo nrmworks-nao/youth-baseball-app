@@ -272,8 +272,9 @@ export default function ScoresheetGrid({
       : formatPositionShort(row.position);
   };
 
-  // イニング一覧
-  const innings = Array.from({ length: totalInnings }, (_, i) => i + 1);
+  // イニング一覧（規定イニングと、プレー記録の最大イニング〔延長回〕の大きいほうまで）
+  const lastInning = plays.reduce((max, p) => Math.max(max, p.inning), totalInnings);
+  const innings = Array.from({ length: lastInning }, (_, i) => i + 1);
 
   // plays をインデックス化: batter_id → inning → PlayByPlay[]（そのイニングの全打席を時系列で保持）
   // 打順が一巡して同じイニングに2打席目が回った場合も表示するため、最初の打席だけに絞らない。

@@ -9,6 +9,7 @@ import type {
   PlayerGameStats,
   ScorebookImage,
 } from "@/types";
+import type { TiebreakMode } from "@/types/scorebook";
 
 /**
  * 取得した試合行の inning_scores を正規化する
@@ -58,7 +59,13 @@ export type GameSummary = Pick<
 export type LiveGameSummary = GameSummary &
   Pick<
     Game,
-    "team_id" | "total_innings" | "live_inning" | "live_half" | "live_balls" | "live_strikes"
+    | "team_id"
+    | "total_innings"
+    | "live_inning"
+    | "live_half"
+    | "live_balls"
+    | "live_strikes"
+    | "tiebreak_mode"
   > & {
     /** 取得境界で normalizeInningScores により正規化済み */
     inning_scores: InningScore[];
@@ -158,6 +165,8 @@ export async function updateGame(
     /** 進行中の打席のボール数（0〜3）・ストライク数（0〜2） */
     live_balls: number;
     live_strikes: number;
+    /** 延長のタイブレーク設定（null はタイブレークなし。延長を選んだときに保存する） */
+    tiebreak_mode: TiebreakMode | null;
   }>
 ) {
   const { data: game, error } = await supabase

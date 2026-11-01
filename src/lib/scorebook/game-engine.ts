@@ -13,6 +13,7 @@ import type {
   PlayDetail,
   Substitution,
   InningHalf,
+  TiebreakMode,
 } from "@/types/scorebook";
 import type { PlayResult, PitchResult } from "@/types/scorebook";
 import type { Game, GameLineup, InningScore } from "@/types/index";
@@ -210,6 +211,7 @@ export function createInitialState(
     totalInnings,
     isHome,
     playNumber: 1,
+    tiebreakMode: null,
   };
 }
 
@@ -1409,11 +1411,83 @@ export function recordSubstitution(
 }
 
 // ============================================================
+// タイブレーク
+// ============================================================
+
+/** タイブレーク設定の表示ラベル */
+export const TIEBREAK_MODE_LABEL: Record<TiebreakMode, string> = {
+  first_second: "1・2塁",
+  first: "1塁",
+};
+
+/** 値が games.tiebreak_mode として正しければそのまま、それ以外（null・未知の値）は null */
+export function toTiebreakMode(value: unknown): TiebreakMode | null {
+  return value === "first" || value === "first_second" ? value : null;
+}
+
+/**
+ * 指定した半イニングがタイブレークの走者を置く半イニングか
+ * （延長回〔規定イニングより後〕の自チームの攻撃で、タイブレーク設定がある）。
+ * 相手の攻撃は走者を追跡していないため対象外（相手の得点は「+1点」で記録する）
+ */
+export function isTiebreakHalf(
+  state: Pick<LiveGameState, "totalInnings" | "isHome" | "tiebreakMode">,
+  inning: number,
+  half: InningHalf
+): boolean {
+  return (
+    state.tiebreakMode !== null &&
+    inning > state.totalInnings &&
+    isTeamBatting(half, state.isHome)
+  );
+}
+
+/**
+ * タイブレークで置く走者（半イニングの先頭打者〔currentBatterIndex〕の打順の前の打者）
+ *
+ * 出場中の打順（選手交代・代走を反映した currentBattingOrder の is_active）で数え、打順は一巡して巡回する。
+ * - first_second: 1塁 = 1つ前の打者、2塁 = 2つ前の打者
+ * - first: 1塁 = 1つ前の打者
+ * 出場中の選手がいなければ走者なし。出場中が1人だけのときは同じ選手を2つの塁に置かない（1塁だけ）
+ */
+export function getTiebreakRunners(
+  state: Pick<LiveGameState, "currentBattingOrder" | "currentBatterIndex">,
+  mode: TiebreakMode
+): RunnerState {
+  const active = state.currentBattingOrder.filter((e) => e.is_active);
+  const n = active.length;
+  if (n === 0) return { ...EMPTY_RUNNERS };
+  const leadoff = ((state.currentBatterIndex % n) + n) % n;
+  const before = (k: number) => active[(((leadoff - k) % n) + n) % n].player_id;
+  return {
+    first: before(1),
+    second: mode === "first_second" && n >= 2 ? before(2) : null,
+    third: null,
+  };
+}
+
+/**
+ * 規定イニングの最終回裏が3アウトで終わり同点で、延長か引き分けかを選ぶ必要があるか
+ *
+ * 判定は規定イニングの最終回だけ（延長回が同点で終わってもそのまま次の回へ進む。延長回を同点のまま
+ * 終える場合はメニューの「試合終了」で確定する）。最終回表の終了時点で同点なら裏へ進むため false
+ */
+export function needsExtraInningDecision(state: LiveGameState): boolean {
+  return (
+    state.outs >= 3 &&
+    state.currentInning === state.totalInnings &&
+    state.currentHalf === "bottom" &&
+    state.scoreTeam === state.scoreOpponent
+  );
+}
+
+// ============================================================
 // advanceInning
 // ============================================================
 
 /**
  * イニングを進める
+ * 次の半イニングが延長回の自チームの攻撃で、タイブレーク設定があれば、走者を置いた状態から始める
  */
 export function advanceInning(state: LiveGameState): LiveGameState {
   // 現在のイニングスコアを記録
@@ -1435,6 +1509,11 @@ export function advanceInning(state: LiveGameState): LiveGameState {
 
   // 次のイニング・表裏を計算
   const next = nextHalf(state.currentInning, state.currentHalf);
+  // タイブレークの走者（打順は維持するので、現在の currentBatterIndex が次の半イニングの先頭打者）
+  const runners =
+    state.tiebreakMode !== null && isTiebreakHalf(state, next.inning, next.half)
+      ? getTiebreakRunners(state, state.tiebreakMode)
+      : { ...EMPTY_RUNNERS };
 
   return {
     ...state,
@@ -1444,7 +1523,7 @@ export function advanceInning(state: LiveGameState): LiveGameState {
     balls: 0,
     strikes: 0,
     pitchesThisAtBat: 0,
-    runners: { ...EMPTY_RUNNERS },
+    runners,
     inningScores: newInningScores,
     // currentBatterIndex は維持（続きの打順から）
   };
@@ -1599,6 +1678,7 @@ export type LiveGameSource = Pick<
   | "live_half"
   | "live_balls"
   | "live_strikes"
+  | "tiebreak_mode"
 >;
 
 /**
@@ -1654,6 +1734,8 @@ export function rebuildStateFromPlays(
     isHome
   );
 
+  state = { ...state, tiebreakMode: toTiebreakMode(game.tiebreak_mode) };
+
   // 選手交代を時系列に適用
   for (const sub of subs) {
     state = recordSubstitution(state, sub);
@@ -1688,7 +1770,9 @@ export function rebuildStateFromPlays(
   // 現在位置: 最後のプレーの半イニング。3アウトで終わっていれば次の半イニングへ進める
   // （UI 側の advanceInning は React の状態にしか反映されないため、ここで再適用する）。
   // 3アウトが試合終了条件を満たしている場合は進めず、3アウトのまま復元する
-  // （終了処理が失敗した試合をメニューの「試合終了」で確定し直せるようにする）
+  // （終了処理が失敗した試合をメニューの「試合終了」で確定し直せるようにする）。
+  // 規定最終回裏の3アウト・同点（延長か引き分けかの選択待ち）も進めず3アウトのまま復元する
+  // （延長を選んだ後なら live_inning / live_half が先へ進んでいるため、下の処理でその位置から再開する）
   let position: { inning: number; half: InningHalf } = lastPlay
     ? { inning: lastPlay.inning, half: lastPlay.inning_half }
     : { inning: 1, half: "top" };
@@ -1703,7 +1787,7 @@ export function rebuildStateFromPlays(
       scoreTeam: lastPlay.score_team_after,
       scoreOpponent: lastPlay.score_opponent_after,
     };
-    if (!isGameOver(endedState)) {
+    if (!isGameOver(endedState) && !needsExtraInningDecision(endedState)) {
       position = nextHalf(position.inning, position.half);
       outs = 0;
       runners = { ...EMPTY_RUNNERS };
@@ -1770,6 +1854,20 @@ export function rebuildStateFromPlays(
     if (lastBatterIndex >= 0) {
       currentBatterIndex = (lastBatterIndex + 1) % active.length;
     }
+  }
+
+  // 延長回の自チームの攻撃で、その半イニングにまだプレーが無ければ（攻守交代直後の再開）タイブレークの走者を置く。
+  // プレーがあれば最後のプレーの走者状況（runners_after。1つ目のプレーの runners_before にタイブレークの走者が入っている）を使う
+  if (
+    state.tiebreakMode !== null &&
+    outs < 3 &&
+    isTiebreakHalf(state, position.inning, position.half) &&
+    !plays.some((p) => p.inning === position.inning && p.inning_half === position.half)
+  ) {
+    runners = getTiebreakRunners(
+      { currentBattingOrder: state.currentBattingOrder, currentBatterIndex },
+      state.tiebreakMode
+    );
   }
 
   // 現在の投手は最後のプレーの投手（投手交代後のプレーがあればその投手）。

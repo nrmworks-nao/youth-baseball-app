@@ -1,3 +1,5 @@
+import type { TiebreakMode } from "./scorebook";
+
 // 権限グループ（役割）
 export type PermissionGroup =
   | "director"
@@ -425,6 +427,8 @@ export interface Game {
   /** 進行中の打席のボール数・ストライク数（ライブ入力で投球ごとに更新。20261004000004 で追加） */
   live_balls?: number | null;
   live_strikes?: number | null;
+  /** 延長のタイブレーク設定（null はタイブレークなし。延長を選んだときに保存する。20261101000001 で追加） */
+  tiebreak_mode?: TiebreakMode | null;
   venue?: string;
   game_type: GameType;
   /** 大会名（game_type が tournament のときのみ入力。20260912000001 で追加） */
@@ -508,6 +512,8 @@ export interface PublicGameRow {
   /** 旧形式（オブジェクト）が混在するため unknown。表示前に normalizeInningScores で正規化する */
   inning_scores: unknown;
   total_innings: number | null;
+  /** 延長のタイブレーク設定（null はタイブレークなし。20261101000001 で追加） */
+  tiebreak_mode: TiebreakMode | null;
 }
 
 export interface PublicTeamInfo {

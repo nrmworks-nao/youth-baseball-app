@@ -45,7 +45,7 @@ const PUBLIC_GAME_STATUSES = ["in_progress", "completed"];
  * 試合のメモ・共有トークン・作成者など、公開ページで使わない列は取得しない
  */
 const PUBLIC_GAME_COLUMNS =
-  "id, team_id, opponent_name, game_date, result, score_team, score_opponent, game_type, status, is_home, inning_scores, total_innings";
+  "id, team_id, opponent_name, game_date, result, score_team, score_opponent, game_type, status, is_home, inning_scores, total_innings, tiebreak_mode";
 
 /** チームの公開設定（service role で取得。公開ページ有効の判定に使い、そのままは返さない） */
 interface TeamSettingsRow {
@@ -137,6 +137,7 @@ function toGameRow(g: PublicGameRow): PublicGameRow {
     is_home: g.is_home ?? null,
     inning_scores: g.inning_scores,
     total_innings: g.total_innings ?? null,
+    tiebreak_mode: g.tiebreak_mode ?? null,
   };
 }
 

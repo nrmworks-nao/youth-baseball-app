@@ -146,6 +146,14 @@ export interface LiveInningScore {
 }
 
 // 試合のライブ状態（React state管理用）
+/**
+ * 延長のタイブレーク（走者を置いた状態から始める）の設定（games.tiebreak_mode。20261101000001 で追加）
+ * - first: 1塁に走者を置く
+ * - first_second: 1塁・2塁に走者を置く
+ * null はタイブレークなし
+ */
+export type TiebreakMode = "first" | "first_second";
+
 export interface LiveGameState {
   gameId: string;
   teamId: string;
@@ -174,4 +182,6 @@ export interface LiveGameState {
   totalInnings: number;
   isHome: boolean;
   playNumber: number;
+  /** 延長のタイブレーク設定（null はタイブレークなし。延長回の自チームの攻撃の開始時に走者を置く） */
+  tiebreakMode: TiebreakMode | null;
 }

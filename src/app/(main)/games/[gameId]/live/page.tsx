@@ -38,6 +38,8 @@ import {
   recordOpponentAtBat,
   advanceInning,
   isGameOver,
+  needsExtraInningDecision,
+  TIEBREAK_MODE_LABEL,
   isTeamBatting,
   getCurrentHalfRuns,
   toInningScoreTable,
@@ -96,6 +98,7 @@ import type {
   LiveGameState,
   RunnerAdvance,
   InningHalf,
+  TiebreakMode,
 } from "@/types/scorebook";
 import type { Game, GameResult } from "@/types";
 
@@ -1692,6 +1695,8 @@ export default function LiveScoreBookPage() {
   } | null>(null);
   // 最終回の相手の攻撃終了（＝試合終了）の確認ダイアログ
   const [showEndConfirm, setShowEndConfirm] = useState(false);
+  // 規定最終回裏が同点で終わったときの、延長（タイブレークの有無）か引き分けかの選択ダイアログ
+  const [showExtraInningDialog, setShowExtraInningDialog] = useState(false);
   // 半イニングをまたぐ取消（相手の得点も取り消される）の確認ダイアログ
   const [showUndoConfirm, setShowUndoConfirm] = useState(false);
   // カウント修正モーダル（BSO インジケータのタップで開く）
@@ -1834,6 +1839,8 @@ export default function LiveScoreBookPage() {
           const state = rebuildStateFromPlays(game, lineups, plays, subs);
           setGameState(state);
           setAllPlays(plays);
+          // 規定最終回裏の3アウト・同点のまま中断していれば、延長か引き分けかの選択から再開する
+          if (needsExtraInningDecision(state)) setShowExtraInningDialog(true);
           // 交代で既に入った選手は控えの候補から外す
           const enteredIds = new Set(state.currentBattingOrder.map((e) => e.player_id));
           setBenchPlayers(benchList.filter((p) => !enteredIds.has(p.id)));
@@ -1924,8 +1931,9 @@ export default function LiveScoreBookPage() {
   // ---- 得点欄（games.inning_scores / score_*）・現在位置（live_inning / live_half）・
   //      カウント（live_balls / live_strikes）をライブ状態と同期 ----
   // 相手の攻撃の得点と攻守交代はプレー記録に残らないため、この保存が再開時の唯一の復元元になる
+  // extra: 一緒に保存する列（延長を選んだときのタイブレーク設定）
   const persistLineScore = useCallback(
-    (state: LiveGameState): Promise<void> => {
+    (state: LiveGameState, extra?: { tiebreak_mode: TiebreakMode | null }): Promise<void> => {
       // この保存がカウントも含むため、まだ送っていない投球カウントは送らない
       if (pendingLiveCountRef.current) {
         pendingLiveCountRef.current.superseded = true;
@@ -1939,6 +1947,7 @@ export default function LiveScoreBookPage() {
           live_inning: state.currentInning,
           live_half: state.currentHalf,
           ...toLiveCountColumns(state.balls, state.strikes),
+          ...extra,
         });
       });
     },
@@ -2044,6 +2053,12 @@ export default function LiveScoreBookPage() {
             await handleGameEnd(newState, nextPlays);
             return;
           }
+          // 規定最終回裏が同点で終わった: 次の半イニングへ進めず、延長か引き分けかを選ぶ
+          if (needsExtraInningDecision(newState)) {
+            await persistLineScore(newState).catch(() => {});
+            setShowExtraInningDialog(true);
+            return;
+          }
           const advanced = advanceInning(newState);
           setGameState(advanced);
           // 得点欄の同期失敗はプレー記録から復元できるため画面エラーにしない
@@ -2129,6 +2144,12 @@ export default function LiveScoreBookPage() {
             // （誤操作なら「取消」で戻せる。確定は finishOpponentHalf が行う）
             await persistLineScore(newState).catch(() => {});
             setShowEndConfirm(true);
+            return;
+          }
+          // 規定最終回裏が同点で終わった: 試合終了の確認ではなく、延長か引き分けかの選択を出す
+          if (needsExtraInningDecision(newState)) {
+            await persistLineScore(newState).catch(() => {});
+            setShowExtraInningDialog(true);
             return;
           }
           const advanced = advanceInning(newState);
@@ -2294,6 +2315,11 @@ export default function LiveScoreBookPage() {
         await handleGameEnd(ended);
         return;
       }
+      // 規定最終回裏が同点で終わる: 進めずに延長か引き分けかの選択を出す（選択は handleExtraInningChoice）
+      if (needsExtraInningDecision(ended)) {
+        setShowExtraInningDialog(true);
+        return;
+      }
       const advanced = advanceInning(ended);
       await persistLineScore(advanced);
       setGameState(advanced);
@@ -2311,8 +2337,43 @@ export default function LiveScoreBookPage() {
       setShowEndConfirm(true);
       return;
     }
+    // 規定最終回裏が同点で終わる場合は、延長か引き分けかを選ぶ
+    if (needsExtraInningDecision({ ...gameState, outs: 3 })) {
+      setShowExtraInningDialog(true);
+      return;
+    }
     void finishOpponentHalf();
   }, [gameState, isSaving, finishOpponentHalf]);
+
+  // ---- 規定最終回裏が同点で終わったときの選択（延長〔タイブレークの有無〕・引き分けで試合終了） ----
+  // 延長: 規定+1回表へ進め、タイブレーク設定と現在位置を games に保存する（保存に失敗したら進めずにエラーを出す）。
+  // 延長に入った後は needsExtraInningDecision が false になるため、このダイアログは二度と出ない
+  const handleExtraInningChoice = useCallback(
+    async (choice: "none" | TiebreakMode | "draw") => {
+      setShowExtraInningDialog(false);
+      if (!gameState || isSaving) return;
+      // 相手の攻撃を手動で終える場合（攻守交代ボタン）は 3 アウト未満のため、3 アウトで終わったものとして扱う
+      const ended: LiveGameState = { ...gameState, outs: 3 };
+      if (!needsExtraInningDecision(ended)) return;
+      if (choice === "draw") {
+        // 同点なので結果は引き分け（draw）になる
+        await handleGameEnd(ended);
+        return;
+      }
+      const tiebreakMode = choice === "none" ? null : choice;
+      const advanced = advanceInning({ ...ended, tiebreakMode });
+      setIsSaving(true);
+      try {
+        await persistLineScore(advanced, { tiebreak_mode: tiebreakMode });
+        setGameState(advanced);
+      } catch (err) {
+        setError(`延長の開始を保存できませんでした。再試行してください。${describeSaveError(err)}`);
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [gameState, isSaving, handleGameEnd, persistLineScore]
+  );
 
   // ---- handlePlayResult ----
   const handlePlayResult = useCallback(
@@ -2507,6 +2568,12 @@ export default function LiveScoreBookPage() {
             await handleGameEnd(newState, nextPlays);
             return;
           }
+          // 規定最終回裏が同点で終わった: 次の半イニングへ進めず、延長か引き分けかを選ぶ
+          if (needsExtraInningDecision(newState)) {
+            await persistLineScore(newState).catch(() => {});
+            setShowExtraInningDialog(true);
+            return;
+          }
           const advanced = advanceInning(newState);
           setGameState(advanced);
           await persistLineScore(advanced).catch(() => {});
@@ -2617,6 +2684,12 @@ export default function LiveScoreBookPage() {
         if (newState.outs >= 3) {
           if (isGameOver(newState)) {
             await handleGameEnd(newState, nextPlays);
+            return;
+          }
+          // 規定最終回裏が同点で終わった: 次の半イニングへ進めず、延長か引き分けかを選ぶ
+          if (needsExtraInningDecision(newState)) {
+            await persistLineScore(newState).catch(() => {});
+            setShowExtraInningDialog(true);
             return;
           }
           const advanced = advanceInning(newState);
@@ -2899,6 +2972,15 @@ export default function LiveScoreBookPage() {
   const halfRuns = getCurrentHalfRuns(gameState);
   // 相手の攻撃が終わると試合終了になる局面（最終回で後攻がリード等）
   const willEndGame = !teamBatting && isGameOver({ ...gameState, outs: 3 });
+  // 規定最終回裏が3アウト・同点で終わり、延長か引き分けかの選択待ち
+  const extraDecisionPending = needsExtraInningDecision(gameState);
+  // 相手の攻撃が終わると規定最終回裏が同点で終わる局面（攻守交代ボタンで延長・引き分けの選択を出す）
+  const endsRegulationTied = !teamBatting && needsExtraInningDecision({ ...gameState, outs: 3 });
+  // タイブレークで延長に入っている（延長回の表示に添える）
+  const tiebreakLabel =
+    gameState.tiebreakMode !== null && gameState.currentInning > gameState.totalInnings
+      ? `タイブレーク（${TIEBREAK_MODE_LABEL[gameState.tiebreakMode]}）`
+      : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 pb-20">
@@ -2906,9 +2988,16 @@ export default function LiveScoreBookPage() {
       <header className="sticky top-0 z-10 border-b border-gray-200 bg-white px-3 py-2">
         {/* イニング・スコア行 */}
         <div className="flex items-center justify-between gap-2">
-          <span className="shrink-0 text-sm font-bold text-gray-900">
-            {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
-          </span>
+          <div className="flex shrink-0 flex-col">
+            <span className="text-sm font-bold text-gray-900">
+              {gameState.currentInning}回{INNING_HALF_LABEL[gameState.currentHalf]}
+            </span>
+            {tiebreakLabel && (
+              <span className="text-[10px] font-bold leading-tight text-purple-700">
+                {tiebreakLabel}
+              </span>
+            )}
+          </div>
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 text-sm font-medium text-gray-600">自チーム</span>
             <span className="shrink-0 text-2xl font-bold text-gray-900">{gameState.scoreTeam}</span>
@@ -2992,7 +3081,13 @@ export default function LiveScoreBookPage() {
             )}
             {gameState.outs >= 3 && (
               <p className="mt-2 text-xs text-red-600">
-                3アウトです。{willEndGame ? "「試合終了（結果を確定）」" : "「攻守交代」"}を押してください
+                3アウトです。
+                {willEndGame
+                  ? "「試合終了（結果を確定）」"
+                  : endsRegulationTied
+                    ? "「延長・引き分けを選ぶ」"
+                    : "「攻守交代」"}
+                を押してください
               </p>
             )}
           </div>
@@ -3171,7 +3266,9 @@ export default function LiveScoreBookPage() {
           >
             {willEndGame
               ? "試合終了（結果を確定）"
-              : `攻守交代（${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}終了）`}
+              : endsRegulationTied
+                ? `${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}終了（延長・引き分けを選ぶ）`
+                : `攻守交代（${gameState.currentInning}回${INNING_HALF_LABEL[gameState.currentHalf]}終了）`}
           </Button>
         </div>
       )}
@@ -3238,8 +3335,30 @@ export default function LiveScoreBookPage() {
         </div>
       )}
 
+      {/* ===== 延長・引き分けの選択待ち（自チームの攻撃で規定最終回裏が同点のまま3アウト） ===== */}
+      {teamBatting && extraDecisionPending && (
+        <div className="flex-1 p-3">
+          <div className="rounded-xl border border-purple-200 bg-purple-50 px-4 py-3">
+            <p className="text-sm font-bold text-gray-900">
+              {gameState.currentInning}回裏が終わって {gameState.scoreTeam}-{gameState.scoreOpponent}{" "}
+              の同点です
+            </p>
+            <p className="mt-1 text-xs text-gray-600">
+              延長するか、引き分けで試合を終了するかを選んでください。3アウト目が誤りなら「入力取消」で戻せます。
+            </p>
+            <Button
+              onClick={() => setShowExtraInningDialog(true)}
+              disabled={inputLocked}
+              className="mt-3 min-h-[48px] w-full bg-purple-600 text-white hover:bg-purple-700"
+            >
+              延長・引き分けを選ぶ
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* ===== ボタンパネル（自チームの攻撃中のみ） ===== */}
-      {teamBatting && (
+      {teamBatting && !extraDecisionPending && (
         <div className="flex-1 space-y-3 p-3">
           {/* 投球カウント */}
           <div>
@@ -3682,6 +3801,62 @@ export default function LiveScoreBookPage() {
             >
               試合終了
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 規定最終回裏が同点で終わったときの選択（延長〔タイブレークの有無〕・引き分けで試合終了） */}
+      <AlertDialog
+        open={showExtraInningDialog}
+        onOpenChange={(open) => {
+          if (!open) setShowExtraInningDialog(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>同点です。延長しますか？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {gameState.totalInnings}回裏が終わって {gameState.scoreTeam}-{gameState.scoreOpponent}{" "}
+              の同点です。延長する場合は{gameState.totalInnings + 1}回表から始めます。
+              タイブレークでは、自チームの攻撃の先頭打者の前の打者を塁に置いて始めます。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-2">
+            <Button
+              onClick={() => void handleExtraInningChoice("none")}
+              disabled={isSaving}
+              className="min-h-[48px] w-full bg-green-600 text-white hover:bg-green-700"
+            >
+              延長（タイブレークなし）
+            </Button>
+            <Button
+              onClick={() => void handleExtraInningChoice("first_second")}
+              disabled={isSaving}
+              className="min-h-[48px] w-full bg-purple-600 text-white hover:bg-purple-700"
+            >
+              延長（タイブレーク：1塁・2塁から）
+            </Button>
+            <Button
+              onClick={() => void handleExtraInningChoice("first")}
+              disabled={isSaving}
+              className="min-h-[48px] w-full bg-purple-600 text-white hover:bg-purple-700"
+            >
+              延長（タイブレーク：1塁から）
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleExtraInningChoice("draw")}
+              disabled={isSaving}
+              className="min-h-[48px] w-full"
+            >
+              引き分けで試合終了
+            </Button>
+            <p className="text-xs text-gray-500">
+              引き分けで終了すると、成績を集計して結果を確定します。この操作は取り消せません。
+            </p>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>戻る</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
