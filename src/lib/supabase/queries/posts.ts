@@ -1,6 +1,4 @@
 import { supabase } from "@/lib/supabase/client";
-import { subscribeRealtimeChannel } from "@/lib/supabase/realtime-channel";
-import type { RealtimeHandlers } from "@/lib/utils/realtime-refresh";
 import type { Post, PostPriority, PostCategory } from "@/types";
 import { isAppPost } from "@/lib/utils/post-category";
 
@@ -284,51 +282,16 @@ export const POSTS_READ_UPDATED_EVENT = "posts:read-updated";
 
 /** 既読登録（2回目以降は既存の既読時刻を上書きせず、初回確認時のまま保持する） */
 export async function markAsRead(postId: string, userId: string) {
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("post_read_status")
     .upsert(
       { post_id: postId, user_id: userId, read_at: new Date().toISOString() },
-      { onConflict: "post_id,user_id", ignoreDuplicates: true }
+      { onConflict: "post_id,user_id", ignoreDuplicates: true, count: "exact" }
     );
   if (error) throw error;
+  // 既読済みの連絡を開き直したとき（追加した行が 0）は件数が変わらないため取り直さない（行数が分からないときは取り直す）
+  if (count === 0) return;
   if (typeof window !== "undefined") window.dispatchEvent(new Event(POSTS_READ_UPDATED_EVENT));
-}
-
-/**
- * チームの連絡の追加・削除を Realtime で購読する（未読連絡件数用。ADR-0113）。
- * posts のトリガが private の Broadcast（トピック team-posts:{teamId}、イベント post_changed、中身は操作の種類だけ）を
- * 送る（20261026000001）。参加できるのは realtime.messages のポリシーで、そのチームの在籍中のメンバーだけ
- */
-export function subscribeToTeamPostChanges(
-  teamId: string,
-  handlers: RealtimeHandlers
-): () => void {
-  return subscribeRealtimeChannel(
-    `team-posts:${teamId}`,
-    { private: true },
-    (channel, onChange) => channel.on("broadcast", { event: "post_changed" }, onChange),
-    handlers
-  );
-}
-
-/**
- * 未読連絡件数取得
- *
- * 自分の既読（post_read_status）がないチームの連絡を、件数だけ 1 回の問い合わせで数える
- * （post_read_status を自分の行に絞って左結合し、結合先がないものだけを head + count で数える）。
- * 以前はチームの連絡の ID を全部取得してから既読を照会しており（2 回）、連絡が増えるほど
- * 取得量と URL が大きくなっていた。レイアウトが連絡の追加・削除・既読のたびと 5 分ごと（Realtime が
- * つながっていない間は 60 秒ごと）に呼ぶ（ADR-0113）。
- */
-export async function getUnreadCount(teamId: string, userId: string) {
-  const { count, error } = await supabase
-    .from("posts")
-    .select("id, post_read_status!left(post_id)", { count: "exact", head: true })
-    .eq("team_id", teamId)
-    .eq("post_read_status.user_id", userId)
-    .is("post_read_status", null);
-  if (error) throw error;
-  return count ?? 0;
 }
 
 type ReadStatusRow = { user_id: string; [key: string]: unknown };

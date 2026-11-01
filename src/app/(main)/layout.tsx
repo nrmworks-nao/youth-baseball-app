@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { startRealtimeAwareRefresh } from "@/lib/utils/realtime-refresh";
+import { startVisibilityAwarePolling } from "@/lib/utils/visibility-polling";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TeamTheme } from "@/components/team-theme";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
@@ -34,16 +34,9 @@ import { PushSubscriptionSync } from "@/components/push-subscription-sync";
 import { INTER_TEAM_PERMISSION_GROUPS, usePermission } from "@/hooks/usePermission";
 import { ACCOUNTING_MANAGER_GROUPS, getRoleLabel } from "@/lib/utils/roles";
 import type { PermissionGroup } from "@/types";
-import {
-  getUnreadCount,
-  POSTS_READ_UPDATED_EVENT,
-  subscribeToTeamPostChanges,
-} from "@/lib/supabase/queries/posts";
-import {
-  getUnreadNotificationCount,
-  NOTIFICATIONS_UPDATED_EVENT,
-  subscribeToMyNotificationChanges,
-} from "@/lib/supabase/queries/notifications";
+import { POSTS_READ_UPDATED_EVENT } from "@/lib/supabase/queries/posts";
+import { NOTIFICATIONS_UPDATED_EVENT } from "@/lib/supabase/queries/notifications";
+import { getUnreadCounts, type UnreadCounts } from "@/lib/supabase/queries/unread-counts";
 import { supabase } from "@/lib/supabase/client";
 import { getMyProfile, MY_PROFILE_UPDATED_EVENT } from "@/lib/supabase/my-data";
 import { UnreadPostCountContext } from "@/hooks/useUnreadPostCount";
@@ -53,6 +46,9 @@ import {
   isMembershipStateRow,
   resolveMembershipDestination,
 } from "@/lib/utils/invite-membership";
+
+/** 表示中のタブで未読件数を取り直す間隔 */
+const UNREAD_COUNTS_POLL_INTERVAL_MS = 60_000;
 
 const TAB_ITEMS = [
   {
@@ -463,78 +459,56 @@ function TeamBrandingHeader({
   );
 }
 
-function useUnreadPostCount() {
-  const { currentTeam } = useCurrentTeam();
+/**
+ * ヘッダーのベル（未読通知）と連絡タブ（未読連絡）の件数（ADR-0113）。
+ *
+ * 2 つの件数を get_unread_counts の 1 回で取得する。取得するのは、ページの読み込み、アプリに戻ったとき、
+ * 自分が既読にした直後（notifications:updated / posts:read-updated。1 回の既読で 1 回）、
+ * タブが表示されている間の 60 秒ごと（非表示の間は止める）。
+ * 通知の件数はユーザー、連絡の件数はチーム・ユーザーとペアで持ち、変わったら前の件数を出さない
+ */
+function useUnreadCounts() {
+  const { currentTeam, isLoading: teamLoading } = useCurrentTeam();
   const { userId } = useAuthUser();
-  // 件数はチーム・ユーザーとペアで持ち、チームやユーザーが変わったら前の件数を出さない
-  const [countState, setCountState] = useState<{ key: string; count: number } | null>(null);
-  const key = currentTeam && userId ? `${currentTeam.id}:${userId}` : null;
+  const [countState, setCountState] = useState<{
+    userId: string;
+    teamId: string | null;
+    counts: UnreadCounts;
+  } | null>(null);
+  const teamId = currentTeam?.id ?? null;
 
   useEffect(() => {
-    if (!currentTeam || !userId) return;
+    // チームの読み込み中は待つ（チームが決まる前と後で 2 回取得しない）
+    if (!userId || teamLoading) return;
     let cancelled = false;
-    const fetchKey = `${currentTeam.id}:${userId}`;
+    // 後から始めた取得の結果だけを使う（先に始めた取得の応答が後から届いても古い件数に戻さない）
+    let latestRequest = 0;
 
-    async function fetch() {
+    async function fetchCounts() {
+      const request = ++latestRequest;
       try {
-        const c = await getUnreadCount(currentTeam!.id, userId!);
-        if (!cancelled) setCountState({ key: fetchKey, count: c });
+        const counts = await getUnreadCounts(teamId);
+        if (!cancelled && request === latestRequest) setCountState({ userId: userId!, teamId, counts });
       } catch {
-        // ignore
+        // ignore（次の取得で取り直す）
       }
     }
-    // チームの連絡の追加・削除を Realtime で受けて取り直す（まとめて 1 回）。念のため 5 分ごと、
-    // Realtime がつながっていない間は 60 秒ごとに取得する。タブが非表示の間は購読をやめ、
-    // 表示に戻ったら 1 回取得してから購読し直す（ADR-0113）
-    const teamId = currentTeam.id;
-    const stopRefresh = startRealtimeAwareRefresh(fetch, (handlers) =>
-      subscribeToTeamPostChanges(teamId, handlers)
-    );
-    // 自分が連絡を読んだら（既読が変わったら）すぐ取り直す
-    window.addEventListener(POSTS_READ_UPDATED_EVENT, fetch);
+    const stopPolling = startVisibilityAwarePolling(fetchCounts, UNREAD_COUNTS_POLL_INTERVAL_MS);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCounts);
+    window.addEventListener(POSTS_READ_UPDATED_EVENT, fetchCounts);
     return () => {
       cancelled = true;
-      stopRefresh();
-      window.removeEventListener(POSTS_READ_UPDATED_EVENT, fetch);
+      stopPolling();
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCounts);
+      window.removeEventListener(POSTS_READ_UPDATED_EVENT, fetchCounts);
     };
-  }, [currentTeam, userId]);
+  }, [teamId, teamLoading, userId]);
 
-  return key && countState?.key === key ? countState.count : 0;
-}
-
-function useUnreadNotificationCount() {
-  const { userId } = useAuthUser();
-  const [countState, setCountState] = useState<{ userId: string; count: number } | null>(null);
-
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-
-    async function fetchCount() {
-      try {
-        const c = await getUnreadNotificationCount(userId!);
-        if (!cancelled) setCountState({ userId: userId!, count: c });
-      } catch {
-        // ignore
-      }
-    }
-    // 自分の通知の追加・更新を Realtime で受けて取り直す（まとめて 1 回）。念のため 5 分ごと、
-    // Realtime がつながっていない間は 60 秒ごとに取得する。タブが非表示の間は購読をやめ、
-    // 表示に戻ったら 1 回取得してから購読し直す（ADR-0113）
-    const currentUserId = userId;
-    const stopRefresh = startRealtimeAwareRefresh(fetchCount, (handlers) =>
-      subscribeToMyNotificationChanges(currentUserId, handlers)
-    );
-    // 既読化に成功したら Realtime を待たずに件数を取り直す
-    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
-    return () => {
-      cancelled = true;
-      stopRefresh();
-      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, fetchCount);
-    };
-  }, [userId]);
-
-  return userId && countState?.userId === userId ? countState.count : 0;
+  const sameUser = !!userId && countState?.userId === userId;
+  return {
+    notifications: sameUser ? countState.counts.notifications : 0,
+    posts: sameUser && !!teamId && countState.teamId === teamId ? countState.counts.posts : 0,
+  };
 }
 
 /**
@@ -590,8 +564,7 @@ export default function MainLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const unreadPostCount = useUnreadPostCount();
-  const unreadNotificationCount = useUnreadNotificationCount();
+  const { notifications: unreadNotificationCount, posts: unreadPostCount } = useUnreadCounts();
   const { isLoading: guardLoading, hasTeam, currentMembership } = useTeamMembershipGuard();
   const userLabel = useCurrentUserDisplay(currentMembership);
   const isAdminUser = currentMembership?.is_admin ?? false;

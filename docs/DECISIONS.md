@@ -3951,8 +3951,8 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 
 ## ADR-0113: ヘッダーの未読件数は Supabase Realtime の変更通知で取り直す（通知は postgres_changes、連絡は DB トリガからの private Broadcast）
 
-- **ステータス**: Accepted
-- **日付**: 2026-10-26
+- **ステータス**: Superseded（2026-11-02 改訂。Realtime をやめ、`get_unread_counts` の 1 回の取得に置き換えた。下の「改訂（2026-11-02）」を参照）
+- **日付**: 2026-10-26（改訂 2026-11-02）
 
 ### コンテキスト
 
@@ -3974,9 +3974,33 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 - **デメリット**: (a) ページを読み込むたびに Realtime の WebSocket の接続が 1 件加わる（巡回 7 回の読み込みで 95 → 102）。1 回の表示が 30 秒を超えると全体では少なくなる。(b) 通知の削除は購読しないため、通知が削除されたときのベルは次の取得（5 分以内）まで減らない（通知を消す画面はない）。(c) `realtime.messages` のパーティションは Realtime が作るため、長く使われていなかった直後の最初の購読は失敗することがある（その間は 60 秒ごとの取得で補い、Realtime が作った後はつながる）。(d) 連絡の追加・削除のたびに realtime.messages に 1 行入る（Realtime が数日で消す）。
 - **代替案**: (a) posts も postgres_changes で購読する案は、DELETE が他チームにも届くため採らなかった。INSERT だけ postgres_changes にして削除をポーリングに残す案は、削除の反映が遅れるうえ仕組みが 2 つになるため採らなかった。(b) 通知も Broadcast にする案は、publication に入れるだけで RLS がそのまま効く postgres_changes の方が単純なため採らなかった。
 
+### 改訂（2026-11-02）: Realtime をやめ、未読件数を get_unread_counts の 1 回で取得する
+
+#### 置き換えた理由（Realtime のテナントの起動と停止によるログの増加）
+
+- Realtime 化の後、Supabase のログはかえって増えた（1 日の合計 10/24 の 3,259 件 → 10/31 の 4,426 件・11/1 は 17 時までで 4,689 件）。10/31 に Realtime のために増えた分は約 800 件（realtime_logs 451・postgres_logs の増分 約 220・WebSocket 123）。
+- 主な原因は Supabase 側の動きで、アプリの接続の仕方では減らせなかった。
+  - **テナントの起動と停止**: 接続中のユーザーが 0 人になると、Realtime のテナントは起動から最短約 10 分で止まり（その後は約 1 分ごとに確認）、次に誰かが接続するとまた起動する。利用者が少なく使う時間の間があくため、1 日に 18〜31 回起動していた（11/1 の起動のきっかけはページの読み込み 10 回・アプリに戻ったとき 7 回）。起動・停止 1 回で realtime_logs 約 16 件（GetTenant・ReconcileMigrations・Create replication slot・Starting stream など起動側 12 件、停止側 4 件）と postgres_logs 約 5 件（starting logical decoding・consistent point・unexpected EOF on standby connection）。ほかに Janitor（realtime.messages のパーティション作成）が 1 日約 54 件。
+  - **checkpoint**: テナントが起動している間（レプリケーションスロットがある間）は 5 分ごとの checkpoint が毎回ログに出る（10/31 は起動時間の合計 約 493 分で 99 回・199 行）。Realtime 化の前は書き込みがあった時間帯だけ（1 日 28〜56 回）。
+  - iOS・LINE はバックグラウンドで接続を切るため、つなぎ続けて起動回数を減らすこともできない（つなぎ続ければ起動時間が延び、checkpoint が増える）。
+- 未読件数の取得も思ったほど減らなかった。Realtime で減らせるのは表示中の 60 秒ごとの取得だけで（10/24 で種類ごとに約 60 件/日）、取得の約 8 割はページの読み込みとアプリに戻ったときだった（10/31 の HEAD notifications 151 件のうち 63・62 件。60 秒ごと 0 件）。購読の失敗で 60 秒ごとに戻ったのは 1 日 0〜7 回で、原因ではなかった。WebSocket はページの読み込みとアプリに戻るたびに 1 件（非表示でチャンネルを全部外すと realtime-js が切断する）。
+- 既読にした直後は、アプリ内のイベントでの取り直しと、Realtime の UPDATE を受けた 3 秒後の取り直しで 2 回取得していた。
+
+#### 決定
+
+1. **未読通知件数と未読連絡件数を 1 つの関数で返す**: `get_unread_counts(p_team_id uuid) RETURNS jsonb`（`20261102000001`。SECURITY INVOKER・`search_path = public`・anon からは実行できない）。数え方は以前の 2 つの HEAD と同じ（通知は自分の `is_read = false`、連絡は今のチームの連絡のうち自分の `post_read_status` がないもの）。他人の通知・他チームの連絡は RLS で数えられない。
+2. **取得するとき**: ページの読み込み、アプリに戻ったとき、自分が既読にした直後（`notifications:updated` / `posts:read-updated`。1 回の既読で 1 回）、タブが表示されている間の 60 秒ごと（`startVisibilityAwarePolling`。非表示の間は止める）。チームの読み込みが終わってから取得し、後から始めた取得の結果だけを使う。
+3. **Realtime の仕組みはすべて外す**: クライアントの購読・接続・5 分ごとの取得・SUBSCRIBED でないときの 60 秒ごとへの切り替え（`realtime-refresh.ts`・`realtime-channel.ts`・`subscribeToMyNotificationChanges`・`subscribeToTeamPostChanges`）を削除。DB の posts のトリガ・トリガ関数・realtime.messages のポリシー・publication への notifications の追加は `20261102000002` で削除（旧デプロイのブラウザの購読が止まってから本番適用）。Realtime はほかの機能でも使っていない。
+
+#### 結果
+
+- **メリット**: Realtime のログ（テナントの起動・停止、Janitor）と起動中の checkpoint がなくなり、WebSocket の接続もなくなる。見積もりは 10/31 並みの利用で Realtime 方式 約 1,090 件/日 → 約 170〜190 件/日（未読の取得だけ。postgres_logs は Realtime 化の前の水準に戻る）。未読の取得は 1 回 2 リクエストから 1 リクエストになる。既読にした直後の取得は 1 回になる。
+- **デメリット**: 表示中の未読件数の更新は最大 60 秒になる（10/26 より前と同じ。ユーザー了承済み）。ホームを表示したままにするとリクエストは Realtime 方式より多い（10 分で 4 → 10。ただし Realtime のログがなくなる分の方が大きい）。
+- **代替案**: (a) Realtime を残して既読の直後の二重取得だけ直す案は、減るのが 1 日 20〜40 件で、テナントの固定費が残るため採らなかった。(b) 短い訪問では接続しない案は、最初の 1 分の更新が遅くなるうえ起動の 3〜4 割しか減らない見込みで、固定費が残るため採らなかった。
+
 ### 関連
 
-- CHANGELOG 2026-10-12 第22弾（表示中のタブだけのポーリング `startVisibilityAwarePolling`）、CHANGELOG 2026-10-26 第33弾
+- CHANGELOG 2026-10-12 第22弾（表示中のタブだけのポーリング `startVisibilityAwarePolling`）、CHANGELOG 2026-10-26 第33弾、CHANGELOG 2026-11-02 第38弾（Realtime をやめた）
 
 ---
 

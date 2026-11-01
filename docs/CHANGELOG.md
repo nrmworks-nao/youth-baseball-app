@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-11-02 第38弾（ヘッダーの未読件数の Realtime をやめ、1 回の RPC で取得する）
+
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261102000001` は push 前に本番 DB へ適用済み。`20261102000002` は新しいコードのデプロイ後、Realtime の接続が止まったことを確かめてから本番に適用する）。ADR-0113 改訂。
+
+### Changed
+
+- **未読通知件数と未読連絡件数を DB 関数 `get_unread_counts` の 1 回で取得するようにした**（F-NOTIF-003・F-COM-003）。以前は HEAD `notifications` と HEAD `posts` の 2 リクエスト
+  - `get_unread_counts(p_team_id uuid) RETURNS jsonb`（`supabase/migrations/20261102000001_get_unread_counts.sql`。SECURITY INVOKER・`search_path = public`・anon は実行不可）。数え方は以前の 2 つの HEAD と同じ（通知は自分の `is_read = false`、連絡は今のチームの連絡のうち自分の `post_read_status` がないもの）。他人の通知・他チームの連絡は RLS で数えられない
+  - 取得するのは、ページの読み込み、アプリに戻ったとき、自分が既読にした直後、タブが表示されている間の 60 秒ごと（非表示の間は止める）。表示中の件数の更新は最大 60 秒（10/26 より前と同じ）
+  - レイアウトの `useUnreadPostCount`・`useUnreadNotificationCount` を `useUnreadCounts` にまとめた（`src/app/(main)/layout.tsx`、`src/lib/supabase/queries/unread-counts.ts`）。チームの読み込みが終わってから取得し、後から始めた取得の結果だけを使う
+- **既読にした直後の取り直しを 1 回にした**。以前はアプリ内のイベントでの取り直しと Realtime の UPDATE を受けた 3 秒後の取り直しで 2 回だった。あわせて、既読にした行が 0 件のとき（既読済みの連絡を開き直したとき・開いた連絡に未読の通知がないとき・未読がないのに「すべて既読」を押したとき）はイベントを送らない（`markAsRead`・`markPostNotificationsAsRead`・`markAllNotificationsAsRead` が `count: "exact"` で更新した行数を見る。行数が分からないときは送る）
+
+### Removed
+
+- **未読件数の Supabase Realtime をやめた**（第33弾〔2026-10-26〕の取り消し）。Realtime のテナントの起動・停止（1 日 18〜31 回、1 回で realtime_logs 約 16 件・postgres_logs 約 5 件）と起動中の 5 分ごとの checkpoint で、Supabase のログがかえって増えたため（10/31 に Realtime のために増えた分は約 800 件）。詳しくは ADR-0113 の改訂
+  - クライアント: `src/lib/utils/realtime-refresh.ts`（と単体テスト）・`src/lib/supabase/realtime-channel.ts`・`subscribeToMyNotificationChanges`・`subscribeToTeamPostChanges`・`getUnreadCount`・`getUnreadNotificationCount` を削除。Realtime はほかの機能でも使っておらず、WebSocket の接続はしない
+  - DB: `supabase/migrations/20261102000002_drop_unread_counts_realtime.sql` で posts のトリガ `posts_broadcast_change`・関数 `broadcast_team_post_change`・`realtime.messages` のポリシー `team_posts_broadcast_read_active_member` を削除し、publication `supabase_realtime` から `notifications` を外す。notifications・posts・post_read_status の RLS は変更なし
+
+### Notes
+
+- リクエスト数（ローカル next start → 本番 DB のテスト用チーム、Playwright Chromium。保護者・監督とも同じ。連絡詳細の全体だけ、監督は既読者一覧の分が多い）。全体 / うち未読件数の取得 / WebSocket
+
+  | 場面 | 変更前（Realtime） | 変更後（RPC） |
+  |---|---|---|
+  | ログイン | 5 / 2 / 1 | 4 / 1 / 0 |
+  | ホームを 10 分表示 | 4 / 4 / 0 | 10 / 10 / 0 |
+  | 画面を 5 回移動 | 10 / 0 / 0 | 10 / 0 / 0 |
+  | 非表示 60 秒・表示 30 秒を 3 回 | 6 / 6 / 3 | 3 / 3 / 0 |
+  | 通知を「すべて既読」 | 3 / 2 / 0 | 2 / 1 / 0 |
+  | 未読の連絡を開く（保護者 / 監督） | 8 / 2 / 0、11 / 2 / 0 | 7 / 1 / 0、10 / 1 / 0 |
+  | 既読の連絡を開き直す（保護者 / 監督） | 8 / 2 / 0、11 / 2 / 0 | 6 / 0 / 0、9 / 0 / 0 |
+
+- 保護者の画面を開いたまま、監督が Supabase API で連絡と保護者宛ての通知を作成すると、52 秒後にベル（0 → 1 件）と連絡タブ（3 → 4）が更新された
+- 本番 DB の RLS の確認（`set role authenticated` と JWT の sub で再現）: `get_unread_counts` の件数は以前の 2 つの HEAD と同じ（保護者: 通知 2・連絡 1、監督: 通知 1・連絡 0）。他チーム（連絡 13 件）を渡すと連絡は 0、他人の未読通知（1,403 件）は数えない。anon は `permission denied for function get_unread_counts`
+- 本番の 1 日あたりの見積もり（10/31 並みの利用）: Realtime 方式 約 1,090 件 → 約 170〜190 件（未読の取得だけ。realtime_logs は 0、postgres_logs は Realtime 化の前の水準に戻る）。デプロイ 24 時間後にユーザーが確認する
+- テスト `src/lib/supabase/queries/unread-counts.test.ts`（5 件）・`src/lib/supabase/queries/read-events.test.ts`（5 件）を追加し、`realtime-refresh.test.ts` を削除。テスト（346 件）・lint・型チェック・build とも成功
+
+---
+
 ## [Unreleased] - 2026-11-01 第37弾（ライブ入力の延長・引き分けの選択とタイブレーク）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261101000001`・`20261101000002`。push 前に本番 DB へ適用済み）。

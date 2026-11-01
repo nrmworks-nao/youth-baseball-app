@@ -1,6 +1,4 @@
 import { supabase } from "@/lib/supabase/client";
-import { subscribeRealtimeChannel } from "@/lib/supabase/realtime-channel";
-import type { RealtimeHandlers } from "@/lib/utils/realtime-refresh";
 import type { AppNotification, TeamLineConfig } from "@/types";
 
 // === 通知 ===
@@ -8,9 +6,14 @@ import type { AppNotification, TeamLineConfig } from "@/types";
 /** 通知の既読状態が変わったことを知らせるイベント名（ヘッダーのベルの件数を即時更新する） */
 export const NOTIFICATIONS_UPDATED_EVENT = "notifications:updated";
 
-/** 既読状態の更新成功を通知する（サーバー実行時は何もしない） */
-function dispatchNotificationsUpdated() {
+/**
+ * 既読状態の更新成功を通知する（サーバー実行時は何もしない）。
+ * 更新した行数が 0 と分かっているとき（既読済み・対象なし）は件数が変わらないため送らない
+ * （ヘッダーの件数を取り直さない。行数が分からないときは送る）
+ */
+function dispatchNotificationsUpdated(changedCount: number | null = null) {
   if (typeof window === "undefined") return;
+  if (changedCount === 0) return;
   window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
 }
 
@@ -26,38 +29,6 @@ export async function getNotifications(userId: string, limit = 50) {
   return data as AppNotification[];
 }
 
-/** 未読通知数取得 */
-export async function getUnreadNotificationCount(userId: string) {
-  const { count, error } = await supabase
-    .from("notifications")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("is_read", false);
-  if (error) throw error;
-  return count ?? 0;
-}
-
-/**
- * 自分の通知の追加・更新（既読など）を Realtime で購読する（ヘッダーの未読通知件数用。ADR-0113）。
- * notifications は publication supabase_realtime に入っており（20261026000001）、Realtime は購読者ごとに
- * RLS（user_id = auth.uid()）を確かめてから届けるため、他人の通知の変更は届かない
- */
-export function subscribeToMyNotificationChanges(
-  userId: string,
-  handlers: RealtimeHandlers
-): () => void {
-  const filter = `user_id=eq.${userId}`;
-  return subscribeRealtimeChannel(
-    `unread-notifications:${userId}`,
-    {},
-    (channel, onChange) =>
-      channel
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter }, onChange)
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter }, onChange),
-    handlers
-  );
-}
-
 /** 通知を既読にする */
 export async function markNotificationAsRead(notificationId: string) {
   const { error } = await supabase
@@ -70,13 +41,13 @@ export async function markNotificationAsRead(notificationId: string) {
 
 /** 全通知を既読にする */
 export async function markAllNotificationsAsRead(userId: string) {
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("notifications")
-    .update({ is_read: true, read_at: new Date().toISOString() })
+    .update({ is_read: true, read_at: new Date().toISOString() }, { count: "exact" })
     .eq("user_id", userId)
     .eq("is_read", false);
   if (error) throw error;
-  dispatchNotificationsUpdated();
+  dispatchNotificationsUpdated(count);
 }
 
 /**
@@ -84,16 +55,17 @@ export async function markAllNotificationsAsRead(userId: string) {
  * reference_id で特定できない既存通知も拾えるよう、link（/posts/{postId}）でも突き合わせる
  */
 export async function markPostNotificationsAsRead(userId: string, postId: string) {
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("notifications")
-    .update({ is_read: true, read_at: new Date().toISOString() })
+    .update({ is_read: true, read_at: new Date().toISOString() }, { count: "exact" })
     .eq("user_id", userId)
     .eq("is_read", false)
     .eq("notification_type", "post")
     // link 値は "/" を含むためダブルクォートで囲む
     .or(`reference_id.eq.${postId},link.eq."/posts/${postId}"`);
   if (error) throw error;
-  dispatchNotificationsUpdated();
+  // 未読の通知がなかった（ほとんどの場合）ときは件数を取り直さない
+  dispatchNotificationsUpdated(count);
 }
 
 /** 通知作成 */
