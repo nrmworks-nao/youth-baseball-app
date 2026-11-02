@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] - 2026-11-02 第38弾（ヘッダーの未読件数の Realtime をやめ、1 回の RPC で取得する）
 
-> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261102000001` は push 前に本番 DB へ適用済み。`20261102000002` は新しいコードのデプロイ後、Realtime の接続が止まったことを確かめてから本番に適用する）。ADR-0113 改訂。
+> `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261102000001` は push 前に本番 DB へ適用済み。`20261102000002` は新しいコードのデプロイ後、旧コードの Realtime の接続が止まったことを確かめてから本番に適用済み）。ADR-0113 改訂。
 
 ### Changed
 
@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 保護者の画面を開いたまま、監督が Supabase API で連絡と保護者宛ての通知を作成すると、52 秒後にベル（0 → 1 件）と連絡タブ（3 → 4）が更新された
 - 本番 DB の RLS の確認（`set role authenticated` と JWT の sub で再現）: `get_unread_counts` の件数は以前の 2 つの HEAD と同じ（保護者: 通知 2・連絡 1、監督: 通知 1・連絡 0）。他チーム（連絡 13 件）を渡すと連絡は 0、他人の未読通知（1,403 件）は数えない。anon は `permission denied for function get_unread_counts`
 - 本番の 1 日あたりの見積もり（10/31 並みの利用）: Realtime 方式 約 1,090 件 → 約 170〜190 件（未読の取得だけ。realtime_logs は 0、postgres_logs は Realtime 化の前の水準に戻る）。デプロイ 24 時間後にユーザーが確認する
+- デプロイ後の本番: 旧コードの WebSocket・HEAD notifications / posts は 2026-11-01 22:48:53Z（UTC）が最後。Realtime のテナントは 22:56:34Z に停止し、realtime.subscription 0 件・レプリケーションスロットなし。50 分止まったことを確かめてから `20261102000002` を適用し、publication は空・realtime.messages のポリシーなし・posts のトリガは `set_updated_at_posts` だけになった。notifications・posts・post_read_status の RLS は変更なし。テスト用チームで連絡を作成・削除しても realtime.messages の行数は 6 → 6（最後の行は削除前の 22:41:58Z のまま）。新しいコードの `get_unread_counts` は表示中のタブから 60 秒ごとに呼ばれている
 - テスト `src/lib/supabase/queries/unread-counts.test.ts`（5 件）・`src/lib/supabase/queries/read-events.test.ts`（5 件）を追加し、`realtime-refresh.test.ts` を削除。テスト（346 件）・lint・型チェック・build とも成功
 
 ---

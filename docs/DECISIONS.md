@@ -3990,7 +3990,7 @@ ADR-0064 の既知の課題のとおり、退団済みの人が同じチーム�
 
 1. **未読通知件数と未読連絡件数を 1 つの関数で返す**: `get_unread_counts(p_team_id uuid) RETURNS jsonb`（`20261102000001`。SECURITY INVOKER・`search_path = public`・anon からは実行できない）。数え方は以前の 2 つの HEAD と同じ（通知は自分の `is_read = false`、連絡は今のチームの連絡のうち自分の `post_read_status` がないもの）。他人の通知・他チームの連絡は RLS で数えられない。
 2. **取得するとき**: ページの読み込み、アプリに戻ったとき、自分が既読にした直後（`notifications:updated` / `posts:read-updated`。1 回の既読で 1 回）、タブが表示されている間の 60 秒ごと（`startVisibilityAwarePolling`。非表示の間は止める）。チームの読み込みが終わってから取得し、後から始めた取得の結果だけを使う。
-3. **Realtime の仕組みはすべて外す**: クライアントの購読・接続・5 分ごとの取得・SUBSCRIBED でないときの 60 秒ごとへの切り替え（`realtime-refresh.ts`・`realtime-channel.ts`・`subscribeToMyNotificationChanges`・`subscribeToTeamPostChanges`）を削除。DB の posts のトリガ・トリガ関数・realtime.messages のポリシー・publication への notifications の追加は `20261102000002` で削除（旧デプロイのブラウザの購読が止まってから本番適用）。Realtime はほかの機能でも使っていない。
+3. **Realtime の仕組みはすべて外す**: クライアントの購読・接続・5 分ごとの取得・SUBSCRIBED でないときの 60 秒ごとへの切り替え（`realtime-refresh.ts`・`realtime-channel.ts`・`subscribeToMyNotificationChanges`・`subscribeToTeamPostChanges`）を削除。DB の posts のトリガ・トリガ関数・realtime.messages のポリシー・publication への notifications の追加は `20261102000002` で削除（旧デプロイのブラウザの購読が止まってから本番適用。2026-11-02 適用済み。適用後は連絡の作成・削除で realtime.messages に書き込まれない）。Realtime はほかの機能でも使っていない。
 
 #### 結果
 
