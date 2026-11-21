@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — アーキテクチャ設計書
 
-> 最終更新: 2026-11-02 第38弾（ヘッダーの未読件数の Realtime をやめ、未読通知・未読連絡を Postgres 関数 `get_unread_counts`〔SECURITY INVOKER〕の 1 回で取得する。ページの読み込み・アプリに戻ったとき・既読にした直後・表示中の 60 秒ごと。Realtime 用のトリガ・ポリシー・publication は `20261102000002` で削除。どちらも本番適用済み。ADR-0113 改訂）
+> 最終更新: 2026-11-21 第39弾（収支台帳のレシート読取り: ブラウザ内の OCR〔Tesseract.js、動的 import〕で読取り枠を自動認識し、枠を修整してから枠ごとに読み取る。明細は `ledger_entry_items`、登録は関数 `create_ledger_entry_with_items`〔SECURITY INVOKER〕、画像は private バケット `receipts`。`20261121000001`、本番適用済み。ADR-0115）
+> 2026-11-02 第38弾（ヘッダーの未読件数の Realtime をやめ、未読通知・未読連絡を Postgres 関数 `get_unread_counts`〔SECURITY INVOKER〕の 1 回で取得する。ページの読み込み・アプリに戻ったとき・既読にした直後・表示中の 60 秒ごと。Realtime 用のトリガ・ポリシー・publication は `20261102000002` で削除。どちらも本番適用済み。ADR-0113 改訂）
 > 2026-10-26 第34弾（一覧の写真のサムネイルを 1 回だけ取得してタブのメモリに blob URL で持つ〔`avatarThumbnailCache`、キーはバケット＋パス＋?t=、上限 300 枚〕。DB 変更なし。ADR-0114）
 > 2026-10-26 第33弾（ヘッダーの未読件数を Supabase Realtime で更新: 通知は postgres_changes〔notifications を publication に追加〕、連絡は posts のトリガからの private Broadcast〔`team-posts:{team_id}`〕。SUBSCRIBED の間は 5 分ごと、それ以外は 60 秒ごとに念のため取得。`20261026000001`、本番適用済み。ADR-0113）
 > 2026-10-26 第32弾（ログイン API: users の本人の行と team_members を `getLoginUserState` の 1 回で取り、行が無いか内容が変わったときだけ users に書き込む。遷移先も同じ読み取りで決める。DB 変更なし。ADR-0112）
@@ -26,6 +27,7 @@
 | 状態管理 | React State + TanStack Query | — | サーバー状態はSupabase直接 |
 | フォーム | React Hook Form + Zod | — | |
 | グラフ | Recharts | ^3.8.1 | レーダーチャート・棒グラフ等 |
+| OCR | Tesseract.js | ^7.0.0 | 収支台帳のレシート読取り（F-ACC-003、ADR-0115）。ブラウザ内で実行（AI API は使わない）。クライアントで動的 import。エンジンと言語データ（jpn / eng）は初回に CDN（jsDelivr）から取得 |
 | DOM の画像化 | html-to-image | ^1.11.13 | マイ選手カードの PNG 化（F-KIDS-001、ADR-0074）。クライアントで動的 import |
 | 認証・DB | Supabase | @supabase/supabase-js ^2.100.1 | PostgreSQL + Auth + Storage |
 | LINE連携 | LINE LIFF SDK | @line/liff ^2.31.2 | ソーシャルログイン + Messaging API |
@@ -161,6 +163,7 @@ youth-baseball-app/
 │   │   │       ├── shop.ts
 │   │   │       ├── teams.ts
 │   │   │       └── users.ts
+│   │   ├── ocr/                 # レシート読取りの OCR（receipt-ocr.ts: Tesseract.js を動的 import し、画像全体の行と位置・指定した範囲の文字列を返す。ADR-0115）
 │   │   ├── gemini/              # Gemini API クライアント・プロンプト
 │   │   │   ├── client.ts        # REST APIクライアント（callGemini・fetchImageAsBase64）
 │   │   │   └── scorebook-prompt.ts # 解析プロンプト・responseSchema定義
@@ -425,7 +428,7 @@ youth-baseball-app/
 クライアントコンポーネント（画像表示箇所）
   → useSignedImageUrl(url) / useSignedImageUrls(urls)（src/hooks/useSignedImageUrl.ts）
     → parseStorageUrl: DB 保存の public URL 形式文字列を {bucket, path} にパース
-      （対象は albums / avatars / scorebooks の3バケットのみ。
+      （対象は albums / avatars / scorebooks / receipts の4バケットのみ。
         対象外バケット（post-images / team-assets）・外部URLは同期的にパススルー）
     → 同じ描画で発生した要求を次のタスクまで集める（src/lib/supabase/signed-url-batch.ts、ADR-0099）
       ※ 行ごとのコンポーネント（参加者リストの PlayerAvatar など）でも人数分の問い合わせにならない
@@ -445,7 +448,7 @@ youth-baseball-app/
             （ファイルがないものは 1 時間覚える。行はパスごとに 1 つなので削除は要らない）
           ← { signed: { 保存済み URL: { url, reuseForMs } }, missing: { 保存済み URL: reuseForMs } }
           ※ 同じ写真には全員に同じ URL → 画像最適化（minimumCacheTTL 1 日）・ブラウザのキャッシュが利用者をまたいで効く
-      → albums / scorebooks: signImageUrls（src/lib/supabase/storage.ts）
+      → albums / scorebooks / receipts: signImageUrls（src/lib/supabase/storage.ts）
         → Supabase Storage createSignedUrls（バケットごとにバッチ署名、有効期限3600秒）
           ※ 署名はクライアントの anon key + セッションで実行され、
             storage.objects の SELECT RLS（在籍チームメンバーのみ）が適用される
@@ -1242,6 +1245,7 @@ DB 側の表記ゆれ解消:
 | `invoice_items` | 請求明細。RLS: SELECT = 会計の5ロール（チーム全体）と請求の対象者本人、INSERT = 会計の5ロール、DELETE = 会計の5ロール（`20260923000003` で追加。請求編集の delete → insert で使う）（`20260923000004` で在籍条件、`20260923000006` で5ロール化）、UPDATE なし（明細の編集は `update_invoice_with_items` 内の置き換えで行う） | Phase 6 |
 | `payments` | 入金記録。RLS: SELECT = 会計の5ロール（チーム全体）と支払者本人、INSERT / UPDATE = 会計の5ロール（`20260923000004` で在籍条件、`20260923000006` で5ロール化。UPDATE は WITH CHECK なし）、DELETE なし | Phase 6 |
 | `ledger_entries` | 収支台帳。入金記録の画面が入金ごとに収入として自動計上する（`payment_id` で紐づけ）。RLS: SELECT / INSERT / UPDATE = 会計の5ロール（`20260923000006` で5ロール化し、在籍条件と `TO authenticated` を追加。UPDATE は WITH CHECK なし）、DELETE なし | Phase 6 |
+| `ledger_entry_items` | 収支台帳の明細（レシートの品名・金額。`ledger_entry_id` / `team_id` / `name` / `amount`〔値引きは負〕/ `sort_order`）。台帳の記入時に関数 `create_ledger_entry_with_items` が台帳と同じトランザクションで登録する。RLS: SELECT / INSERT = 会計の5ロール（在籍中。INSERT は親の台帳と `team_id` が一致することも確認）、UPDATE / DELETE なし（台帳の行の削除で CASCADE） | Phase 6 追加（2026-11-21） |
 | `shop_categories` | 商品カテゴリ。RLS: SELECT = 認証済み全員、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
 | `shop_products` | 商品。RLS: SELECT = 公開中（`is_active = true`）の商品、またはサイト管理者は全商品（`shop_products_select_active_or_site_admin`）、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
 | `shop_product_images` | 商品画像。RLS: SELECT = 認証済み全員、INSERT / UPDATE / DELETE = サイト管理者のみ（`is_site_admin()`、`20260928000003`） | Phase 7 |
@@ -1371,6 +1375,7 @@ DB 側の表記ゆれ解消:
 | `20261026000001_unread_counts_realtime.sql` | ヘッダーの未読件数の Realtime 化（ADR-0113）。`notifications` を publication `supabase_realtime` に追加（追加済みなら何もしない）。関数 `broadcast_team_post_change()`（`LANGUAGE plpgsql SECURITY DEFINER`、`search_path = public`。`realtime.send({op}, 'post_changed', 'team-posts:' || team_id, true)`。EXECUTE は PUBLIC・anon・authenticated から外す）と posts の `AFTER INSERT OR DELETE` トリガ `posts_broadcast_change`。`realtime.messages` の SELECT ポリシー `team_posts_broadcast_read_active_member`（authenticated。`extension = 'broadcast'` かつトピックが `team-posts:{在籍中のチーム}`）。**2026-10-26 に Claude が本番適用（push 前。ロールバック付きトライアル → Management API で適用。schema_migrations には記録なし）**。本番の関数本体はファイルと一致（md5） |
 | `20261102000001_get_unread_counts.sql` | ヘッダーの未読件数をまとめる関数 `get_unread_counts(p_team_id uuid) RETURNS jsonb`（`LANGUAGE sql STABLE SECURITY INVOKER`、`search_path = public`）。`notifications`〔自分の `is_read = false`〕と `posts`〔`p_team_id` の連絡のうち自分の `post_read_status` がないもの。NULL なら 0〕の件数を返す。呼び出した人の RLS がそのまま効く。`anon` からは EXECUTE を取り消し `authenticated` のみ。RLS・テーブルの変更なし。**2026-11-02 に Claude が本番適用（push 前。MCP apply_migration）**。本番の関数本体はファイルと一致（md5）。ADR-0113 |
 | `20261102000002_drop_unread_counts_realtime.sql` | `20261026000001` で追加したものを削除（ADR-0113）: posts のトリガ `posts_broadcast_change`・関数 `broadcast_team_post_change`、`realtime.messages` のポリシー `team_posts_broadcast_read_active_member`、publication `supabase_realtime` の `notifications`（入っていれば外す。それ以前は publication は空）。notifications・posts・post_read_status の RLS は変更なし。旧デプロイのブラウザが購読している間は外さないため、新しいコードのデプロイ後に適用する。**2026-11-02 に Claude が本番適用（第38弾のデプロイ後、旧コードの WebSocket・HEAD notifications / posts が edge_logs で 50 分止まり、Realtime のテナントが停止・realtime.subscription 0 件・レプリケーションスロットなしを確認してから。MCP apply_migration）**。適用後、テスト用チームで連絡を作成・削除しても realtime.messages の行数が変わらないことを確認 |
+| `20261121000001_ledger_receipt_items.sql` | 収支台帳のレシート読取り（ADR-0115）: 明細テーブル `ledger_entry_items`（RLS は SELECT / INSERT を会計の5ロール・在籍条件・`TO authenticated`。UPDATE / DELETE なし）、関数 `create_ledger_entry_with_items(p_team_id, p_entry_type, p_category, p_description, p_amount, p_entry_date, p_receipt_url, p_items jsonb) RETURNS ledger_entries`（`SECURITY INVOKER`・`search_path = pg_catalog, public`・anon は実行不可。台帳 1 件と明細を 1 トランザクションで登録し、`recorded_by` は `auth.uid()` に固定。金額 1 円以上・明細 100 行まで・`p_receipt_url` は自チームの receipts のパスだけを受け付け、業務エラーは P0001 と日本語メッセージ）、private バケット `receipts`（10MB・JPEG / PNG。SELECT / INSERT = 会計の5ロール、DELETE = アップロードした本人が台帳から参照されていない画像だけ）。冪等（`BEGIN` / `COMMIT`）。**本番適用済み（2026-11-21、apply_migration で push 前に適用。適用後に `pg_policies`・バケット・関数の権限を確認し、実在の会計を管理できるメンバーでの登録成功〔明細 2 行・記録者の固定〕、不正な画像 URL・金額 0 の拒否、保護者の登録・閲覧の拒否を確認した〔確認後に強制ロールバック〕）** |
 
 ---
 
@@ -1384,6 +1389,7 @@ DB 側の表記ゆれ解消:
 | `avatars` | private | 選手顔写真（アイコン画像 `avatars/{teamId}/{playerId}.{ext}`、マイ選手カード専用の写真 `avatars/{teamId}/{playerId}-card.jpg`〔常に JPEG に描き直して保存、ADR-0074〕）と、それぞれの一覧用サムネイル `{元のファイル名}-thumb.webp`（長辺 320px。WebP、書き出せないブラウザでは中身が JPEG。2026-10-06 以降の保存分は Cache-Control 1年、ADR-0095） | 表示は署名URL。閲覧は在籍（`is_active = TRUE`）チームメンバーのみ。書き込みは在籍メンバーまたは自分の子（`user_children`）のパスのみ（ADR-0023）。削除は owner または director / coach / vice_president / is_admin |
 | `albums` | private（`20260810000006` 適用後） | アルバム写真 | 表示は署名URL。閲覧・アップロードは在籍チームメンバーのみ。削除は owner または director / publicity / is_admin |
 | `scorebooks` | private（`20260810000006` 適用後） | スコアブック画像 | 表示は署名URL。閲覧は在籍チームメンバーのみ、アップロードは在籍中の director / coach / is_admin（`20260901000002` で is_admin を追加し、UI の `canManageScorebook` と一致させた）。削除は owner または director / coach / is_admin。アップロードは private バケット行きだが、画面側で HEIC を含む形式チェックと `stripExif` を実施 |
+| `receipts` | private（`20261121000001` で作成） | 収支台帳のレシート・領収書画像（`{teamId}/{ランダムなID}.jpg`。10MB まで、JPEG / PNG のみ） | 表示は署名URL。閲覧・アップロードは在籍中の会計の5ロール（director / president / vice_president / treasurer / is_admin）のみ。削除は、アップロードした本人が、台帳（`ledger_entries.receipt_url`）から参照されていない画像に対してだけ（記入に失敗したときの後始末用。記入済みの画像は削除できない）。アップロード前に `stripExif` で EXIF/GPS を除去して JPEG に描き直す（ADR-0115） |
 
 ※ private バケットの画像表示は署名URL方式（有効期限3600秒、クライアントサイド署名・RLS準拠。ADR-0021）。DB の URL カラムは public URL 形式の文字列を「バケット+パスの識別子」として保存する。
 ※ バケット private 化（`20260810000006`）は署名URL対応コードのデプロイ・写真移設後に手動適用する（段階適用手順は ADR-0025 を参照）。
@@ -1483,6 +1489,7 @@ DB 側の表記ゆれ解消:
 | **LINE Messaging API** | グループ通知・Webhook受信 | REST API（サーバーサイド）|
 | **Vercel** | ホスティング・CRON・自動デプロイ | GitHub連携。`vercel.json` の crons で weekly-ranking（毎週月曜）/ monthly-review（毎月1日）を登録 |
 | **Google Gemini API** | スコアブック画像AI解析（gemini-2.5-flash） | REST API直接呼び出し（`src/lib/gemini/client.ts`）、`GEMINI_API_KEY` 使用 |
+| **jsDelivr（CDN）** | レシート読取りの OCR エンジン・言語データの配信（Tesseract.js の既定の取得先） | ブラウザが初回に取得してキャッシュする。レシート画像は送信しない（ADR-0115） |
 | **Google Maps** | イベント場所連携 | 未実装（F-CAL-001拡張） |
 | **楽天/Amazon/Yahoo等 EC** | アフィリエイトリンク | URLリンクのみ（APIなし） |
 

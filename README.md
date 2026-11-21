@@ -21,6 +21,7 @@
 - **バックエンド/DB**: Supabase (PostgreSQL + Auth + Storage)
 - **UI**: shadcn/ui + Tailwind CSS 4
 - **グラフ**: Recharts
+- **OCR**: Tesseract.js（収支台帳のレシート読取り。ブラウザ内で実行）
 - **LINE連携**: LINE LIFF SDK + Messaging API
 - **テスト**: Vitest（`npm test`）
 - **デプロイ**: Vercel

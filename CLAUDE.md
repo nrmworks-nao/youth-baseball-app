@@ -94,6 +94,7 @@
 | 認証・DB | Supabase (PostgreSQL + Auth + Storage) |
 | LINE連携 | LINE LIFF SDK + Messaging API |
 | AI/LLM | Google Gemini API / gemini-2.5-flash（スコアブック解析） |
+| OCR | Tesseract.js（レシート読取り。ブラウザ内で実行し、AI API は使わない） |
 | ホスティング | Vercel |
 | ソース管理 | GitHub |
 
@@ -161,7 +162,7 @@ director / president / vice_president / captain / coach / treasurer / publicity 
 - HTTPS通信必須
 - Supabase RLS を **全テーブルに必須設定**（team_id による行レベルセキュリティ）
 - 保護者は自分の子供のデータのみ閲覧可（`user_children` 経由）
-- 会計データ（fee_settings, invoices, invoice_items, payments, ledger_entries）の書き込みと管理用の閲覧は、在籍中のチーム管理者・監督・会長・副会長・会計のみ（要件定義書 §5.1）
+- 会計データ（fee_settings, invoices, invoice_items, payments, ledger_entries, ledger_entry_items、レシート画像の receipts バケット）の書き込みと管理用の閲覧は、在籍中のチーム管理者・監督・会長・副会長・会計のみ（要件定義書 §5.1）
 - LINE Bot トークンは暗号化してDB保存、サーバーサイドでのみ復号
 - 環境変数は `.env.local`（コミット禁止）
 - APIキーのハードコーディング禁止
