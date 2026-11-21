@@ -1240,6 +1240,19 @@ export interface LedgerEntry {
   recorded_by: string;
   created_at: string;
   updated_at: string;
+  /** 明細（レシートの品名・金額）。一覧取得時に一緒に取得する */
+  ledger_entry_items?: LedgerEntryItem[];
+}
+
+/** 収支台帳の明細（値引きは負の金額） */
+export interface LedgerEntryItem {
+  id: string;
+  ledger_entry_id: string;
+  team_id: string;
+  name: string;
+  amount: number;
+  sort_order: number;
+  created_at: string;
 }
 
 // === ショップ ===

@@ -263,9 +263,10 @@ export async function getLedgerEntries(
 ) {
   let query = supabase
     .from("ledger_entries")
-    .select("*")
+    .select("*, ledger_entry_items(id, ledger_entry_id, team_id, name, amount, sort_order, created_at)")
     .eq("team_id", teamId)
-    .order("entry_date", { ascending: false });
+    .order("entry_date", { ascending: false })
+    .order("sort_order", { referencedTable: "ledger_entry_items", ascending: true });
 
   if (options?.entryType) {
     query = query.eq("entry_type", options.entryType);
@@ -304,6 +305,39 @@ export async function createLedgerEntry(data: {
     .select()
     .single();
   if (error) throw error;
+  return entry as LedgerEntry;
+}
+
+/**
+ * 収支台帳エントリを明細・レシート画像つきで作成する（台帳 1 件と明細を 1 トランザクションで登録する）。
+ * 記録者はサーバー側でログイン中のユーザーに固定される
+ */
+export async function createLedgerEntryWithItems(data: {
+  team_id: string;
+  entry_type: LedgerEntryType;
+  category: string;
+  description: string;
+  amount: number;
+  entry_date: string;
+  receipt_url?: string | null;
+  items?: { name: string; amount: number }[];
+}) {
+  const { data: entry, error } = await supabase.rpc("create_ledger_entry_with_items", {
+    p_team_id: data.team_id,
+    p_entry_type: data.entry_type,
+    p_category: data.category,
+    p_description: data.description,
+    p_amount: data.amount,
+    p_entry_date: data.entry_date,
+    p_receipt_url: data.receipt_url ?? null,
+    p_items: data.items ?? [],
+  });
+  if (error) {
+    // 関数が意図的に投げた業務エラー（P0001）はメッセージが画面にそのまま出せる日本語のため、
+    // Error にして呼び出し側でそのまま表示させる
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
+  }
   return entry as LedgerEntry;
 }
 

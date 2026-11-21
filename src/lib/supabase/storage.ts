@@ -30,7 +30,7 @@ export const SIGNED_URL_EXPIRES_IN = 3600;
  * TODO: post-images（連絡投稿の画像。子供が写る可能性がある）の
  *       private 化は別途検討する。
  */
-const SIGNED_URL_BUCKETS: readonly string[] = ["albums", "avatars", "scorebooks"];
+const SIGNED_URL_BUCKETS: readonly string[] = ["albums", "avatars", "scorebooks", "receipts"];
 
 /**
  * Storage の public URL 形式文字列を {bucket, path} にパースする。
@@ -38,7 +38,7 @@ const SIGNED_URL_BUCKETS: readonly string[] = ["albums", "avatars", "scorebooks"
  * （.../storage/v1/object/public/{bucket}/{path}）の文字列を保存し続け、
  * 表示時に本関数でパースして署名URLへ解決する設計。
  * クエリ文字列（?t= キャッシュバスト等）は除去する。
- * 対象3バケット以外・パース不能（外部URL等）は null を返す。
+ * 対象バケット（albums / avatars / scorebooks / receipts）以外・パース不能（外部URL等）は null を返す。
  */
 export function parseStorageUrl(
   url: string
@@ -469,6 +469,47 @@ export async function fetchImageAsDataUrl(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** レシート画像の保存先バケット（private、パス先頭セグメントは teamId） */
+const RECEIPTS_BUCKET = "receipts";
+
+/**
+ * 収支台帳のレシート画像をアップロードし、ledger_entries.receipt_url に保存する文字列を返す。
+ * 画像は EXIF を除去済みの JPEG を渡すこと（stripExif の結果）。
+ * receipts バケットは private のため、返す public URL 形式の文字列自体では画像を取得できない。
+ * 「バケット+パスの識別子」として保存し、表示側（useSignedImageUrl）が署名URLへ解決する
+ */
+export async function uploadReceiptImage(image: Blob, teamId: string): Promise<string> {
+  if (image.type !== "image/jpeg" && image.type !== "image/png") {
+    throw new Error("JPEG または PNG 形式の画像を選択してください");
+  }
+  const ext = image.type === "image/png" ? "png" : "jpg";
+  // RLS がパス先頭セグメントの teamId で判定するため {teamId}/{ファイル名} 形式
+  const path = `${teamId}/${crypto.randomUUID()}.${ext}`;
+
+  const { error } = await supabase.storage.from(RECEIPTS_BUCKET).upload(path, image, {
+    upsert: false,
+    contentType: image.type,
+  });
+  if (error) throw error;
+
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(RECEIPTS_BUCKET).getPublicUrl(path);
+  return publicUrl;
+}
+
+/**
+ * アップロード済みのレシート画像を削除する（台帳の登録に失敗したときの後始末用）。
+ * 削除できるのは、自分がアップロードした、台帳から参照されていない画像だけ（Storage のポリシー）。
+ * 失敗しても例外は投げない（元の登録エラーを優先して表示するため）
+ */
+export async function removeReceiptImage(receiptUrl: string): Promise<void> {
+  const parsed = parseStorageUrl(receiptUrl);
+  if (!parsed || parsed.bucket !== RECEIPTS_BUCKET) return;
+  const { error } = await supabase.storage.from(RECEIPTS_BUCKET).remove([parsed.path]);
+  if (error) console.error("レシート画像の削除に失敗しました:", error);
 }
 
 /** 選手画像を一時的にアップロード（招待フロー用、playerId未確定時） */

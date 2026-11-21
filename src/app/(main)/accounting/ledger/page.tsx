@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, type ChangeEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Camera, ChevronDown, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,10 +14,31 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getAuthUser } from "@/lib/supabase/my-data";
-import { getLedgerEntries, createLedgerEntry, getMonthlySummary } from "@/lib/supabase/queries/accounting";
+import { LedgerEntryDetail } from "@/components/features/accounting/ledger-entry-detail";
+import type { ReceiptScanResult } from "@/components/features/accounting/receipt-scanner";
+import { getErrorMessage } from "@/lib/supabase/error-handler";
+import {
+  getLedgerEntries,
+  createLedgerEntryWithItems,
+  getMonthlySummary,
+} from "@/lib/supabase/queries/accounting";
+import { removeReceiptImage, uploadReceiptImage } from "@/lib/supabase/storage";
 import { formatJstDateInput } from "@/lib/utils/datetime";
+import {
+  buildLedgerItems,
+  LEDGER_ITEM_MAX_ROWS,
+  parseLedgerAmount,
+  sumLedgerItemRows,
+  type LedgerItemRow,
+} from "@/lib/utils/ledger-items";
+import { RECEIPT_TEXT_MAX_LENGTH } from "@/lib/utils/receipt-parse";
 import type { LedgerEntry, LedgerEntryType } from "@/types";
+
+// レシート読取り画面は使うときだけ読み込む（OCR を含むため、通常の表示を重くしない）
+const ReceiptScanner = dynamic(
+  () => import("@/components/features/accounting/receipt-scanner").then((mod) => mod.ReceiptScanner),
+  { ssr: false }
+);
 
 const INCOME_CATEGORIES = ["月会費", "大会参加費", "遠征費", "寄付", "その他"];
 const EXPENSE_CATEGORIES = ["グラウンド使用料", "備品購入", "大会登録費", "交通費", "保険料", "その他"];
@@ -45,6 +68,18 @@ export default function LedgerPage() {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [entryDate, setEntryDate] = useState(() => formatJstDateInput(new Date()));
+  const [itemRows, setItemRows] = useState<LedgerItemRow[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // レシート（読取り・画像添付）
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const nextItemKeyRef = useRef(1);
+  const [scanFile, setScanFile] = useState<File | null>(null);
+  const [receiptImage, setReceiptImage] = useState<Blob | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
+  const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
 
   const categories = entryType === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const allCategories = ["すべて", ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES.filter((c) => !INCOME_CATEGORIES.includes(c))];
@@ -81,36 +116,132 @@ export default function LedgerPage() {
     loadEntries();
   }, [currentTeam, currentMembership, teamLoading, canViewLedger, router, loadEntries]);
 
+  // 添付するレシート画像のプレビュー（object URL は差し替え・画面を離れるときに解放する）
+  useEffect(() => {
+    if (!receiptImage) {
+      setReceiptPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(receiptImage);
+    setReceiptPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [receiptImage]);
+
+  const newItemKey = () => `item-${nextItemKeyRef.current++}`;
+
+  /** カメラ・画像選択で選ばれた画像を読取り画面に渡す */
+  const handleReceiptFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // 同じ画像を続けて選べるように入力を空に戻す
+    e.target.value = "";
+    if (!file) return;
+    setFormError(null);
+    setScanFile(file);
+  };
+
+  /** 読取り結果を登録フォームに反映する（読み取れた項目だけ上書きする） */
+  const handleScanComplete = ({ image, parsed }: ReceiptScanResult) => {
+    setScanFile(null);
+    setReceiptImage(image);
+    setFormError(null);
+    if (!parsed) {
+      setScanNotice(null);
+      return;
+    }
+
+    // レシートは支出として扱う
+    if (entryType !== "expense") {
+      setEntryType("expense");
+      setCategory(EXPENSE_CATEGORIES[0]);
+    }
+    if (parsed.storeName) setDescription(parsed.storeName.slice(0, RECEIPT_TEXT_MAX_LENGTH));
+    if (parsed.date) setEntryDate(parsed.date);
+    const rows = parsed.items
+      .slice(0, LEDGER_ITEM_MAX_ROWS)
+      .map((item) => ({ key: newItemKey(), name: item.name, amount: String(item.amount) }));
+    setItemRows(rows);
+    const itemsTotal = sumLedgerItemRows(rows);
+    // 合計が読み取れなかったときは、明細の合計を金額の初期値にする
+    const total = parsed.total ?? (itemsTotal > 0 ? itemsTotal : null);
+    if (total !== null) setAmount(String(total));
+
+    const missing = [
+      parsed.storeName ? null : "店名",
+      parsed.date ? null : "日付",
+      parsed.total !== null ? null : "合計",
+      parsed.items.length > 0 ? null : "明細",
+    ].filter((label): label is string => label !== null);
+    setScanNotice(
+      missing.length > 0
+        ? `読み取れなかった項目があります（${missing.join("・")}）。内容を確認して入力してください`
+        : "読み取った内容を反映しました。誤りがないか確認してから記入してください"
+    );
+  };
+
+  const clearReceipt = () => {
+    setReceiptImage(null);
+    setScanNotice(null);
+  };
+
+  const updateItemRow = (key: string, patch: Partial<Pick<LedgerItemRow, "name" | "amount">>) => {
+    setItemRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  };
+
+  const resetForm = () => {
+    setEntryType("income");
+    setCategory("月会費");
+    setDescription("");
+    setAmount("");
+    setEntryDate(formatJstDateInput(new Date()));
+    setItemRows([]);
+    setReceiptImage(null);
+    setScanNotice(null);
+    setFormError(null);
+  };
+
   const handleSubmit = async () => {
     if (!currentTeam || !amount || !description) return;
+    const parsedAmount = parseLedgerAmount(amount);
+    if (parsedAmount === null || parsedAmount <= 0) {
+      setFormError("金額は 1 円以上の整数で入力してください");
+      return;
+    }
+    if (description.trim().length > RECEIPT_TEXT_MAX_LENGTH) {
+      setFormError(`説明は ${RECEIPT_TEXT_MAX_LENGTH} 文字以内で入力してください`);
+      return;
+    }
+    const built = buildLedgerItems(itemRows);
+    if (built.error !== null) {
+      setFormError(built.error);
+      return;
+    }
+
     setSubmitting(true);
+    setFormError(null);
+    let receiptUrl: string | null = null;
     try {
-      const user = await getAuthUser();
-      if (!user) return;
+      // 画像を先に保存し、台帳と明細は 1 回の登録（1 トランザクション）で作る
+      if (receiptImage) receiptUrl = await uploadReceiptImage(receiptImage, currentTeam.id);
 
-      // TODO: レシート画像のアップロード（Supabase Storage）
-
-      await createLedgerEntry({
+      await createLedgerEntryWithItems({
         team_id: currentTeam.id,
         entry_type: entryType,
         category,
-        description,
-        amount: parseInt(amount),
+        description: description.trim(),
+        amount: parsedAmount,
         entry_date: entryDate,
-        recorded_by: user.id,
+        receipt_url: receiptUrl,
+        items: built.items,
       });
 
-      // フォームリセット
-      setEntryType("income");
-      setCategory("月会費");
-      setDescription("");
-      setAmount("");
-      setEntryDate(formatJstDateInput(new Date()));
+      resetForm();
       setShowForm(false);
 
       await loadEntries();
-    } catch {
-      setError("収支記録の作成に失敗しました");
+    } catch (err) {
+      // 台帳の登録に失敗したときは、保存済みの画像を残さない
+      if (receiptUrl) await removeReceiptImage(receiptUrl);
+      setFormError(`収支記録の作成に失敗しました（${getErrorMessage(err)}）`);
     } finally {
       setSubmitting(false);
     }
@@ -130,6 +261,10 @@ export default function LedgerPage() {
   const totalExpense = filtered
     .filter((e) => e.entry_type === "expense")
     .reduce((sum, e) => sum + e.amount, 0);
+
+  const itemRowsTotal = sumLedgerItemRows(itemRows);
+  const hasItemRows = itemRows.some((row) => row.name.trim() !== "" || row.amount.trim() !== "");
+  const itemsMismatch = hasItemRows && amount !== "" && itemRowsTotal !== parseLedgerAmount(amount);
 
   const displayIncome = viewMode === "monthly" && filterCategory === "すべて" ? monthlySummaryData.income : totalIncome;
   const displayExpense = viewMode === "monthly" && filterCategory === "すべて" ? monthlySummaryData.expense : totalExpense;
@@ -156,6 +291,68 @@ export default function LedgerPage() {
           <Card className="p-4">
             <h3 className="mb-3 text-sm font-medium text-gray-900">収支記入</h3>
             <div className="space-y-3">
+              {/* レシートの読取り（スマホでは背面カメラが起動する） */}
+              <div className="rounded-lg border border-dashed border-gray-300 p-3">
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => cameraInputRef.current?.click()}
+                    disabled={submitting}
+                  >
+                    <Camera className="h-4 w-4" />
+                    レシートを撮影
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => galleryInputRef.current?.click()}
+                    disabled={submitting}
+                  >
+                    <ImagePlus className="h-4 w-4" />
+                    画像を選ぶ
+                  </Button>
+                </div>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handleReceiptFileChange}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  className="hidden"
+                  onChange={handleReceiptFileChange}
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  撮影すると、店名・日付・明細・合計を読み取って下の入力欄に反映します。画像は領収書として保存されます。
+                </p>
+                {receiptPreviewUrl && (
+                  <div className="mt-3 flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={receiptPreviewUrl}
+                      alt="添付するレシート"
+                      className="h-16 w-16 rounded border border-gray-200 object-cover"
+                    />
+                    <span className="flex-1 text-xs text-gray-600">領収書画像を添付します</span>
+                    <Button type="button" variant="ghost" size="sm" onClick={clearReceipt} disabled={submitting}>
+                      取り消す
+                    </Button>
+                  </div>
+                )}
+                {scanNotice && (
+                  <p className="mt-2 rounded bg-blue-50 px-2 py-1.5 text-xs text-blue-800" role="status">
+                    {scanNotice}
+                  </p>
+                )}
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => { setEntryType("income"); setCategory(INCOME_CATEGORIES[0]); }}
@@ -182,11 +379,72 @@ export default function LedgerPage() {
               <Textarea label="説明" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="取引の説明..." />
               <Input label="金額（円）" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <Input label="日付" type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} />
+              {/* 明細（任意。レシートの読取り結果が入る。手入力もできる） */}
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">領収書画像（任意）</label>
-                <input type="file" accept="image/*" className="text-sm text-gray-500" disabled />
-                <p className="mt-1 text-xs text-gray-400">※ 画像アップロードは準備中です</p>
+                <p className="mb-1 text-sm font-medium text-gray-700">明細（任意）</p>
+                {itemRows.length > 0 && (
+                  <ul className="mb-2 space-y-2">
+                    {itemRows.map((row, index) => (
+                      <li key={row.key} className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <Input
+                            aria-label={`明細 ${index + 1} 行目の品名`}
+                            placeholder="品名"
+                            value={row.name}
+                            maxLength={RECEIPT_TEXT_MAX_LENGTH}
+                            onChange={(e) => updateItemRow(row.key, { name: e.target.value })}
+                          />
+                        </div>
+                        <div className="w-24 shrink-0">
+                          <Input
+                            aria-label={`明細 ${index + 1} 行目の金額`}
+                            placeholder="金額"
+                            inputMode="numeric"
+                            className="text-right"
+                            value={row.amount}
+                            onChange={(e) => updateItemRow(row.key, { amount: e.target.value })}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`明細 ${index + 1} 行目を削除`}
+                          className="shrink-0 rounded p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                          onClick={() => setItemRows((prev) => prev.filter((r) => r.key !== row.key))}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-center justify-between">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={itemRows.length >= LEDGER_ITEM_MAX_ROWS}
+                    onClick={() => setItemRows((prev) => [...prev, { key: newItemKey(), name: "", amount: "" }])}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    明細を追加
+                  </Button>
+                  {hasItemRows && (
+                    <span className="text-xs text-gray-500">
+                      明細の合計 {itemRowsTotal < 0 ? "-" : ""}¥{Math.abs(itemRowsTotal).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                {itemsMismatch && (
+                  <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800" role="status">
+                    明細の合計と金額が一致していません。このままでも記入できます。
+                  </p>
+                )}
               </div>
+              {formError && (
+                <p className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-700" role="alert">
+                  {formError}
+                </p>
+              )}
               <Button className="w-full" onClick={handleSubmit} disabled={submitting || !amount || !description}>
                 {submitting ? "記入中..." : "記入"}
               </Button>
@@ -259,39 +517,71 @@ export default function LedgerPage() {
               <p className="py-8 text-center text-sm text-gray-400">取引データがありません</p>
             ) : (
               <div className="divide-y divide-gray-100">
-                {filtered.map((entry) => (
-                  <div key={entry.id} className="flex items-center justify-between px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          entry.entry_type === "income" ? "bg-green-500" : "bg-red-500"
-                        }`}
-                      />
-                      <div>
-                        <p className="text-sm text-gray-900">{entry.description}</p>
-                        <div className="flex items-center gap-2 text-xs text-gray-400">
-                          <span>{entry.entry_date}</span>
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5">{entry.category}</span>
-                          {entry.receipt_url && (
-                            <span className="text-green-600">領収書あり</span>
-                          )}
+                {filtered.map((entry) => {
+                  const itemCount = entry.ledger_entry_items?.length ?? 0;
+                  const hasDetail = itemCount > 0 || Boolean(entry.receipt_url);
+                  const isExpanded = expandedEntryId === entry.id;
+                  const summary = (
+                    <>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            entry.entry_type === "income" ? "bg-green-500" : "bg-red-500"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <p className="break-words text-sm text-gray-900">{entry.description}</p>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
+                            <span>{entry.entry_date}</span>
+                            <span className="rounded bg-gray-100 px-1.5 py-0.5">{entry.category}</span>
+                            {entry.receipt_url && <span className="text-green-600">領収書あり</span>}
+                            {itemCount > 0 && <span className="text-green-600">明細{itemCount}件</span>}
+                          </div>
                         </div>
                       </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span
+                          className={`text-sm font-medium ${
+                            entry.entry_type === "income" ? "text-green-600" : "text-red-600"
+                          }`}
+                        >
+                          {entry.entry_type === "income" ? "+" : "-"}¥{entry.amount.toLocaleString()}
+                        </span>
+                        {hasDetail && (
+                          <ChevronDown
+                            className={`h-4 w-4 text-gray-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                          />
+                        )}
+                      </div>
+                    </>
+                  );
+                  return (
+                    <div key={entry.id}>
+                      {hasDetail ? (
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedEntryId(isExpanded ? null : entry.id)}
+                        >
+                          {summary}
+                        </button>
+                      ) : (
+                        <div className="flex items-center justify-between gap-3 px-4 py-3">{summary}</div>
+                      )}
+                      {hasDetail && isExpanded && <LedgerEntryDetail entry={entry} />}
                     </div>
-                    <span
-                      className={`text-sm font-medium ${
-                        entry.entry_type === "income" ? "text-green-600" : "text-red-600"
-                      }`}
-                    >
-                      {entry.entry_type === "income" ? "+" : "-"}¥{entry.amount.toLocaleString()}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {scanFile && (
+        <ReceiptScanner file={scanFile} onComplete={handleScanComplete} onCancel={() => setScanFile(null)} />
+      )}
     </div>
   );
 }

@@ -31,7 +31,7 @@ const SIGNED_URL_RECHECK_MS = 5 * 60 * 1000;
 
 /**
  * 保存済み URL を署名する。avatars は全員で共有する署名URL（/api/storage/avatar-urls。サーバーが画像ごとに
- * 1 つだけ発行し、再利用期間も決める。ADR-0107）、albums / scorebooks はこのブラウザで createSignedUrls
+ * 1 つだけ発行し、再利用期間も決める。ADR-0107）、albums / scorebooks / receipts はこのブラウザで createSignedUrls
  */
 async function signStoredImageUrls(urls: string[]): Promise<SignImageUrlsResult> {
   const avatarUrls = urls.filter((url) => toAvatarCacheKey(url) !== null);
@@ -100,7 +100,7 @@ export async function resolveSignedImageUrl(url: string | null | undefined): Pro
 
 /**
  * 保存済みの画像 URL 文字列を表示用 URL に解決するフック。
- * - 対象バケット（albums / avatars / scorebooks）の URL は署名URLへ非同期解決
+ * - 対象バケット（albums / avatars / scorebooks / receipts）の URL は署名URLへ非同期解決
  *   （同じ描画の他の要求とまとめて 1 回の createSignedUrls で解決する）
  * - 対象外バケット・外部URLは同期的にそのまま返す（パススルー。タイマー不要）
  * - 解決中・解決失敗時は null を返す（呼び出し側でプレースホルダー表示）
