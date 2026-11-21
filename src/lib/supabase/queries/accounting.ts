@@ -1,5 +1,8 @@
 import { supabase } from "@/lib/supabase/client";
+import type { AccountingPeriodDef } from "@/lib/utils/accounting-period";
+import type { BillingPlayer, GradeAmount, PeriodInvoiceDraft } from "@/lib/utils/period-billing";
 import type {
+  AccountingPeriod,
   FeeSetting,
   Invoice,
   InvoiceStatus,
@@ -14,29 +17,66 @@ import type {
 export async function getFeeSettings(teamId: string) {
   const { data, error } = await supabase
     .from("fee_settings")
-    .select("*")
+    .select("*, fee_setting_grade_amounts(grade, amount)")
     .eq("team_id", teamId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("grade", { referencedTable: "fee_setting_grade_amounts", ascending: true });
   if (error) throw error;
   return data as FeeSetting[];
 }
 
-/** 会費設定作成 */
-export async function createFeeSetting(data: {
+/** 関数が意図的に投げた業務エラー（P0001）は、画面にそのまま出せる日本語のメッセージの Error にする */
+function toRpcError(error: { code?: string; message: string }): unknown {
+  return error.code === "P0001" ? new Error(error.message) : error;
+}
+
+/**
+ * 会費設定と学年別の金額を保存する（1 トランザクション。id を省略すると新規作成）。
+ * 作成者はサーバー側でログイン中のユーザーに固定される。頻度は作成時だけ指定できる
+ */
+export async function saveFeeSetting(data: {
+  id?: string;
   team_id: string;
   name: string;
   amount: number;
   frequency: string;
   description?: string;
-  created_by: string;
+  grade_amounts: GradeAmount[];
 }) {
-  const { data: setting, error } = await supabase
-    .from("fee_settings")
-    .insert(data)
-    .select()
-    .single();
-  if (error) throw error;
+  const { data: setting, error } = await supabase.rpc("save_fee_setting", {
+    p_id: data.id ?? null,
+    p_team_id: data.team_id,
+    p_name: data.name,
+    p_amount: data.amount,
+    p_frequency: data.frequency,
+    p_description: data.description ?? null,
+    p_grade_amounts: data.grade_amounts,
+  });
+  if (error) throw toRpcError(error);
   return setting as FeeSetting;
+}
+
+// === 会計期間（期） ===
+
+/** 会計期間（期）の定義を年度内の順番で取得する */
+export async function getAccountingPeriods(teamId: string) {
+  const { data, error } = await supabase
+    .from("accounting_periods")
+    .select("*")
+    .eq("team_id", teamId)
+    .order("sort_order", { ascending: true });
+  if (error) throw error;
+  return data as AccountingPeriod[];
+}
+
+/** 会計期間（期）の定義をまとめて置き換える（配列の順番が年度内の順番。空の配列なら設定なしに戻す） */
+export async function setAccountingPeriods(teamId: string, periods: AccountingPeriodDef[]) {
+  const { data, error } = await supabase.rpc("set_accounting_periods", {
+    p_team_id: teamId,
+    p_periods: periods.map((period) => ({ name: period.name, start_month: period.start_month })),
+  });
+  if (error) throw toRpcError(error);
+  return data as AccountingPeriod[];
 }
 
 /** 会費設定更新 */
@@ -140,7 +180,14 @@ export async function updateInvoice(
     total_amount: number;
     due_date: string | null;
     notes: string | null;
-    items?: { description: string; amount: number; quantity: number }[];
+    /** fee_setting_id / player_id は、期の会費の請求の明細を引き継ぐために渡す（省略すると NULL になる） */
+    items?: {
+      description: string;
+      amount: number;
+      quantity: number;
+      fee_setting_id?: string | null;
+      player_id?: string | null;
+    }[];
   }
 ) {
   const { data: invoice, error } = await supabase.rpc("update_invoice_with_items", {
@@ -158,6 +205,104 @@ export async function updateInvoice(
     throw error;
   }
   return invoice as Invoice;
+}
+
+// === 期の会費の請求 ===
+
+/**
+ * 期の会費の請求の対象になる選手（在籍中）を、請求先の候補の保護者つきで取得する。
+ * 保護者は、選手に紐づいていて、いまチームに在籍しているメンバーだけを返す
+ */
+export async function getPeriodBillingPlayers(teamId: string): Promise<BillingPlayer[]> {
+  const [playersResult, membersResult] = await Promise.all([
+    supabase
+      .from("players")
+      .select("id, name, grade, number, user_children(user_id, created_at, users:user_id(display_name))")
+      .eq("team_id", teamId)
+      .eq("is_active", true)
+      .order("grade", { ascending: false, nullsFirst: false })
+      .order("number", { ascending: true, nullsFirst: false })
+      .order("name", { ascending: true }),
+    supabase.from("team_members").select("user_id").eq("team_id", teamId).eq("is_active", true),
+  ]);
+  if (playersResult.error) throw playersResult.error;
+  if (membersResult.error) throw membersResult.error;
+
+  const activeUserIds = new Set((membersResult.data ?? []).map((member) => member.user_id as string));
+  const rows = (playersResult.data ?? []) as unknown as {
+    id: string;
+    name: string;
+    grade: number | null;
+    user_children: { user_id: string; created_at: string; users: { display_name: string | null } | null }[];
+  }[];
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    grade: row.grade,
+    guardians: (row.user_children ?? [])
+      .filter((link) => activeUserIds.has(link.user_id))
+      .map((link) => ({
+        userId: link.user_id,
+        displayName: link.users?.display_name ?? "不明",
+        linkedAt: link.created_at,
+      })),
+  }));
+}
+
+/** 指定した期・会費設定で、すでに請求を作成済み（キャンセル済みを除く）の選手の ID を取得する */
+export async function getPeriodBilledPlayerIds(
+  teamId: string,
+  feeSettingId: string,
+  periodStart: string
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("invoice_items")
+    .select("player_id, invoices!inner(team_id, period_start, status)")
+    .eq("team_id", teamId)
+    .eq("fee_setting_id", feeSettingId)
+    .not("player_id", "is", null)
+    .eq("invoices.period_start", periodStart)
+    .neq("invoices.status", "cancelled");
+  if (error) throw error;
+  return [...new Set((data ?? []).map((row) => row.player_id as string))];
+}
+
+/**
+ * 期の会費の請求をまとめて作る（1 トランザクション。1 件でも検証に失敗したら何も作らない）。
+ * 請求 1 通 = 保護者 1 人あてで、明細は選手ごとの会費。作成者はサーバー側でログイン中のユーザーに固定される
+ */
+export async function createPeriodInvoices(data: {
+  team_id: string;
+  fee_setting_id: string;
+  title: string;
+  due_date: string | null;
+  notes: string | null;
+  period_label: string;
+  period_start: string;
+  period_end: string;
+  invoices: PeriodInvoiceDraft[];
+}) {
+  const { data: invoices, error } = await supabase.rpc("create_period_invoices", {
+    p_team_id: data.team_id,
+    p_fee_setting_id: data.fee_setting_id,
+    p_title: data.title,
+    p_due_date: data.due_date,
+    p_notes: data.notes,
+    p_period_label: data.period_label,
+    p_period_start: data.period_start,
+    p_period_end: data.period_end,
+    p_invoices: data.invoices.map((invoice) => ({
+      target_user_id: invoice.targetUserId,
+      items: invoice.items.map((item) => ({
+        player_id: item.playerId,
+        description: item.description,
+        amount: item.amount,
+      })),
+    })),
+  });
+  if (error) throw toRpcError(error);
+  return (invoices ?? []) as Invoice[];
 }
 
 /** 請求キャンセル */
@@ -259,7 +404,15 @@ export async function createPayment(data: {
 /** 収支台帳一覧取得 */
 export async function getLedgerEntries(
   teamId: string,
-  options?: { entryType?: LedgerEntryType; category?: string; year?: number; month?: number }
+  options?: {
+    entryType?: LedgerEntryType;
+    category?: string;
+    year?: number;
+    month?: number;
+    /** 期間で絞り込む（startDate 以上、endExclusive 未満。日付は YYYY-MM-DD） */
+    startDate?: string;
+    endExclusive?: string;
+  }
 ) {
   let query = supabase
     .from("ledger_entries")
@@ -280,6 +433,9 @@ export async function getLedgerEntries(
     const endYear = options.month === 12 ? options.year + 1 : options.year;
     const endDate = `${endYear}-${String(endMonth).padStart(2, "0")}-01`;
     query = query.gte("entry_date", startDate).lt("entry_date", endDate);
+  }
+  if (options?.startDate && options?.endExclusive) {
+    query = query.gte("entry_date", options.startDate).lt("entry_date", options.endExclusive);
   }
 
   const { data, error } = await query;
@@ -348,6 +504,14 @@ export async function getMonthlySummary(teamId: string, year: number, month: num
   const endYear = month === 12 ? year + 1 : year;
   const endDate = `${endYear}-${String(endMonth).padStart(2, "0")}-01`;
 
+  return getLedgerSummary(teamId, startDate, endDate);
+}
+
+/**
+ * 期間の収支を取得する（startDate 以上、endExclusive 未満の取引。日付は YYYY-MM-DD）。
+ * balance は収入 − 支出
+ */
+export async function getLedgerSummary(teamId: string, startDate: string, endDate: string) {
   const { data, error } = await supabase
     .from("ledger_entries")
     .select("entry_type, amount")

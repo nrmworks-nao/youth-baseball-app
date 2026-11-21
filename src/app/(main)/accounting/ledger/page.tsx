@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, type ChangeEvent } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,10 +18,17 @@ import { LedgerEntryDetail } from "@/components/features/accounting/ledger-entry
 import type { ReceiptScanResult } from "@/components/features/accounting/receipt-scanner";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import {
+  getAccountingPeriods,
   getLedgerEntries,
   createLedgerEntryWithItems,
   getMonthlySummary,
 } from "@/lib/supabase/queries/accounting";
+import {
+  findPeriodInstance,
+  formatPeriodRange,
+  listPeriodInstances,
+  type AccountingPeriodDef,
+} from "@/lib/utils/accounting-period";
 import { removeReceiptImage, uploadReceiptImage } from "@/lib/supabase/storage";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import {
@@ -43,7 +50,7 @@ const ReceiptScanner = dynamic(
 const INCOME_CATEGORIES = ["月会費", "大会参加費", "遠征費", "寄付", "その他"];
 const EXPENSE_CATEGORIES = ["グラウンド使用料", "備品購入", "大会登録費", "交通費", "保険料", "その他"];
 
-type ViewMode = "list" | "monthly";
+type ViewMode = "list" | "monthly" | "period";
 
 export default function LedgerPage() {
   const router = useRouter();
@@ -60,6 +67,9 @@ export default function LedgerPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  // 会計期間（期）。設定があるときだけ「期別」を出す
+  const [periodDefs, setPeriodDefs] = useState<AccountingPeriodDef[]>([]);
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string | null>(null);
   const [monthlySummaryData, setMonthlySummaryData] = useState({ income: 0, expense: 0, balance: 0 });
 
   // フォーム
@@ -84,10 +94,34 @@ export default function LedgerPage() {
   const categories = entryType === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const allCategories = ["すべて", ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES.filter((c) => !INCOME_CATEGORIES.includes(c))];
 
+  // 期の選択肢（今日を含む期を中心に、次の期と過去 3 年分）
+  const periodOptions = useMemo(
+    () =>
+      listPeriodInstances(periodDefs, formatJstDateInput(new Date()), {
+        past: Math.max(periodDefs.length, 1) * 3,
+        future: 1,
+      }),
+    [periodDefs]
+  );
+  const selectedPeriod = useMemo(
+    () =>
+      periodOptions.find((period) => period.key === selectedPeriodKey) ??
+      findPeriodInstance(periodDefs, formatJstDateInput(new Date())),
+    [periodOptions, periodDefs, selectedPeriodKey]
+  );
+  const selectedPeriodStart = selectedPeriod?.startDate;
+  const selectedPeriodEnd = selectedPeriod?.endExclusive;
+
   const loadEntries = useCallback(async () => {
     if (!currentTeam) return;
     try {
-      if (viewMode === "monthly") {
+      if (viewMode === "period" && selectedPeriodStart && selectedPeriodEnd) {
+        const data = await getLedgerEntries(currentTeam.id, {
+          startDate: selectedPeriodStart,
+          endExclusive: selectedPeriodEnd,
+        });
+        setEntries(data);
+      } else if (viewMode === "monthly") {
         const [data, summary] = await Promise.all([
           getLedgerEntries(currentTeam.id, { year: selectedYear, month: selectedMonth }),
           getMonthlySummary(currentTeam.id, selectedYear, selectedMonth),
@@ -103,7 +137,21 @@ export default function LedgerPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentTeam, viewMode, selectedYear, selectedMonth]);
+  }, [currentTeam, viewMode, selectedYear, selectedMonth, selectedPeriodStart, selectedPeriodEnd]);
+
+  // 会計期間（期）の設定を読み込む（失敗しても台帳は表示する。「期別」が出ないだけ）
+  useEffect(() => {
+    if (!currentTeam) return;
+    let cancelled = false;
+    getAccountingPeriods(currentTeam.id)
+      .then((periods) => {
+        if (!cancelled) setPeriodDefs(periods);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTeam]);
 
   useEffect(() => {
     if (teamLoading) return;
@@ -454,7 +502,7 @@ export default function LedgerPage() {
 
         {/* 表示切替 */}
         <div className="flex gap-2">
-          {(["list", "monthly"] as const).map((mode) => (
+          {(periodDefs.length > 0 ? (["list", "monthly", "period"] as const) : (["list", "monthly"] as const)).map((mode) => (
             <button
               key={mode}
               onClick={() => setViewMode(mode)}
@@ -462,7 +510,7 @@ export default function LedgerPage() {
                 viewMode === mode ? "bg-green-600 text-white" : "bg-gray-100 text-gray-600"
               }`}
             >
-              {mode === "list" ? "一覧" : "月別"}
+              {mode === "list" ? "一覧" : mode === "monthly" ? "月別" : "期別"}
             </button>
           ))}
         </div>
@@ -480,6 +528,22 @@ export default function LedgerPage() {
                 <option key={m} value={String(m)}>{m}月</option>
               ))}
             </Select>
+          </div>
+        )}
+
+        {/* 期の選択（期別ビュー） */}
+        {viewMode === "period" && selectedPeriod && (
+          <div>
+            <Select
+              aria-label="期の選択"
+              value={selectedPeriod.key}
+              onChange={(e) => setSelectedPeriodKey(e.target.value)}
+            >
+              {periodOptions.map((period) => (
+                <option key={period.key} value={period.key}>{period.label}</option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-gray-500">{formatPeriodRange(selectedPeriod)}</p>
           </div>
         )}
 

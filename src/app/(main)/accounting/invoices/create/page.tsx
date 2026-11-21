@@ -163,6 +163,14 @@ export default function CreateInvoicePage() {
       </div>
 
       <div className="space-y-4 p-4">
+        {/* 期の会費（学年別）の請求は専用の画面で作る */}
+        <Link
+          href="/accounting/invoices/create-period"
+          className="block rounded-lg border border-green-600 px-4 py-2.5 text-center text-sm font-medium text-green-700 transition-colors hover:bg-green-50"
+        >
+          期の会費を請求する（学年別・選手ごと）
+        </Link>
+
         {/* 月会費一括請求ボタン */}
         {feeSettings.some((f) => f.frequency === "monthly") && (
           <Button variant="outline" className="w-full" onClick={handleBulkMonthlyFee}>

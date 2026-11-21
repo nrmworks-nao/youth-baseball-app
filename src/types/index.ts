@@ -1157,7 +1157,7 @@ export interface PhotoLike {
 
 // === 会計 ===
 
-export type FeeFrequency = "monthly" | "yearly" | "one_time";
+export type FeeFrequency = "monthly" | "yearly" | "one_time" | "per_period";
 
 export interface FeeSetting {
   id: string;
@@ -1168,6 +1168,26 @@ export interface FeeSetting {
   is_active: boolean;
   description?: string;
   created_by: string;
+  created_at: string;
+  updated_at: string;
+  /** 学年別の金額（行のない学年は amount を使う）。一覧取得時に一緒に取得する */
+  fee_setting_grade_amounts?: FeeSettingGradeAmount[];
+}
+
+/** 会費設定の学年別の金額 */
+export interface FeeSettingGradeAmount {
+  grade: number;
+  amount: number;
+}
+
+/** 会計期間（期）の定義。期は start_month から次の期の始まりの前月末まで */
+export interface AccountingPeriod {
+  id: string;
+  team_id: string;
+  name: string;
+  start_month: number;
+  /** 年度内の順番（0 が年度の始まり） */
+  sort_order: number;
   created_at: string;
   updated_at: string;
 }
@@ -1185,6 +1205,10 @@ export interface Invoice {
   issued_at: string;
   paid_at?: string;
   notes?: string;
+  /** 期の会費の請求のとき、対象の期（表示名・最初の日・最後の日） */
+  period_label?: string | null;
+  period_start?: string | null;
+  period_end?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -1198,7 +1222,9 @@ export interface InvoiceItem {
   id: string;
   invoice_id: string;
   team_id: string;
-  fee_setting_id?: string;
+  fee_setting_id?: string | null;
+  /** 選手ごとの会費の明細のとき、対象の選手 */
+  player_id?: string | null;
   description: string;
   amount: number;
   quantity: number;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -9,8 +9,25 @@ import { Loading } from "@/components/ui/loading";
 import { ErrorDisplay } from "@/components/ui/error-display";
 import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
-import { getMonthlySummary, getOverdueCount, getLedgerEntries, getInvoices } from "@/lib/supabase/queries/accounting";
+import { Select } from "@/components/ui/select";
+import {
+  getAccountingPeriods,
+  getLedgerSummary,
+  getMonthlySummary,
+  getOverdueCount,
+  getLedgerEntries,
+  getInvoices,
+} from "@/lib/supabase/queries/accounting";
+import {
+  findPeriodInstance,
+  formatPeriodRange,
+  listPeriodInstances,
+  type AccountingPeriodDef,
+} from "@/lib/utils/accounting-period";
+import { formatJstDateInput } from "@/lib/utils/datetime";
 import type { LedgerEntry, Invoice, InvoiceStatus } from "@/types";
+
+type LedgerSummary = { income: number; expense: number; balance: number };
 
 export default function AccountingPage() {
   const router = useRouter();
@@ -23,6 +40,48 @@ export default function AccountingPage() {
   const [paymentStatus, setPaymentStatus] = useState({ paid: 0, pending: 0, overdue: 0, total: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 会計期間（期）と、選んだ期の収支
+  const [periodDefs, setPeriodDefs] = useState<AccountingPeriodDef[]>([]);
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string | null>(null);
+  const [periodSummary, setPeriodSummary] = useState<{ key: string; summary: LedgerSummary } | null>(null);
+  const [periodSummaryError, setPeriodSummaryError] = useState(false);
+
+  // 期の選択肢（今日を含む期を中心に、次の期と過去 3 年分）
+  const periodOptions = useMemo(
+    () =>
+      listPeriodInstances(periodDefs, formatJstDateInput(new Date()), {
+        past: Math.max(periodDefs.length, 1) * 3,
+        future: 1,
+      }),
+    [periodDefs]
+  );
+  const selectedPeriod = useMemo(
+    () =>
+      periodOptions.find((period) => period.key === selectedPeriodKey) ??
+      findPeriodInstance(periodDefs, formatJstDateInput(new Date())),
+    [periodOptions, periodDefs, selectedPeriodKey]
+  );
+  const teamId = currentTeam?.id;
+  const periodKey = selectedPeriod?.key;
+  const periodStart = selectedPeriod?.startDate;
+  const periodEnd = selectedPeriod?.endExclusive;
+
+  // 選んだ期の収支を取得する
+  useEffect(() => {
+    if (!teamId || !periodKey || !periodStart || !periodEnd) return;
+    let cancelled = false;
+    setPeriodSummaryError(false);
+    getLedgerSummary(teamId, periodStart, periodEnd)
+      .then((summary) => {
+        if (!cancelled) setPeriodSummary({ key: periodKey, summary });
+      })
+      .catch(() => {
+        if (!cancelled) setPeriodSummaryError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [teamId, periodKey, periodStart, periodEnd]);
 
   useEffect(() => {
     if (teamLoading) return;
@@ -39,12 +98,15 @@ export default function AccountingPage() {
         const year = now.getFullYear();
         const month = now.getMonth() + 1;
 
-        const [summary, overdue, entries, invoices] = await Promise.all([
+        const [summary, overdue, entries, invoices, periods] = await Promise.all([
           getMonthlySummary(currentTeam.id, year, month),
           getOverdueCount(currentTeam.id),
           getLedgerEntries(currentTeam.id),
           getInvoices(currentTeam.id),
+          getAccountingPeriods(currentTeam.id),
         ]);
+
+        setPeriodDefs(periods);
 
         setMonthlySummary(summary);
         setOverdueCount(overdue);
@@ -82,6 +144,74 @@ export default function AccountingPage() {
       </div>
 
       <div className="space-y-4 p-4">
+        {/* 期の収支サマリー（会計期間を設定しているとき） */}
+        {selectedPeriod ? (
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>期の収支</CardTitle>
+                <Link href="/accounting/periods" className="text-xs font-medium text-green-600">
+                  期間の設定
+                </Link>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Select
+                aria-label="期の選択"
+                value={selectedPeriod.key}
+                onChange={(e) => setSelectedPeriodKey(e.target.value)}
+              >
+                {periodOptions.map((period) => (
+                  <option key={period.key} value={period.key}>
+                    {period.label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-gray-500">{formatPeriodRange(selectedPeriod)}</p>
+              {periodSummaryError ? (
+                <p className="mt-3 text-sm text-red-600" role="alert">
+                  期の収支の取得に失敗しました
+                </p>
+              ) : periodSummary?.key === selectedPeriod.key ? (
+                <div className="mt-3 grid grid-cols-3 gap-3">
+                  <div className="rounded-lg bg-green-50 p-3 text-center">
+                    <p className="text-[10px] text-gray-500">収入</p>
+                    <p className="text-sm font-bold text-green-700">
+                      ¥{periodSummary.summary.income.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-red-50 p-3 text-center">
+                    <p className="text-[10px] text-gray-500">支出</p>
+                    <p className="text-sm font-bold text-red-700">
+                      ¥{periodSummary.summary.expense.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-blue-50 p-3 text-center">
+                    <p className="text-[10px] text-gray-500">収支</p>
+                    <p className="text-sm font-bold text-blue-700">
+                      {periodSummary.summary.balance < 0 ? "-" : ""}¥
+                      {Math.abs(periodSummary.summary.balance).toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-gray-400">読み込み中...</p>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          <Link href="/accounting/periods">
+            <Card className="transition-colors hover:bg-gray-50">
+              <CardContent className="py-3">
+                <p className="text-sm font-medium text-gray-900">会計期間を設定する</p>
+                <p className="text-xs text-gray-500">
+                  前期・後期などの期間を設定すると、期ごとの収支を表示できます
+                </p>
+              </CardContent>
+            </Card>
+          </Link>
+        )}
+
         {/* 月別収支サマリー */}
         <Card>
           <CardHeader>
@@ -206,6 +336,8 @@ export default function AccountingPage() {
             { href: "/accounting/status", label: "支払い状況", icon: "📊" },
             { href: "/accounting/ledger", label: "収支台帳", icon: "📒" },
             { href: "/accounting/invoices/create", label: "請求作成", icon: "➕" },
+            { href: "/accounting/invoices/create-period", label: "期会費の請求", icon: "🧾" },
+            { href: "/accounting/periods", label: "会計期間", icon: "🗓️" },
           ].map((item) => (
             <Link key={item.href} href={item.href}>
               <Card className="p-4 text-center transition-colors hover:bg-gray-50">

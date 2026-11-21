@@ -133,6 +133,7 @@ export default function InvoiceDetailPage() {
             </p>
             <div className="space-y-1 text-sm text-gray-600">
               <p>対象者: {userName}</p>
+              {invoice.period_label && <p>対象の期: {invoice.period_label}</p>}
               {invoice.due_date && <p>支払期限: {formatJstDateSlash(invoice.due_date)}</p>}
               <p>発行日: {formatJstDateSlash(invoice.issued_at ?? invoice.created_at)}</p>
               {invoice.paid_at && <p>支払日: {formatJstDateSlash(invoice.paid_at)}</p>}

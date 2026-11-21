@@ -44,7 +44,9 @@ export default function EditInvoicePage() {
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<{ description: string; amount: string; quantity: string }[]>([]);
+  const [items, setItems] = useState<
+    { description: string; amount: string; quantity: string; fee_setting_id?: string | null; player_id?: string | null }[]
+  >([]);
 
   useEffect(() => {
     if (teamLoading) return;
@@ -77,6 +79,9 @@ export default function EditInvoicePage() {
               description: item.description,
               amount: String(item.amount),
               quantity: String(item.quantity),
+              // 期の会費の請求の明細は、会費設定・選手を引き継ぐ（二重請求の判定に使うため）
+              fee_setting_id: item.fee_setting_id ?? null,
+              player_id: item.player_id ?? null,
             }))
           );
         } else {
@@ -122,6 +127,8 @@ export default function EditInvoicePage() {
               description: item.description,
               amount: parseInt(item.amount || "0"),
               quantity: parseInt(item.quantity || "1"),
+              fee_setting_id: item.fee_setting_id ?? null,
+              player_id: item.player_id ?? null,
             }))
           : [{ description: title, amount: parseInt(amount || "0"), quantity: 1 }];
 
