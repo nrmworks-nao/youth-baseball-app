@@ -80,7 +80,7 @@ export default function MembersPage() {
 
   // 選手ごとの取り組み中の課題の件数（null = 非表示: 取得中・取得失敗）。
   // 件数だけを返す SECURITY DEFINER 関数 get_open_player_task_counts で取得するため、
-  // 役割に関係なく在籍中のメンバー全員に表示する（課題の中身の閲覧範囲は player_tasks の RLS のまま）。
+  // 役割に関係なく在籍中のメンバー全員に表示する（課題の中身も在籍中のメンバー全員が閲覧できる。20261121000002）。
   // 取得に成功して Map にキーがない選手は 0 件、取得に失敗したら（関数が未作成など）全員バッジなし。
   const [openTaskCounts, setOpenTaskCounts] = useState<Map<string, number> | null>(null);
 

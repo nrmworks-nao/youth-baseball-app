@@ -12,12 +12,13 @@ import type {
 /**
  * 選手の課題（player_tasks / player_task_comments）のクエリ。
  *
- * 権限は RLS（20261004000001_player_tasks.sql・20261004000002_player_tasks_edit_delete_admin.sql）で制限される:
+ * 権限は RLS（20261004000001_player_tasks.sql・20261004000002_player_tasks_edit_delete_admin.sql・
+ * 20261121000002_player_tasks_select_all_members.sql）で制限される:
  * - 登録・コメント追加・クリア: 在籍中の監督・コーチ・サイト管理者（チーム管理者 is_admin だけでは不可）
  * - 本文の編集（未クリアのみ）・削除（クリア済みも可）: 上の条件を満たす登録者本人のみ
- * - 閲覧: 在籍中の監督・コーチ・サイト管理者と、その選手に紐づく在籍中の保護者
- * 例外として、取り組み中の課題の件数だけは在籍中のメンバー全員が SECURITY DEFINER 関数
- * get_open_player_task_counts（20261006000003_open_player_task_counts.sql）で取得できる（getOpenTaskCountsByTeam）。
+ * - 閲覧（課題・コメント）: 在籍中のメンバー全員（役割を問わない）
+ * メンバー画面の取り組み中の課題の件数は SECURITY DEFINER 関数
+ * get_open_player_task_counts（20261006000003_open_player_task_counts.sql）で取得する（getOpenTaskCountsByTeam）。
  */
 
 /** 課題・コメントの最大文字数（DB の CHECK 制約と同じ値。UI の入力上限とカウンタにも使う） */
@@ -195,9 +196,7 @@ export async function getOpenPlayerTasks(playerId: string): Promise<PlayerTask[]
 /**
  * チームの選手ごとの取り組み中（未クリア）の課題の件数を取得する（メンバー画面の選手カード用）。
  *
- * player_tasks の RLS（player_tasks_select）で全選手分を読めるのは監督・コーチ・サイト管理者だけだが、
- * 件数は在籍中のメンバー全員に見せるため、課題の中身は返さず件数だけを返す
- * SECURITY DEFINER 関数 get_open_player_task_counts（20261006000003_open_player_task_counts.sql）を呼ぶ。
+ * 課題の中身は返さず件数だけを返す SECURITY DEFINER 関数 get_open_player_task_counts（20261006000003_open_player_task_counts.sql）を呼ぶ。
  * 取り組み中の判定（cleared_at IS NULL）は関数側で行う。呼び出した人がそのチームの在籍中メンバーで
  * なければ 0 行が返る。結果は選手ごとに 1 行のため、PostgREST の行数上限（1000）には実質かからない。
  *
@@ -324,7 +323,7 @@ export interface PlayerTaskAccess {
 
 /**
  * 選手のチームでのログイン中ユーザーの役割と、保護者としての紐づけを取得する。
- * 判定条件は RLS の player_tasks_select と同じ（在籍中 = is_active）。
+ * 閲覧は在籍中（permissionGroup が null でない）なら可（RLS の player_tasks_select と同じ。在籍中 = is_active）。
  */
 export async function getMyPlayerTaskAccess(
   userId: string,

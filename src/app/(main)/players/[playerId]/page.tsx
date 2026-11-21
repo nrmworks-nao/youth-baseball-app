@@ -24,10 +24,9 @@ import { uploadPlayerPhoto } from "@/lib/supabase/storage";
 import { PlayerPhotoUpload } from "@/components/features/PlayerPhotoUpload";
 import { PlayerAvatar } from "@/components/features/PlayerAvatar";
 import { OpenTasksSection } from "@/components/features/player-tasks/open-tasks-section";
+import { canViewPlayerTasksRole } from "@/lib/utils/roles";
 import { LatestBodyMeasurementCard } from "@/components/features/measurements/latest-body-measurement-card";
 import { LatestFitnessScoreCard } from "@/components/features/measurements/latest-fitness-score-card";
-import { usePermission } from "@/hooks/usePermission";
-import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import {
   getMyPlayerTaskAccess,
   getOpenPlayerTasks,
@@ -78,18 +77,12 @@ export default function PlayerDashboardPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState<Partial<Player>>({});
   const [isSaving, setIsSaving] = useState(false);
-  // 選手の課題（監督・コーチ・サイト管理者・この選手の保護者のみ。取得に失敗してもダッシュボードの他の表示は壊さない）
+  // 選手の課題（閲覧は在籍中のメンバー全員。取得に失敗してもダッシュボードの他の表示は壊さない）
   const [taskAccess, setTaskAccess] = useState<PlayerTaskAccess | null>(null);
   const [openTasks, setOpenTasks] = useState<PlayerTask[] | null>(null);
   const [openTasksError, setOpenTasksError] = useState<string | null>(null);
-  const { isSiteAdmin } = useSiteAdmin();
-  const { canManagePlayerTasks } = usePermission(
-    taskAccess?.permissionGroup ?? null,
-    taskAccess?.isAdmin ?? false,
-    isSiteAdmin
-  );
   const canViewTasks =
-    taskAccess !== null && (canManagePlayerTasks() || taskAccess.isGuardian);
+    taskAccess !== null && canViewPlayerTasksRole(taskAccess.permissionGroup);
 
   // 身体測定・体力測定の最新結果（閲覧範囲は各テーブルの RLS のまま。null は取得中）
   const [measurements, setMeasurements] = useState<PlayerMeasurement[] | null>(null);
@@ -208,7 +201,7 @@ export default function PlayerDashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerId]);
 
-  // 課題の閲覧権限（選手のチームでの役割・保護者としての紐づけ）を取得する。
+  // 課題の閲覧権限（選手のチームに在籍中か）を取得する。
   // 失敗した場合は権限が分からないため課題の表示自体を出さない
   const playerTeamId = player?.team_id ?? null;
   useEffect(() => {

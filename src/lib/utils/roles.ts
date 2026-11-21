@@ -109,6 +109,15 @@ export const isOfficerRole = (permissionGroup: string | null): boolean =>
  * usePermission.canManagePlayerTasks / RLS の player_tasks_insert・player_tasks_update_clear・
  * player_tasks_update_edit・player_tasks_delete・player_task_comments_insert（20261004000002）と条件を一致させること。
  */
+/**
+ * 選手の課題（player_tasks / player_task_comments）の閲覧権限
+ *
+ * 選手のチームに在籍中（permissionGroup が null でない）のメンバー全員。役割は問わない。
+ * RLS の player_tasks_select（20261121000002）と条件を一致させること。
+ */
+export const canViewPlayerTasksRole = (permissionGroup: string | null): boolean =>
+  permissionGroup !== null;
+
 export const canManagePlayerTasksRole = (
   permissionGroup: string | null,
   isSiteAdmin: boolean = false

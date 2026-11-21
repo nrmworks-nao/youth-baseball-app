@@ -23,6 +23,7 @@ import { useSiteAdmin } from "@/hooks/useSiteAdmin";
 import { getAuthUser } from "@/lib/supabase/my-data";
 import { getPlayer } from "@/lib/supabase/queries/players";
 import { isOpenPlayerTask } from "@/lib/utils/player-task-status";
+import { canViewPlayerTasksRole } from "@/lib/utils/roles";
 import {
   PLAYER_TASK_MAX_LENGTH,
   addPlayerTaskComment,
@@ -109,7 +110,8 @@ export default function PlayerTasksPage() {
     isSiteAdmin
   );
   const canManage = access !== null && canManagePlayerTasks();
-  const canView = access !== null && (canManage || access.isGuardian);
+  // 閲覧は在籍中のメンバー全員（登録・コメント・クリアは監督・コーチ・サイト管理者のまま）
+  const canView = access !== null && canViewPlayerTasksRole(access.permissionGroup);
 
   useEffect(() => {
     let cancelled = false;
@@ -349,8 +351,7 @@ export default function PlayerTasksPage() {
   );
 
   if (pageError) return <ErrorDisplay message={pageError} />;
-  // サイト管理者の判定が終わるまでは、権限なしと判断しない
-  if (!isPageLoading && !isSiteAdminLoading && !canView) {
+  if (!isPageLoading && !canView) {
     return <ErrorDisplay message="権限がありません" />;
   }
 
