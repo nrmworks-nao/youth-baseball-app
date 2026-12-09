@@ -115,6 +115,16 @@ export default function LineSettingsPage() {
       </div>
 
       <div className="space-y-4 p-4">
+        {/* LINE への共有の基本導線と、グループ通知の費用負担の案内（docs/OPERATIONS.md と同じ内容） */}
+        <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
+          <p>
+            チームへの共有は、連絡などの画面にある「LINEで共有」ボタンから行うのが基本です（費用はかかりません）。
+          </p>
+          <p className="mt-1">
+            LINEグループへの自動通知は、チーム自身の LINE 公式アカウントを使います。メッセージの通数と費用は、そのアカウントの料金プランの範囲になります。
+          </p>
+        </div>
+
         {/* Bot設定 */}
         <Card>
           <CardHeader>
