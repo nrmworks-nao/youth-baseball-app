@@ -144,7 +144,7 @@ export default function LineSettingsPage() {
               </div>
               {!isConnected && (
                 <p className="text-xs text-gray-400">
-                  Botをグループに招待すると自動で接続されます
+                  Botをグループに招待しただけでは接続されません。グループへの自動通知の接続は、運営者による設定が必要です
                 </p>
               )}
               <div className="flex items-center justify-between">

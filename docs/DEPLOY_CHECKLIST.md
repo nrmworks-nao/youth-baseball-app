@@ -8,8 +8,8 @@
 | NEXT_PUBLIC_SUPABASE_ANON_KEY | ✅ | 同上 |
 | SUPABASE_SERVICE_ROLE_KEY | ✅ | 同上（サーバーサイドのみ） |
 | NEXT_PUBLIC_LIFF_ID | ✅ | LINE Developers → LIFFアプリ |
-| LINE_CHANNEL_ACCESS_TOKEN | ✅ | LINE Developers → Messaging API |
-| LINE_CHANNEL_SECRET | ✅ | 同上 |
+| LINE_CHANNEL_SECRET | ✅ | LINE Developers → Messaging API。Webhook の署名検証と、LINE ログインの新規ユーザー作成（初期パスワードの生成）に使う |
+| LINE_CHANNEL_ACCESS_TOKEN | 不要 | 現在のコードは参照しない（LINE グループ通知の送信には、チームごとの `team_line_config.line_channel_access_token` を使う。`docs/OPERATIONS.md` 2章） |
 | GEMINI_API_KEY | ✅ | Google AI Studio |
 | NEXT_PUBLIC_APP_URL | ✅ | デプロイ先URL（例: https://xxx.vercel.app） |
 | NEXT_PUBLIC_VAPID_PUBLIC_KEY | Web Push を使う場合 | Web Push（VAPID）の公開鍵。未設定だと通知の購読UIが動作しない |
@@ -31,6 +31,7 @@
 - [ ] LIFF Endpoint URL をデプロイ先URLに変更
 - [ ] Messaging API Webhook URL を `https://xxx.vercel.app/api/webhooks/line` に設定
 - [ ] Webhook の利用を ON に設定
+- Bot をグループに招待しても、グループは自動では接続されない（Issue #128）。グループ通知を使うチームの `team_line_config.line_group_id` は、運営者が DB に直接設定する（`docs/OPERATIONS.md` 2.3）
 
 ## デプロイ後の確認
 
