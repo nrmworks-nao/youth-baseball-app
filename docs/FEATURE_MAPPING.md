@@ -1,6 +1,7 @@
 # Youth Baseball Team Hub — 機能実装マッピング
 
-> 最終更新: 2026-12-09 第45弾（1ユーザー1チーム制限〔F-AUTH-007〕の案内を招待ページ・参加 API に追加〔`src/lib/constants/team-membership.ts`〕、メニュー画面にお問い合わせの案内、LINE連携設定画面に共有・費用負担の案内、運用メモ `docs/OPERATIONS.md`。Issue #121、ADR-0122。ユーザーの指示により reviewer のレビューなし。DB 変更なし）
+> 最終更新: 2026-12-10 第46弾（LINE Webhook の join イベントで、`line_group_id` が未設定の全チームの行にグループ ID を書き込んでいた不具合を修正〔F-NOTIF-001。自動紐づけを廃止〕。Issue #128、ADR-0123。ユーザーの指示により reviewer のレビューなし。DB 変更なし）
+> 2026-12-09 第45弾（1ユーザー1チーム制限〔F-AUTH-007〕の案内を招待ページ・参加 API に追加〔`src/lib/constants/team-membership.ts`〕、メニュー画面にお問い合わせの案内、LINE連携設定画面に共有・費用負担の案内、運用メモ `docs/OPERATIONS.md`。Issue #121、ADR-0122。ユーザーの指示により reviewer のレビューなし。DB 変更なし）
 > 2026-12-09 第44弾（利用規約・プライバシーポリシーの文面確定とドラフト解除〔F-AUTH-001b、Issue #125〕。問い合わせ窓口にメールを追加、外部サービスから Google Gemini を削除、EXIF の記載を「原則」に修正。ユーザーの指示により reviewer のレビューなし。DB 変更なし）
 > 2026-12-09 第43弾（招待コードの暗号学的乱数化と有効期限30日〔F-AUTH-003、Issue #118〕、新規チームの承認制 ON〔F-AUTH-002、Issue #119〕、利用規約 `/terms`・プライバシーポリシー `/privacy` と新規登録時の同意チェック〔F-AUTH-001b、Issue #120〕。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。DB 変更なし。ADR-0119〜0121）
 > 2026-11-02 第38弾（ヘッダーの未読通知件数・未読連絡件数〔F-NOTIF-003・F-COM-003〕の Realtime をやめ、DB 関数 `get_unread_counts`〔SECURITY INVOKER、`20261102000001`〕の 1 回で取得する。ページの読み込み・アプリに戻ったとき・既読にした直後〔1 回〕・表示中の 60 秒ごと。表示中の件数の更新は最大 60 秒〔10/26 より前と同じ〕。Realtime 用のトリガ・ポリシー・publication は `20261102000002` で削除〔デプロイ後に本番適用済み〕。`main` 直接コミット。ユーザーの指示により reviewer のレビューなし。ADR-0113 改訂）
@@ -179,7 +180,7 @@
 
 | 機能ID | 機能名 | ステータス | 実装パス | 備考 |
 |--------|-------|----------|---------|------|
-| F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応 |
+| F-NOTIF-001 | LINEグループ通知連携 | ✅ 実装済 | `src/app/api/notifications/line/route.ts`、`src/app/api/webhooks/line/route.ts`、`src/app/(main)/settings/line/page.tsx` | 投稿・イベント・会計・ショップ・練習試合・バッジ通知対応、通知フラグ個別設定対応。Webhook の join イベントではグループ ID を保存しない（以前は `line_group_id` が未設定の全チームの行に書き込んでいた不具合を修正。グループ ID の設定は運営者による明示的な設定に限る。テスト `src/app/api/webhooks/line/route.test.ts`。2026-12-10 第46弾、Issue #128、ADR-0123） |
 | F-NOTIF-002 | 個別LINE通知 | ✅ 実装済 | `src/app/api/notifications/line/route.ts` | `target_user_ids`での個別送信に加え、`users.notification_settings`（schedule/post/accounting/ranking）による配信時フィルタを実装。対応キーのない通知タイプは全員に通知（安全側）。`photo_report` は管理者宛モデレーション通知のため意図的に個人設定非連動（ADR-0014） |
 | F-NOTIF-003 | アプリ内通知 | ✅ 実装済 | `src/app/(main)/notifications/page.tsx`、`src/lib/supabase/queries/notifications.ts`（`NOTIFICATIONS_UPDATED_EVENT`）、`src/app/(main)/layout.tsx`（ベルの未読件数。`useUnreadCounts`、ADR-0113）、`src/lib/supabase/queries/unread-counts.ts`（`getUnreadCounts`）、`supabase/migrations/20261102000001_get_unread_counts.sql`、`supabase/migrations/20261102000002_drop_unread_counts_realtime.sql`、`src/components/features/calendar/create-event-modal.tsx` | 未読バッジ・通知一覧・既読管理・遷移リンク対応。新規予定の通知リンクは `/calendar`（常に今月表示）から `/calendar/{eventId}`（イベント詳細）に変更（予定変更通知は従来から詳細へリンク）。詳細の「カレンダーに戻る」がその予定の月を指すため、来月以降の予定でも通知からその日付の月に到達できる（ADR-0036） |
 

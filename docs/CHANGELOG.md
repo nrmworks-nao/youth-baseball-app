@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-10 第46弾（LINE Webhook のグループ参加処理が未設定の全チームにグループ ID を書き込む不具合の修正。Issue #128）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。ADR-0123。**画面の通し操作・実機の LINE での確認は未実施**。
+
+### Fixed
+
+- **LINE Webhook（`/api/webhooks/line`）の join イベントが、`line_group_id` が未設定の全チームの `team_line_config` の行にグループ ID を書き込んでいた**（F-NOTIF-001）: Bot がどこかの LINE グループに参加すると、チームを特定せずに未設定の行すべてを更新していた。join イベントにはどのチームのグループかを特定できる情報がないため、**自動紐づけをやめ、join では何も保存しない**ようにした。グループ ID の設定は、チームを特定した明示的な手続き（現在は運営者による DB への直接設定のみ）に限る
+  - 接続済みのチームの設定は変わらない。leave（Bot の退出）で該当の行の `line_group_id` を外す処理、follow（友だち追加）の処理、署名検証は従来どおり
+
+### Changed
+
+- 「LINE連携設定」画面の未接続時の案内を、「Botをグループに招待すると自動で接続されます」から「Botをグループに招待しただけでは接続されません。グループへの自動通知の接続は、運営者による設定が必要です」に変更
+- `docs/DEPLOY_CHECKLIST.md`: コードが参照していない `LINE_CHANNEL_ACCESS_TOKEN` を「不要」に修正。`LINE_CHANNEL_SECRET` の用途（Webhook の署名検証と LINE ログインの新規ユーザー作成）を追記
+- `docs/OPERATIONS.md` 2.3、`docs/ARCHITECTURE.md` の Webhook の流れ、要件定義書の LINE Bot セットアップ手順（現状との差分）を更新
+
+### Notes
+
+- テスト: `src/app/api/webhooks/line/route.test.ts`（9 件。未設定のチームが複数ある状態で join を受けてもどの行にも書き込まない、接続済みの行も書き換えない、leave は該当の行だけ外す、follow は `team_line_config` に触れない、署名なし・別シークレットの署名は 401、シークレット未設定は 500）。join の 2 件は修正前のコードで失敗することを確認した
+- **オーナーの確認事項**: (1) 修正前に意図しないグループ ID が入った行がないか（`docs/OPERATIONS.md` 2.3 の SQL）。(2) 自チームでグループ通知を使っている場合、Bot がグループから外れると `line_group_id` が外れ、招待し直しても自動では戻らない（DB への再設定が必要）
+- Webhook の署名検証が運営者のチャネル1つ分であること（各チームの公式アカウントの Webhook を受け取れない）は、本弾では直していない（ADR-0123）
+
 ## [Unreleased] - 2026-12-09 第45弾（全国公開の運用前提の明文化: 1チーム制限の案内、サポート表示、運用メモ。Issue #121）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。ADR-0122。**画面の通し操作は未実施**（デプロイ後にユーザーが確認する）。

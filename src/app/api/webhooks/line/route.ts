@@ -4,7 +4,12 @@ import crypto from "crypto";
 
 /**
  * LINE Webhook受信エンドポイント
- * グループ参加時のgroup_id自動取得などを処理
+ *
+ * - join（Bot がグループに参加）: 何も保存しない（チームを特定できないため自動では紐づけない。Issue #128）
+ * - leave（Bot がグループから退出）: そのグループ ID を持つ行の line_group_id を外す
+ * - follow（友だち追加）: users.line_id が一致する本人の line_user_id を記録する
+ *
+ * 署名は運営者のチャネル 1 つ分（LINE_CHANNEL_SECRET）で検証する
  */
 export async function POST(request: NextRequest) {
   const body = await request.text();
@@ -29,16 +34,12 @@ export async function POST(request: NextRequest) {
   for (const event of events) {
     switch (event.type) {
       case "join": {
-        // Botがグループに参加した時、group_idを保存
-        if (event.source.type === "group") {
-          const groupId = event.source.groupId;
-          // team_line_configにgroup_idを更新
-          // line_group_idがまだ設定されていないチームに紐づけ
-          await supabase
-            .from("team_line_config")
-            .update({ line_group_id: groupId })
-            .is("line_group_id", null);
-        }
+        // Bot がグループに参加した時: 何も保存しない。
+        // 以前は line_group_id が未設定の「全チーム」の行にこのグループ ID を書き込んでいた
+        // （どのチームのグループかを特定していなかったため、無関係なチームに他チームの
+        // グループ ID が入り、通知が別チームのグループへ届く事故につながる。Issue #128、ADR-0123）。
+        // join イベントにはチームを特定できる情報がないので、自動では紐づけない。
+        // グループ ID の設定は、チームを特定した明示的な手続きに限る（docs/OPERATIONS.md 2.3）
         break;
       }
       case "follow": {

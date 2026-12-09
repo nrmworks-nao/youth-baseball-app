@@ -1149,10 +1149,14 @@ Vercel Cron（vercel.json の crons で登録、GET で起動）
     → notifications テーブルへアプリ内通知レコード作成（フィルタ後の対象ユーザー）
   ← クライアント: 通知一覧 /notifications で未読バッジ表示・既読処理
 
-LINE Webhook（Botグループ参加時）
+LINE Webhook
   → POST /api/webhooks/line
-    X-Line-Signature ヘッダーで署名検証（HMAC-SHA256）
-    → join イベント: team_line_config.group_id を自動保存
+    X-Line-Signature ヘッダーで署名検証（HMAC-SHA256。運営者のチャネル1つ分）
+    → join イベント（Bot がグループに参加）: 何も保存しない
+      （チームを特定できないため自動では紐づけない。Issue #128、ADR-0123。
+        以前は line_group_id が未設定の全チームの行に書き込んでいた）
+    → leave イベント（Bot がグループから退出）: そのグループ ID を持つ行の line_group_id を外す
+    → follow イベント（友だち追加）: users.line_id が一致する本人の line_user_id を記録
 ```
 
 ### 3.3 チームカラーのテーマ適用（CSS カスタムプロパティ）
