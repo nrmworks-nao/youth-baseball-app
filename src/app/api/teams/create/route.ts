@@ -90,6 +90,9 @@ export async function POST(req: Request) {
         created_by: requesterId,
         invite_code: inviteCode,
         invite_expires_at: getDefaultInviteExpiry(),
+        // 招待リンクが漏れても第三者が即メンバーにならないよう、新規チームは承認制 ON で始める
+        // （DB 既定値は FALSE のまま。既存チームの設定値は変えず、設定画面で切り替えられる）
+        require_approval: true,
       })
       .select()
       .single();

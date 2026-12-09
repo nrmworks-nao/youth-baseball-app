@@ -213,4 +213,11 @@ describe("POST /api/teams/create", () => {
     expect(expiresAt).toBeGreaterThanOrEqual(before + thirtyDaysMs);
     expect(expiresAt).toBeLessThanOrEqual(after + thirtyDaysMs);
   });
+
+  it("新規チームは参加承認制 ON（require_approval = true）で作成する", async () => {
+    const res = await POST(buildRequest({ name: "テストチーム" }, VALID_TOKEN));
+    expect(res.status).toBe(200);
+    expect(state.teamInserts).toHaveLength(1);
+    expect(state.teamInserts[0].require_approval).toBe(true);
+  });
 });

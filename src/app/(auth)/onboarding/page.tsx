@@ -239,6 +239,10 @@ export default function OnboardingPage() {
               チーム作成者と役員（監督・会長・副会長）にはチーム管理者権限が自動で付与されます。役割はチーム内での立場を表します。
             </p>
 
+            <p className="text-xs text-gray-500">
+              作成したチームは、招待リンクからの参加にチーム管理者の承認が必要な設定で始まります（チーム設定で変更できます）。
+            </p>
+
             <div className="flex gap-3">
               <Button
                 variant="outline"
