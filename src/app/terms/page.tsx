@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 /**
  * 利用規約（未ログインでも閲覧できる公開ページ）
  *
- * 文面は叩き台。運営者（オーナー）の最終確認が済むまで LEGAL_IS_DRAFT = true のままにする
+ * 文面は 2026-12-09 に運営者（オーナー）が確定した（Issue #125）。変えたときは LEGAL_VERSION を更新する
  */
 const SECTIONS: readonly LegalSection[] = [
   {
