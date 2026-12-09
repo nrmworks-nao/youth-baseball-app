@@ -1,6 +1,0 @@
-- [フォームは RHF+Zod ではなく手書き state 方式](feedback_forms_no_rhf.md) — 指示書と違いリポジトリに RHF/Zod は未導入。既存フォームの流儀に合わせる
-- [ローカル検証ハーネス](reference_local_verification.md) — 実ビルド CSS 必須（a{min-height:44px}）、headless Chrome（recharts は CDP で実時間待ち）、node:test、docker postgres:16、pypdf、本番スキーマ＋PostgREST で Next 丸ごと E2E
-- [Vitest 導入は npm 内部エラーで見送り中](project_vitest_install_blocked.md) — npm 10.9.8 で edgesOut null。同じコマンドを再試行せず選択肢を示す
-- [招待ログイン導線の既知の未対応](project_invite_login_gaps.md) — 退団者の再参加・LINE ログイン後の /onboarding 行きとも 2026-09-26 対応。再参加は migration 本番適用が前提
-- [ライブ入力・公開ページの既存バグと本番の実態](project_live_engine_known_bugs.md) — 2026-10-05 に招待コードポリシー削除・公開 API を service role 化（チーム間連携が隠れ依存していた）
-- [メール新規登録は Confirm email オフ運用](project_email_signup_no_confirm.md) — 2026-10-05 決定。public.users はログイン API が作る（トリガーなし）
