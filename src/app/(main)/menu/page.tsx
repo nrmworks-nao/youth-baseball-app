@@ -24,6 +24,7 @@ import { useCurrentTeam } from "@/hooks/useCurrentTeam";
 import { usePermission } from "@/hooks/usePermission";
 import { Loading } from "@/components/ui/loading";
 import { cn } from "@/lib/utils/cn";
+import { LegalLinks } from "@/components/features/legal/legal-links";
 
 type MenuItem = {
   href: string;
@@ -154,6 +155,9 @@ export default function MenuPage() {
             </div>
           </div>
         </button>
+
+        {/* 利用規約・プライバシーポリシー */}
+        <LegalLinks className="py-4" />
       </div>
     </div>
   );
