@@ -30,6 +30,7 @@ import {
   normalizeTeamColor,
 } from "@/lib/utils/team-color";
 import { cn } from "@/lib/utils/cn";
+import { INVITE_EXPIRY_DAYS } from "@/lib/utils/invite-code";
 import type { Team, TeamMember, RankingMetric } from "@/types";
 
 function getAppUrl() {
@@ -277,11 +278,11 @@ export default function SettingsPage() {
     if (!team) return;
     setIsGenerating(true);
     try {
-      const code = await generateInviteCode(team.id);
+      const { code, expiresAt } = await generateInviteCode(team.id);
       setTeam({
         ...team,
         invite_code: code,
-        invite_expires_at: null,
+        invite_expires_at: expiresAt,
       });
     } catch {
       setSaveMessage("招待コードの生成に失敗しました");
@@ -696,6 +697,13 @@ export default function SettingsPage() {
                           )
                         : "なし"}
                     </p>
+                    {!team?.invite_expires_at && (
+                      <p className="text-xs text-amber-600">
+                        このリンクには有効期限がありません。「リンクを再生成」を押すと、
+                        {INVITE_EXPIRY_DAYS}日間有効な新しいリンクに切り替わります
+                        （古いリンクは使えなくなります）
+                      </p>
+                    )}
                     <div className="flex items-center justify-center rounded-lg border border-gray-200 p-4 sm:p-6">
                       <QRCodeSVG value={inviteUrl} size={160} className="max-w-full h-auto" />
                     </div>
@@ -725,6 +733,9 @@ export default function SettingsPage() {
                       ? "新しいリンクを生成"
                       : "リンクを再生成"}
                 </Button>
+                <p className="text-xs text-gray-400">
+                  生成したリンクは{INVITE_EXPIRY_DAYS}日間有効です。期限が切れたら新しいリンクを生成してください
+                </p>
               </div>
             </CardContent>
           </Card>

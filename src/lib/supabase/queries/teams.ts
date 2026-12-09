@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import { refreshCurrentTeam } from "@/lib/supabase/current-team";
+import { createInviteCode, getDefaultInviteExpiry } from "@/lib/utils/invite-code";
 import type { InviteTeamInfo, Team, TeamMember, RankingConfig } from "@/types";
 
 /** 自分の所属チーム一覧 */
@@ -53,23 +54,26 @@ function isInviteTeamInfo(value: unknown): value is InviteTeamInfo {
   return typeof row.id === "string" && typeof row.name === "string";
 }
 
-/** 招待コード生成・更新 */
-export async function generateInviteCode(teamId: string): Promise<string> {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  let code = "";
-  for (let i = 0; i < 10; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
+/**
+ * 招待コードを再発行する（新しいコードと既定の有効期限を保存して返す）
+ *
+ * 再発行すると古いコードは使えなくなる。有効期限は発行から INVITE_EXPIRY_DAYS 日後
+ */
+export async function generateInviteCode(
+  teamId: string
+): Promise<{ code: string; expiresAt: string }> {
+  const code = createInviteCode();
+  const expiresAt = getDefaultInviteExpiry();
 
   const { error } = await supabase
     .from("teams")
     .update({
       invite_code: code,
-      invite_expires_at: null,
+      invite_expires_at: expiresAt,
     })
     .eq("id", teamId);
   if (error) throw error;
-  return code;
+  return { code, expiresAt };
 }
 
 /** 参加承認設定の更新 */

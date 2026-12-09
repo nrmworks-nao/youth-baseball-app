@@ -197,4 +197,20 @@ describe("POST /api/teams/create", () => {
     expect(res.status).toBe(400);
     expect(state.teamInserts).toHaveLength(0);
   });
+
+  it("招待コードは共通関数の形式（10文字・紛らわしい文字なし）で、30日後の有効期限つきで保存する", async () => {
+    const before = Date.now();
+    const res = await POST(buildRequest({ name: "テストチーム" }, VALID_TOKEN));
+    const after = Date.now();
+    expect(res.status).toBe(200);
+    expect(state.teamInserts).toHaveLength(1);
+    const inserted = state.teamInserts[0];
+    expect(inserted.invite_code).toMatch(
+      /^[ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789]{10}$/
+    );
+    const expiresAt = new Date(String(inserted.invite_expires_at)).getTime();
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    expect(expiresAt).toBeGreaterThanOrEqual(before + thirtyDaysMs);
+    expect(expiresAt).toBeLessThanOrEqual(after + thirtyDaysMs);
+  });
 });
