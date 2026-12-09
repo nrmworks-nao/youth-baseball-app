@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { PRIVACY_PATH, TERMS_PATH } from "@/lib/constants/legal";
 import Image from "next/image";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -732,6 +733,28 @@ export default function InvitePage() {
               </svg>
               LINEでログイン
             </Button>
+
+            <p className="text-center text-xs text-gray-400">
+              ログインすることで
+              <Link
+                href={TERMS_PATH}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-gray-600"
+              >
+                利用規約
+              </Link>
+              ・
+              <Link
+                href={PRIVACY_PATH}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-gray-600"
+              >
+                プライバシーポリシー
+              </Link>
+              に同意したものとみなします
+            </p>
           </div>
         </div>
       </div>

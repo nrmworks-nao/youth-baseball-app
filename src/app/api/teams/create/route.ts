@@ -9,6 +9,7 @@ import {
   isMembershipStateRow,
   resolveMembershipDestination,
 } from "@/lib/utils/invite-membership";
+import { createInviteCode, getDefaultInviteExpiry } from "@/lib/utils/invite-code";
 
 const VALID_PERMISSION_GROUPS = [
   "director", "president", "vice_president", "captain", "coach", "treasurer", "publicity", "parent",
@@ -77,12 +78,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // 招待コード生成
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-    let inviteCode = "";
-    for (let i = 0; i < 10; i++) {
-      inviteCode += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    // 招待コード生成（暗号学的乱数。既定で有効期限つき）
+    const inviteCode = createInviteCode();
     // チーム作成
     const { data: team, error: teamError } = await supabaseAdmin
       .from("teams")
@@ -92,7 +89,10 @@ export async function POST(req: Request) {
         league: league?.trim() || null,
         created_by: requesterId,
         invite_code: inviteCode,
-        invite_expires_at: null,
+        invite_expires_at: getDefaultInviteExpiry(),
+        // 招待リンクが漏れても第三者が即メンバーにならないよう、新規チームは承認制 ON で始める
+        // （DB 既定値は FALSE のまま。既存チームの設定値は変えず、設定画面で切り替えられる）
+        require_approval: true,
       })
       .select()
       .single();

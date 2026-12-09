@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { PRIVACY_PATH, TERMS_PATH } from "@/lib/constants/legal";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -435,7 +436,15 @@ export default function LoginPage() {
           )}
 
           <p className="text-center text-xs text-gray-400">
-            ログインすることで利用規約・プライバシーポリシーに同意したものとみなします
+            ログインすることで
+            <Link href={TERMS_PATH} className="underline hover:text-gray-600">
+              利用規約
+            </Link>
+            ・
+            <Link href={PRIVACY_PATH} className="underline hover:text-gray-600">
+              プライバシーポリシー
+            </Link>
+            に同意したものとみなします
           </p>
         </div>
 

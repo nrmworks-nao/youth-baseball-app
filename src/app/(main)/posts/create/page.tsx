@@ -23,6 +23,7 @@ import { sendPushNotification } from "@/lib/notifications/push";
 import { getErrorMessage } from "@/lib/supabase/error-handler";
 import type { PostPriority, PostCategory } from "@/types";
 import { getPostAuthorName, getSelectablePostCategories, isAppPost } from "@/lib/utils/post-category";
+import { POST_IMAGE_VISIBILITY_NOTE } from "@/lib/constants/legal";
 
 const PRIORITY_OPTIONS: { value: PostPriority; label: string; description: string }[] = [
   { value: "normal", label: "通常", description: "一般的な連絡" },
@@ -298,6 +299,7 @@ export default function CreatePostPage() {
           </svg>
           {isUploading ? "アップロード中..." : "画像を添付"}
         </label>
+        <p className="text-xs text-gray-500">{POST_IMAGE_VISIBILITY_NOTE}</p>
 
         {submitError && (
           <p className="text-sm text-red-600">{submitError}</p>

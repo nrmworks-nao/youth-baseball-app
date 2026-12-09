@@ -10,6 +10,8 @@ import { Loading } from "@/components/ui/loading";
 import { supabase } from "@/lib/supabase/client";
 import { getSafeRedirectPath } from "@/lib/utils/safe-redirect";
 import { buildLoginPath, classifySignUpResult } from "@/lib/utils/auth-errors";
+import { LegalLinks } from "@/components/features/legal/legal-links";
+import { LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH } from "@/lib/constants/legal";
 
 /** フォーム下に出す案内（エラー、または登録完了でログインを促す案内） */
 interface RegisterNotice {
@@ -29,6 +31,8 @@ function RegisterForm() {
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [phone, setPhone] = useState("");
+  // 利用規約・プライバシーポリシーへの同意（チェックなしでは登録を送信しない）
+  const [agreed, setAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState<RegisterNotice | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -49,6 +53,9 @@ function RegisterForm() {
     }
     if (password !== passwordConfirm) {
       errors.passwordConfirm = "パスワードが一致しません";
+    }
+    if (!agreed) {
+      errors.agreed = "利用規約とプライバシーポリシーへの同意が必要です";
     }
 
     setFieldErrors(errors);
@@ -71,6 +78,10 @@ function RegisterForm() {
           data: {
             display_name: displayName.trim(),
             phone: phone.trim() || null,
+            // 同意した日時と規約の版を記録する（user_metadata。DB のテーブルは増やさない）。
+            // 本人が書き換えられる領域のため、同意の記録としてのみ使い、権限の判定には使わない
+            terms_agreed_at: new Date().toISOString(),
+            terms_version: LEGAL_VERSION,
           },
         },
       });
@@ -181,6 +192,44 @@ function RegisterForm() {
             autoComplete="tel"
           />
 
+          <div>
+            <label className="flex items-start gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-green-600"
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
+                aria-invalid={fieldErrors.agreed ? true : undefined}
+                aria-describedby={fieldErrors.agreed ? "agreed-error" : undefined}
+              />
+              <span>
+                <Link
+                  href={TERMS_PATH}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-green-600 hover:underline"
+                >
+                  利用規約
+                </Link>
+                と
+                <Link
+                  href={PRIVACY_PATH}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-green-600 hover:underline"
+                >
+                  プライバシーポリシー
+                </Link>
+                に同意します
+              </span>
+            </label>
+            {fieldErrors.agreed && (
+              <p id="agreed-error" role="alert" className="mt-1 text-xs text-red-600">
+                {fieldErrors.agreed}
+              </p>
+            )}
+          </div>
+
           {notice && (
             <div className="space-y-1 text-center text-sm" role="alert">
               <p className={notice.isSuccess ? "text-green-700" : "text-red-600"}>
@@ -201,7 +250,7 @@ function RegisterForm() {
             type="submit"
             size="lg"
             className="w-full"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !agreed}
           >
             {isSubmitting ? (
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -216,6 +265,8 @@ function RegisterForm() {
             </Link>
           </p>
         </form>
+
+        <LegalLinks newTab />
       </div>
     </div>
   );
