@@ -1,13 +1,13 @@
 /**
  * 利用規約・プライバシーポリシーの共通設定
  *
- * 文面（/terms・/privacy）は叩き台で、運営者（オーナー）の最終確認が済むまで
- * LEGAL_IS_DRAFT を true にしておく（ページ上部に「準備中の案」である旨を出す）。
- * 確認が済んだら false にし、内容を変えたときは LEGAL_VERSION（改定日）を更新する。
+ * 文面（/terms・/privacy）は 2026-12-09 に運営者（オーナー）が確定した（Issue #125）。
+ * 内容を変えたときは LEGAL_VERSION・LEGAL_UPDATED_LABEL（改定日）を更新する。
+ * 確認前の案を掲示するときだけ LEGAL_IS_DRAFT を true にする（ページ上部に「準備中の案」である旨を出す）。
  */
 
 /** 文面が運営者の最終確認前の案かどうか（true の間はページ上部に案内を出す） */
-export const LEGAL_IS_DRAFT = true;
+export const LEGAL_IS_DRAFT = false;
 
 /**
  * 規約・ポリシーの版（最終改定日）。新規登録時に同意した版として記録する
@@ -21,15 +21,14 @@ export const LEGAL_UPDATED_LABEL = "2026年12月9日";
 /** サービス名 */
 export const LEGAL_SERVICE_NAME = "Youth Baseball Team Hub";
 
-/** 運営者の表記（個人開発。正式な表記はオーナーが確定する） */
+/** 運営者の表記（屋号「NRMWORKS」。個人による開発・運営） */
 export const LEGAL_OPERATOR_NAME = "NRMWORKS（個人による開発・運営）";
 
-/**
- * 問い合わせ窓口の案内（メールアドレス等の専用窓口はオーナーが確定する。
- * 確定するまではアプリ内の「バグ報告」とチーム管理者経由を案内する）
- */
-export const LEGAL_CONTACT_TEXT =
-  "ログイン後のメニュー「バグ報告」からご連絡ください。ログインできない場合は、所属チームの管理者を通じてご連絡ください。";
+/** 問い合わせ窓口のメールアドレス */
+export const LEGAL_CONTACT_EMAIL = "info@nrmworks.jp";
+
+/** 問い合わせ窓口の案内（メールとアプリ内の「バグ報告」を併用する） */
+export const LEGAL_CONTACT_TEXT = `メール（${LEGAL_CONTACT_EMAIL}）、またはログイン後のメニュー「バグ報告」からご連絡ください。ログインできない場合は、メールでご連絡いただくか、所属チームの管理者を通じてご連絡ください。`;
 
 export const TERMS_PATH = "/terms";
 export const PRIVACY_PATH = "/privacy";
