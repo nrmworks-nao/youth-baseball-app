@@ -179,7 +179,23 @@ export async function POST(req: Request) {
       // 新規ユーザー: ダミーメール + 決定的パスワードで作成
       // （パスワードはセッション確立には使用しないが、空にしないための初期値）
       const dummyEmail = buildLineDummyEmail(lineProfile.userId);
-      const secret = process.env.LINE_CHANNEL_SECRET || "default-secret";
+
+      // 初期パスワードの鍵（LINE_CHANNEL_SECRET）が未設定なら、ユーザーを作らずに止める（fail closed）。
+      // 以前は未設定のとき固定文字列にフォールバックしていたため、鍵がリポジトリに載っている値になり、
+      // LINE ユーザー ID を知る人がダミーメールと初期パスワードを再現してメール + パスワードで
+      // ログインできた（Issue #130、ADR-0124）。設定漏れに気づけるよう、代わりの値では続行しない。
+      // 既存ユーザーのログイン（上の分岐）はこの鍵を使わないため、未設定でも影響しない
+      // 空文字・空白だけの値も未設定として扱う
+      const secret = process.env.LINE_CHANNEL_SECRET;
+      if (!secret || secret.trim() === "") {
+        console.error(
+          "LINE認証 - LINE_CHANNEL_SECRET が設定されていないため、新規ユーザーを作成しません"
+        );
+        return NextResponse.json(
+          { error: "サーバー設定エラー: LINE_CHANNEL_SECRET未設定" },
+          { status: 500 }
+        );
+      }
       const initialPassword = crypto
         .createHmac("sha256", secret)
         .update(lineProfile.userId)

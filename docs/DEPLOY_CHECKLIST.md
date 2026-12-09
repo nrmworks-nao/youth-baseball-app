@@ -8,7 +8,7 @@
 | NEXT_PUBLIC_SUPABASE_ANON_KEY | ✅ | 同上 |
 | SUPABASE_SERVICE_ROLE_KEY | ✅ | 同上（サーバーサイドのみ） |
 | NEXT_PUBLIC_LIFF_ID | ✅ | LINE Developers → LIFFアプリ |
-| LINE_CHANNEL_SECRET | ✅ | LINE Developers → Messaging API。Webhook の署名検証と、LINE ログインの新規ユーザー作成（初期パスワードの生成）に使う |
+| LINE_CHANNEL_SECRET | ✅ | LINE Developers → Messaging API。Webhook の署名検証と、LINE ログインの新規ユーザー作成（初期パスワードの生成）に使う。**未設定だと、LINE ログインでの新規登録と Webhook が 500 で止まる**（代わりの値では動かさない。Issue #130）。既存の LINE ユーザーのログインは未設定でも動く |
 | LINE_CHANNEL_ACCESS_TOKEN | 不要 | 現在のコードは参照しない（LINE グループ通知の送信には、チームごとの `team_line_config.line_channel_access_token` を使う。`docs/OPERATIONS.md` 2章） |
 | GEMINI_API_KEY | ✅ | Google AI Studio |
 | NEXT_PUBLIC_APP_URL | ✅ | デプロイ先URL（例: https://xxx.vercel.app） |
