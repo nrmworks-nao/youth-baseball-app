@@ -1449,7 +1449,7 @@ DB 側の表記ゆれ解消:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase プロジェクト URL | クライアント/サーバー共通 |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 匿名アクセスキー（RLS適用） | クライアント側 |
 | `SUPABASE_SERVICE_ROLE_KEY` | サービスロールキー（RLSバイパス） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
-| `LINE_CHANNEL_SECRET` | LINE Webhook署名検証 | サーバーサイド |
+| `LINE_CHANNEL_SECRET` | LINE Webhook署名検証、LINE ログインの新規ユーザーの初期パスワードの鍵。未設定のときは代わりの値を使わず、Webhook・LINE ログインの新規ユーザー作成とも 500 で止まる（Issue #130、ADR-0124） | サーバーサイド |
 | `NEXT_PUBLIC_APP_URL` | アプリのベースURL（通知リンク生成用） | クライアント/サーバー共通 |
 | `CRON_SECRET` | CRONジョブ認証トークン | サーバーサイド |
 | `GEMINI_API_KEY` | Google Gemini API キー（スコアブックAI解析） | **サーバーサイド専用**（`NEXT_PUBLIC_` 禁止） |
