@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { findTeamByValidInviteCode, fetchVerifiedUserId } from "@/lib/supabase/api-auth";
 import { normalizePosition } from "@/lib/utils/player-options";
+import { ONE_TEAM_LIMIT_ERROR_MESSAGE } from "@/lib/constants/team-membership";
 import type { RejoinedTeamMember, TeamMemberRejoinSnapshot } from "@/types";
 
 /**
@@ -270,7 +271,7 @@ export async function POST(req: Request) {
     // 1ユーザー1チーム制限（別チームに在籍中なら参加不可）
     if (memberships.some((m) => m.team_id !== teamId && m.is_active)) {
       return NextResponse.json(
-        { error: "既に別のチームに所属しています。先に現在のチームを退会してください。" },
+        { error: ONE_TEAM_LIMIT_ERROR_MESSAGE },
         { status: 409 }
       );
     }

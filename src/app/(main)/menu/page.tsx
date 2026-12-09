@@ -25,6 +25,7 @@ import { usePermission } from "@/hooks/usePermission";
 import { Loading } from "@/components/ui/loading";
 import { cn } from "@/lib/utils/cn";
 import { LegalLinks } from "@/components/features/legal/legal-links";
+import { LEGAL_CONTACT_EMAIL, SUPPORT_NOTICE_TEXT } from "@/lib/constants/legal";
 
 type MenuItem = {
   href: string;
@@ -155,6 +156,28 @@ export default function MenuPage() {
             </div>
           </div>
         </button>
+
+        {/* お問い合わせ（窓口は利用規約・プライバシーポリシーの案内と同じ） */}
+        <section
+          aria-labelledby="support-notice-title"
+          className="mt-4 rounded-lg bg-muted px-4 py-3 text-xs text-muted-foreground"
+        >
+          <h2 id="support-notice-title" className="font-medium text-foreground">
+            お問い合わせ
+          </h2>
+          <p className="mt-1">
+            メール（
+            <a href={`mailto:${LEGAL_CONTACT_EMAIL}`} className="underline">
+              {LEGAL_CONTACT_EMAIL}
+            </a>
+            ）、または上の「
+            <Link href="/bugs" className="underline">
+              バグ報告
+            </Link>
+            」からご連絡ください。
+          </p>
+          <p className="mt-1">{SUPPORT_NOTICE_TEXT}</p>
+        </section>
 
         {/* 利用規約・プライバシーポリシー */}
         <LegalLinks className="py-4" />

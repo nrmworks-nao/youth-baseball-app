@@ -30,6 +30,13 @@ export const LEGAL_CONTACT_EMAIL = "info@nrmworks.jp";
 /** 問い合わせ窓口の案内（メールとアプリ内の「バグ報告」を併用する） */
 export const LEGAL_CONTACT_TEXT = `メール（${LEGAL_CONTACT_EMAIL}）、またはログイン後のメニュー「バグ報告」からご連絡ください。ログインできない場合は、メールでご連絡いただくか、所属チームの管理者を通じてご連絡ください。`;
 
+/**
+ * メニュー画面に出すサポートの案内（対応時間は約束しない。趣味のプロジェクトのため）。
+ * 窓口は利用規約・プライバシーポリシーの案内（LEGAL_CONTACT_TEXT）と同じ「メール」と「バグ報告」
+ */
+export const SUPPORT_NOTICE_TEXT =
+  "趣味のプロジェクトとして個人で運営しているため、対応はできる範囲で順次行います。";
+
 export const TERMS_PATH = "/terms";
 export const PRIVACY_PATH = "/privacy";
 

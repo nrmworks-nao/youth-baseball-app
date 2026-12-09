@@ -4,6 +4,10 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { PRIVACY_PATH, TERMS_PATH } from "@/lib/constants/legal";
+import {
+  ONE_TEAM_LIMIT_SIBLING_NOTE,
+  ONE_TEAM_LIMIT_TRANSFER_NOTE,
+} from "@/lib/constants/team-membership";
 import Image from "next/image";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -633,8 +637,15 @@ export default function InvitePage() {
           </div>
           <h2 className="mb-2 text-lg font-bold text-gray-900">別のチームに所属中</h2>
           <p className="text-sm text-gray-600">
-            既に「{existingTeamName}」に所属しています。別のチームに参加するには、先に現在のチームを退会してください。
+            既に「{existingTeamName}」に所属しています。
           </p>
+          <div className="mt-4 space-y-3 rounded-lg bg-gray-50 p-4 text-left text-sm text-gray-700">
+            <p>{ONE_TEAM_LIMIT_TRANSFER_NOTE}</p>
+            <p className="text-xs text-gray-500">
+              退会は、マイページの「チームを退会する」から行えます。
+            </p>
+            <p>{ONE_TEAM_LIMIT_SIBLING_NOTE}</p>
+          </div>
           <Link href="/mypage">
             <Button className="mt-6 w-full" size="lg">
               マイページへ
