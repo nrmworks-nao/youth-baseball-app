@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-09 第42弾（チーム作成 API に本人確認と1ユーザー1チーム制限を追加。Issue #117）
+
+> reviewer のレビュー 1 回（APPROVE）。DB 変更なし。ADR-0118。**画面の通し操作は未実施**（デプロイ後にユーザーが確認する）。
+
+### Security
+
+- **チーム作成 API（`/api/teams/create`）が、リクエスト本文の `userId` をそのまま信用していた**（F-AUTH-002、`src/app/api/teams/create/route.ts`）: service_role（RLS を通らない）で、本文の `userId` をチームの作成者・管理者として登録していたため、他人のユーザー UUID を知っていれば無認証でその人名義のチームを作成でき、チームの大量作成の歯止めもなかった。Authorization ヘッダのアクセストークンを共通ヘルパー `resolveRequester`（`src/lib/supabase/api-auth.ts`、getUser で確かめる）で検証し、作成者はトークンのユーザーに一本化した
+  - トークンなし・無効なトークン → 401（「認証が必要です」）
+  - 本文に `userId` があり、トークンのユーザーと一致しない → 403（「権限がありません」）でチームを作成しない（後方互換のため、一致する `userId` は受け付ける。`/api/teams/join`・`/api/teams/leave` と同じ扱い）
+
+### Changed
+
+- **チーム作成 API でも1ユーザー1チーム制限を確かめる**（要件定義書 F-AUTH-002）: 本人の `team_members` 全行を在籍状態を問わず取得し、在籍中のチームがある・参加申請の承認待ちがある場合は 409 でチームを作成しない。判定は `/onboarding` の振り分けと同じ `resolveMembershipDestination`（`src/lib/utils/invite-membership.ts`）。退団済みの行だけの人は作成できる。所属の取得に失敗したら 500 で作成しない
+- `/onboarding`（`src/app/(auth)/onboarding/page.tsx`）: チーム作成の送信の直前に `getSession()` でアクセストークンを取り、`Authorization: Bearer` で送る。本文の `userId` は送らない。トークンが取れないときは送信せずに「ログインが必要です。再度ログインしてください。」を出す
+- エラーレスポンスを共通ヘルパー `jsonError`、service_role クライアントを `createAdminClient` に置き換えた（文言は従来どおり）
+
+### Notes
+
+- テスト: `src/app/api/teams/create/route.test.ts`（10 件。401〔トークンなし・無効〕、403〔userId 不一致でチームを作成しない〕、正常系〔作成者・管理者がトークンのユーザー〕、旧形式〔一致する userId〕、409〔在籍中・承認待ち〕、退団済みのみなら作成可、所属取得失敗で 500、チーム名が空で 400）。全体は 45 ファイル・500 件が成功。`npx tsc --noEmit`・ESLint も成功
+- 既知の制限: 同じユーザーが作成リクエストを同時に 2 件送ると、両方が所属確認を通り 2 チームが作られうる（DB の一意制約は `team_members(team_id, user_id)` のみ）。送信ボタンは送信中は押せず、影響は本人の状態に限られる。`/api/teams/join` の1ユーザー1チーム判定にも同じ競合がある（ADR-0118）
+
 ## [Unreleased] - 2026-11-21 第41弾（会計期間・期ごとの収支・学年別の会費・期会費の請求）
 
 > `main` 直接コミット。**ユーザーの指示により reviewer のレビューなし**。DB 変更あり（`20261121000003` は push 前に本番 DB へ適用済み）。ADR-0117。**画面の通し操作は未実施**（デプロイ後にユーザーが確認する）。
@@ -3037,6 +3058,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `/api/users/profile` PUT の IDOR（body の `userId` を無認証で信用）— 既存の欠陥、未着手
 - `/api/teams/create` POST が無認証 — 既存の欠陥、未着手
+  - **2026-12-09 第42弾で解消**: Authorization ヘッダのトークンで作成者を検証するようにした（Issue #117、ADR-0118）
 - `users_select_team_members` RLS が同チームメンバーに `users` の全列（email/phone/line_id/line_user_id/notification_settings）を開放（本PRで UI 経由の取得は絞り込み済みだが、PostgREST 直叩きでの露出は残る。恒久対応にはビュー化または自己プロフィール API 化が必要）
 - `players` / `user_children` の SELECT ポリシーに `is_active` 条件がなく、承認待ち・退団済み本人が PostgREST 直叩きで自チームの選手行を読める
 - 退団済み（`left_at` あり）ユーザーの再入団が `UNIQUE(team_id, user_id)` 制約で500エラーになる（`/api/teams/join` 側の対応が別途必要）

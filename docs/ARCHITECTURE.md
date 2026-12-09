@@ -332,6 +332,9 @@ youth-baseball-app/
     取得失敗 → /onboarding（/onboarding で判定し直す）
   → /onboarding: 在籍中 → /home、承認待ち → /pending（window.location.replace）。
     確認が済むまでローディング、取得失敗 → チーム作成フォームを出さず再試行つきのエラー
+    → チーム作成: POST /api/teams/create（Authorization: Bearer〔送信直前に getSession() で取得〕。
+      service_role。resolveRequester でトークンのユーザーを作成者にする。トークンなし・無効 → 401、
+      本文の userId が不一致 → 403。本人の team_members 全行を取得し、/home・/pending 判定なら 409。ADR-0118）
   → /pending（src/app/(auth)/pending/page.tsx。Middleware の認証不要パス）
     → セッション復元を最大3回（1秒間隔）試し、復元できなければ /login
     → 在籍中 → /home、承認待ちでない → /onboarding（window.location.replace）

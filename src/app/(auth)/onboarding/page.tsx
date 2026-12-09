@@ -67,8 +67,8 @@ export default function OnboardingPage() {
         if (cancelled) return;
 
         if (membershipsError) {
-          // 所属状況が分からないままチーム作成フォームを出すと、在籍中・承認待ちの人が
-          // チームを作成できてしまう（チーム作成 API は所属を確認しない）ため、再試行させる
+          // 所属状況が分からないままチーム作成フォームを出すと、在籍中・承認待ちの人に
+          // 作成できないフォームを見せることになる（チーム作成 API 側でも所属を確認して 409 で拒否する）ため、再試行させる
           setMembershipCheckFailed(true);
           setIsCheckingMembership(false);
           return;
@@ -111,14 +111,27 @@ export default function OnboardingPage() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
+      // 認証トークンを付与（API 側でトークンからリクエスタを解決する。body の userId は送らない）。
+      // トークンは自動更新されるため、送信の直前に取得する
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+      if (!accessToken) {
+        setErrorMessage("ログインが必要です。再度ログインしてください。");
+        return;
+      }
+
       const res = await fetch("/api/teams/create", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({
           name: teamData.name,
           region: teamData.region,
           league: teamData.league,
-          userId,
           permissionGroup,
         }),
       });
