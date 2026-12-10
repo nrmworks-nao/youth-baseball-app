@@ -94,9 +94,10 @@ export const LANDING_FEATURES: readonly LandingFeature[] = [
  * 差し替え方（どちらでもよい）:
  *   - public/landing/ の同じ名前のファイルを上書きする
  *   - 画像を public/landing/ に置き、下の src（と width / height）を書き換える
- * width / height は画像の実寸（縦横比の計算に使う）。PNG / JPEG / WebP / SVG に対応。
+ * width / height は表示の基準にする大きさ（縦横比の計算に使う）。画像の実寸と同じ縦横比にする。
+ * PNG / JPEG / WebP / SVG に対応。
  * 素材は開発環境の「テスト少年野球クラブ」の画面を使い、実在のチーム・個人の情報を写さないこと。
- * 現在は仮の画像（プレースホルダー）を置いている。
+ * 現在の画像は実寸 720×1280 の PNG（2026-12-10 に仮の画像から差し替え）。縦横比が同じため 360×640 を指定している。
  */
 export interface LandingScreenshot {
   src: string;
@@ -108,21 +109,21 @@ export interface LandingScreenshot {
 
 export const LANDING_SCREENSHOTS: readonly LandingScreenshot[] = [
   {
-    src: "/landing/screenshot-calendar.svg",
+    src: "/landing/screenshot-calendar.png",
     alt: "カレンダーと出欠回答の画面",
     caption: "予定と出欠",
     width: 360,
     height: 640,
   },
   {
-    src: "/landing/screenshot-posts.svg",
+    src: "/landing/screenshot-posts.png",
     alt: "連絡掲示板の画面",
     caption: "連絡掲示板",
     width: 360,
     height: 640,
   },
   {
-    src: "/landing/screenshot-games.svg",
+    src: "/landing/screenshot-games.png",
     alt: "試合記録の画面",
     caption: "試合記録",
     width: 360,

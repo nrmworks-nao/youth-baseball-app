@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-10 第51弾（ランディングページの画面イメージを実際のスクリーンショットに差し替え。Issue #137）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Changed
+
+- **ランディングページ（`/`）の画面イメージ**: 仮の画像（SVG）を、開発環境の「テスト少年野球クラブ」の画面のスクリーンショット 3 枚（カレンダー・連絡掲示板・試合記録。PNG、実寸 720×1280）に差し替えた。`src/lib/constants/landing.ts` の `LANDING_SCREENSHOTS` の `src` を `.svg` から `.png` に変更。`width` / `height` は 360 / 640 のまま（縦横比が同じ）
+
+### Removed
+
+- 仮の画像 `public/landing/screenshot-calendar.svg` / `screenshot-posts.svg` / `screenshot-games.svg`
+
 ## [Unreleased] - 2026-12-10 第50弾（未ログイン訪問者向けランディングページの新設。Issue #137）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。ADR-0126。**スクリーンショットは仮の画像**。**実機の LINE（LIFF）での確認は未実施**。
