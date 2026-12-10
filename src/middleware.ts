@@ -50,6 +50,14 @@ export function middleware(request: NextRequest) {
     request.cookies.get("sb-refresh-token") ||
     cookies.some((c) => c.name.includes("-auth-token"));
 
+  // ルート（/）: 未ログインの訪問者にはランディングページ（src/app/page.tsx）を表示し、
+  // 認証 Cookie がある人は従来どおりホームへ送る（Issue #137）。
+  // LIFF のコールバックパラメータ付きの / は、上の分岐で先に /login へ送っている
+  if (pathname === "/") {
+    if (!supabaseAuth) return NextResponse.next();
+    return NextResponse.redirect(new URL("/home", request.url));
+  }
+
   // 未認証ユーザーはログインページへリダイレクト
   if (!supabaseAuth) {
     const loginUrl = new URL("/login", request.url);

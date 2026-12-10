@@ -1514,6 +1514,6 @@ DB 側の表記ゆれ解消:
 | `(auth)` | `/login`, `/register`, `/onboarding`, `/pending`, `/invite/[code]` | 認証前ページ。ミドルウェアで未認証ユーザーをここにリダイレクト |
 | `(main)` | `/home`, `/calendar`, `/posts`, ... | 認証後ページ。未認証時は `/login` にリダイレクト |
 | なし（`public`） | `/public/games/*`, `/public/teams/*` | 認証不要の公開ページ（F-SCR-005）。`middleware.ts` の `PUBLIC_PATHS` に `/public/` を追加して認証除外 |
-| なし | `/` | ルート（認証状態に応じてリダイレクト） |
+| なし | `/` | 未ログイン訪問者向けランディングページ（F-AUTH-000、2026-12-10、Issue #137、ADR-0126）。`middleware.ts` が、認証 Cookie がある人を `/home` へ送り、無い人にはページを表示する（LIFF のコールバックパラメータ付きは従来どおり `/login` へ）。Cookie が無くてもログイン画面で処理すべき人（LIFF ブラウザ・ブラウザにセッションが残っている人）は、ページ内の `LandingSessionRedirect` が `/login` へ送る。以前は常に `/home` へリダイレクトしていた |
 | `api` | `/api/*` | API Routes（サーバーサイド処理） |
 | `api/public` | `/api/public/*` | 認証不要の公開API（F-SCR-005）。service role で取得し、公開の条件（`is_public`・進行中または終了・チームの公開ページ）と公開設定（選手名・個人成績）をサーバー側で確かめて、使う列だけを返す（ADR-0080） |
