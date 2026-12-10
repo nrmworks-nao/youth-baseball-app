@@ -62,7 +62,7 @@ describe("middleware", () => {
     });
 
     it("ランディングページの画像（スクリーンショット・OGP 画像）は未ログインでも取得できる", () => {
-      for (const path of ["/landing/screenshot-calendar.svg", "/og-image.png", "/app-icon.png"]) {
+      for (const path of ["/landing/screenshot-calendar.png", "/og-image.png", "/app-icon.png"]) {
         const res = run(path);
         expect(res.headers.get("location")).toBeNull();
         expect(res.headers.get("x-middleware-next")).toBe("1");
