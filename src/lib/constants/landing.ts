@@ -97,7 +97,8 @@ export const LANDING_FEATURES: readonly LandingFeature[] = [
  * width / height は表示の基準にする大きさ（縦横比の計算に使う）。画像の実寸と同じ縦横比にする。
  * PNG / JPEG / WebP / SVG に対応。
  * 素材は開発環境の「テスト少年野球クラブ」の画面を使い、実在のチーム・個人の情報を写さないこと。
- * 現在の画像は実寸 720×1280 の PNG（2026-12-10 に仮の画像から差し替え）。縦横比が同じため 360×640 を指定している。
+ * 枚数は増減できる（スマホ幅は横スクロール、PC 幅は 3 列で折り返して並ぶ）。
+ * 現在の画像は 6 枚で、いずれも実寸 720×1280 の PNG（2026-12-10 に仮の画像から差し替え）。縦横比が同じため 360×640 を指定している。
  */
 export interface LandingScreenshot {
   src: string;
@@ -126,6 +127,27 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshot[] = [
     src: "/landing/screenshot-games.png",
     alt: "試合記録の画面",
     caption: "試合記録",
+    width: 360,
+    height: 640,
+  },
+  {
+    src: "/landing/screenshot-score.png",
+    alt: "試合のライブスコア入力画面",
+    caption: "ライブスコア入力",
+    width: 360,
+    height: 640,
+  },
+  {
+    src: "/landing/screenshot-accounting.png",
+    alt: "会計の収支と入金状況の画面",
+    caption: "会計",
+    width: 360,
+    height: 640,
+  },
+  {
+    src: "/landing/screenshot-kids.png",
+    alt: "キッズ機能の画面",
+    caption: "キッズ機能",
     width: 360,
     height: 640,
   },

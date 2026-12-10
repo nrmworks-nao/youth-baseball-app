@@ -78,7 +78,15 @@ describe("LandingPage", () => {
   });
 
   it("スクリーンショットは設定（LANDING_SCREENSHOTS）の画像を alt 付きで表示し、ファイルが public にある", () => {
-    expect(LANDING_SCREENSHOTS.length).toBeGreaterThan(0);
+    expect(LANDING_SCREENSHOTS.map((shot) => shot.src)).toEqual([
+      "/landing/screenshot-calendar.png",
+      "/landing/screenshot-posts.png",
+      "/landing/screenshot-games.png",
+      "/landing/screenshot-score.png",
+      "/landing/screenshot-accounting.png",
+      "/landing/screenshot-kids.png",
+    ]);
+    expect(html.match(/<figure>/g)).toHaveLength(LANDING_SCREENSHOTS.length);
     for (const shot of LANDING_SCREENSHOTS) {
       expect(html).toContain(`alt="${shot.alt}"`);
       positionOf(shot.caption);
