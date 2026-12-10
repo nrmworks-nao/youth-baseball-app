@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-10 第52弾（ランディングページの画面イメージを 3 枚から 6 枚に追加。Issue #137）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
+
+### Changed
+
+- **ランディングページ（`/`）の画面イメージを 6 枚に**: `LANDING_SCREENSHOTS` に「ライブスコア入力」（`screenshot-score.png`）、「会計」（`screenshot-accounting.png`）、「キッズ機能」（`screenshot-kids.png`）を追加。並び順は、予定と出欠 → 連絡掲示板 → 試合記録 → ライブスコア入力 → 会計 → キッズ機能。いずれも実寸 720×1280 の PNG で、`width` / `height` は 360 / 640
+- **画面イメージの並べ方（`landing-page.tsx`）**: PC 幅（sm 以上）は中央寄せの 1 行から 3 列の折り返し（6 枚で 3 列 × 2 段）に変更。1 行のままでは 6 枚が幅に収まらず、中央寄せのため左側の画像が切れてスクロールでも見られなくなるため。スマホ幅は従来どおり横スクロール
+
 ## [Unreleased] - 2026-12-10 第51弾（ランディングページの画面イメージを実際のスクリーンショットに差し替え。Issue #137）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。

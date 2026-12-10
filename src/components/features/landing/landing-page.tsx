@@ -157,9 +157,10 @@ export function LandingPage() {
               スマホのブラウザでそのまま使えます。
             </p>
           </div>
-          <ul className="mx-auto mt-8 flex w-full max-w-5xl snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:justify-center">
+          {/* スマホ幅は横スクロール、sm 以上は 3 列で折り返す（枚数が増えても左端が切れないようにする） */}
+          <ul className="mx-auto mt-8 flex w-full max-w-5xl snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:grid sm:max-w-4xl sm:snap-none sm:grid-cols-3 sm:justify-items-center sm:gap-x-4 sm:gap-y-8 sm:overflow-visible">
             {LANDING_SCREENSHOTS.map((shot) => (
-              <li key={shot.src} className="w-56 shrink-0 snap-center sm:w-64">
+              <li key={shot.src} className="w-56 shrink-0 snap-center sm:w-full sm:max-w-64">
                 <figure>
                   <Image
                     src={shot.src}
