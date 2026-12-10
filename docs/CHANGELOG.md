@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-10 第50弾（未ログイン訪問者向けランディングページの新設。Issue #137）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。ADR-0126。**スクリーンショットは仮の画像**。**実機の LINE（LIFF）での確認は未実施**。
+
+### Added
+
+- **ランディングページ（`/`、F-AUTH-000）**: 未ログインでルートを開いた人に、アプリの説明ページを表示する。構成は、キャッチコピーと説明 → 主な機能（出欠管理・カレンダー、連絡掲示板、試合記録・スコアブック、会計、アルバム、LINE 共有）→ 画面スクリーンショット → 「利用料金は無料です」 → CTA「無料でチームを作成する」（`/register` へ。登録後は既存の流れで `/onboarding` のチーム作成へ）→ フッター（利用規約・プライバシーポリシーへのリンク、問い合わせ先 info@nrmworks.jp）
+  - 文言・機能紹介・スクリーンショットは `src/lib/constants/landing.ts` にまとめた。**スクリーンショットの差し替えは、`public/landing/screenshot-*.svg` を上書きするか、画像を `public/landing/` に置いて `LANDING_SCREENSHOTS` の `src`・`width`・`height` を書き換える**。現在は仮の画像
+  - title・meta description・OGP（og:title / og:description / og:image ほか）・Twitter カードを設定。OGP 画像は `public/og-image.png`（1200×630）。絶対 URL の基準は `getSiteUrl()`（`src/lib/utils/site-url.ts`）
+
+### Changed
+
+- **`/` の動作（`src/middleware.ts`、`src/app/page.tsx`）**: 以前は常に `/home` へリダイレクトしていた。認証 Cookie がある人は従来どおり `/home` へ、無い人にはランディングページを表示する。LIFF のコールバックパラメータ付きの `/` は従来どおり `/login` へ送る
+  - Cookie が無くてもログイン画面で処理すべき人は、ページ内の `LandingSessionRedirect` が `/login` へ送る（従来の「`/` → `/home` → `/login`」と同じ行き先）: LINE アプリ内で LIFF アプリとして開いた人（URL の `?`・`#` 以降を引き継ぐ）、認証 Cookie だけが切れてブラウザにセッションが残っている人
+  - `/terms`・`/privacy`・`/login`・`/register` など、ほかのパスの動作は変えていない
+- `vitest.config.ts`: `.tsx` のコンポーネントをテストから読み込めるよう、JSX の変換を automatic にした
+
+### Notes
+
+- テスト: `src/middleware.test.ts`（6 件追加）、`src/components/features/landing/landing-page.test.ts`（8 件）、`src/lib/utils/site-url.test.ts`（5 件）、`src/lib/utils/liff-browser.test.ts`（3 件）
+- 機能紹介の文言は、実装済みの機能の範囲で書いた（要件定義書 F-AUTH-000）。AI 機能には触れていない
+
 ## [Unreleased] - 2026-12-10 第49弾（テスト環境の分離: 環境対応表と運用ルール、新規環境のブートストラップ修正。Issue #135）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。アプリのコード変更なし。**本番・開発の DB には何も適用していない**（適用不要。ADR-0125）。
