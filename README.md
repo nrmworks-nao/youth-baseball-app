@@ -73,7 +73,9 @@ supabase db push
 
 > **注意（本番の運用）**: 本番 Supabase へのマイグレーションは Supabase CLI ではなく **SQL Editor / Management API での手動適用**で運用しています（`schema_migrations` は空で、`supabase db push` の履歴管理と一致しません）。ファイル冒頭の「適用手順（本番）」コメントに従って個別に適用してください。
 >
-> `supabase db reset` によるローカルの作り直しは現状そのままでは通りません。また `game_play_by_play` / `game_substitutions` の列名は**本番の実スキーマを正**としており（ADR-0044）、旧定義で作成済みのローカル環境には列名の移行パスがないため、該当テーブルは作り直す必要があります。
+> **環境の分離（2026-12-10、Issue #135）**: 本番（Production）は本番プロジェクト、Vercel の Preview は開発プロジェクトに接続します。本番にテストチーム・テストアカウントは作りません。環境対応表・運用ルール・開発プロジェクトの作成と seed の手順は `docs/OPERATIONS.md` 6章を参照してください。`supabase/seed.sql` は開発プロジェクト専用で、先に `scripts/db-bootstrap/create-dev-auth-users.mjs` で auth ユーザーを作る必要があります。
+>
+> 空の DB に全マイグレーションと seed.sql を先頭から適用できることは `scripts/db-bootstrap/run.sh`（ローカルの PostgreSQL + 最小スタブ）で確認できます。Supabase CLI の `supabase db reset` での作り直しは未確認です（seed.sql は auth ユーザーが無いと止まります）。また `game_play_by_play` / `game_substitutions` の列名は**本番の実スキーマを正**としており（ADR-0044）、旧定義で作成済みのローカル環境には列名の移行パスがないため、該当テーブルは作り直す必要があります。
 
 マイグレーションファイルは `supabase/migrations/` にフェーズ別に格納されています:
 
