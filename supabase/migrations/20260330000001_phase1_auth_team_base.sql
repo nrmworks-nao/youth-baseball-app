@@ -46,16 +46,8 @@ CREATE POLICY "users_update_own" ON users
 CREATE POLICY "users_insert_own" ON users
   FOR INSERT WITH CHECK (auth.uid() = id);
 
--- 同じチームのメンバーの情報は閲覧可
-CREATE POLICY "users_select_team_members" ON users
-  FOR SELECT USING (
-    id IN (
-      SELECT tm.user_id FROM team_members tm
-      WHERE tm.team_id IN (
-        SELECT tm2.team_id FROM team_members tm2 WHERE tm2.user_id = auth.uid()
-      )
-    )
-  );
+-- 同じチームのメンバーの情報を閲覧可にするポリシー（users_select_team_members）は team_members を
+-- 参照するため、team_members テーブルの作成後に定義する（本ファイル後方。Issue #135）。
 
 -- ============================================================
 -- teams テーブル
@@ -75,20 +67,8 @@ CREATE TABLE teams (
 
 ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
 
--- チームメンバーはチーム情報を閲覧可
-CREATE POLICY "teams_select_member" ON teams
-  FOR SELECT USING (
-    id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())
-  );
-
--- team_adminのみ更新可
-CREATE POLICY "teams_update_admin" ON teams
-  FOR UPDATE USING (
-    id IN (
-      SELECT team_id FROM team_members
-      WHERE user_id = auth.uid() AND permission_group = 'team_admin'
-    )
-  );
+-- チームメンバーの閲覧（teams_select_member）と team_admin の更新（teams_update_admin）のポリシーは
+-- team_members を参照するため、team_members テーブルの作成後に定義する（本ファイル後方。Issue #135）。
 
 -- 認証済みユーザーはチーム作成可
 CREATE POLICY "teams_insert_authenticated" ON teams
@@ -117,6 +97,39 @@ CREATE INDEX idx_team_members_team_id ON team_members(team_id);
 CREATE INDEX idx_team_members_user_id ON team_members(user_id);
 
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------
+-- users / teams のポリシーのうち team_members を参照するもの
+-- ※ 2026-12-10（Issue #135）: 以前は users / teams の CREATE TABLE の直後に定義していたが、
+--    その時点では team_members が存在せず、新規 DB では「relation "team_members" does not exist」で
+--    適用できなかった（前方参照）。ポリシーの定義内容は変えず、定義する位置だけをここへ移した。
+--    適用済みの環境（本番・開発）には影響しない（本ファイルを再実行する必要はない）。
+-- ------------------------------------------------------------
+-- 同じチームのメンバーの情報は閲覧可
+CREATE POLICY "users_select_team_members" ON users
+  FOR SELECT USING (
+    id IN (
+      SELECT tm.user_id FROM team_members tm
+      WHERE tm.team_id IN (
+        SELECT tm2.team_id FROM team_members tm2 WHERE tm2.user_id = auth.uid()
+      )
+    )
+  );
+
+-- チームメンバーはチーム情報を閲覧可
+CREATE POLICY "teams_select_member" ON teams
+  FOR SELECT USING (
+    id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid())
+  );
+
+-- team_adminのみ更新可
+CREATE POLICY "teams_update_admin" ON teams
+  FOR UPDATE USING (
+    id IN (
+      SELECT team_id FROM team_members
+      WHERE user_id = auth.uid() AND permission_group = 'team_admin'
+    )
+  );
 
 -- 同じチームのメンバーは閲覧可
 -- ※ この定義は自テーブルを自己参照しており実行時に 42P17（infinite recursion detected in policy）となる。

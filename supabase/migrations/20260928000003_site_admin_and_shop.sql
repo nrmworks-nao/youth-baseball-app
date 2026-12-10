@@ -20,8 +20,13 @@
 --   5. team-assets の4ポリシーの shop/ 枝を is_site_admin() に置き換える。
 --      {teamId}/... 枝（在籍中の director / チーム管理者）は 20260901000001 と同じ定義のまま。
 --   6. 駿河 直也（users.display_name = '駿河 直也'）をサイト管理者に登録する。
---      該当ユーザーがちょうど1名でない場合は例外で全体をロールバックする
---      （誰も登録されないままショップ編集者が0人になるのを防ぐ）。
+--      該当ユーザーが 2 名以上の場合は例外で全体をロールバックする（誰を登録するか決められないため）。
+--      該当ユーザーが 0 名の場合は NOTICE を出して登録をスキップし、適用を続ける
+--      （2026-12-10、Issue #135。以前は 0 名でも例外にしていたため、本番のデータを持たない
+--        新規環境＝開発用プロジェクトでは本ファイルを適用できなかった）。
+--      スキップした環境ではサイト管理者が 0 人になる。ショップを編集する人が必要なら、
+--      SQL Editor から platform_admins に登録する（docs/OPERATIONS.md 6.3）。
+--      本番は適用済み（該当 1 名で登録済み）のため、この変更の影響はない。
 --
 -- 対象外: team_pinned_products（チームおすすめ）はチーム単位の機能のため変更しない。
 --
@@ -242,7 +247,15 @@ DECLARE
   v_count INTEGER;
 BEGIN
   SELECT count(*) INTO v_count FROM public.users WHERE display_name = '駿河 直也';
-  IF v_count <> 1 THEN
+
+  -- 対象がいない環境（新規の開発用プロジェクトなど）では登録をスキップして続行する
+  IF v_count = 0 THEN
+    RAISE NOTICE 'サイト管理者の登録対象（display_name = 駿河 直也）が 0 件のため、登録をスキップしました。必要な場合は SQL Editor から platform_admins に登録してください';
+    RETURN;
+  END IF;
+
+  -- 2 件以上は、誰を登録するか決められないため従来どおり例外にする
+  IF v_count > 1 THEN
     RAISE EXCEPTION 'サイト管理者の登録対象（display_name = 駿河 直也）が % 件です。1件である必要があります', v_count;
   END IF;
 

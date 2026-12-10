@@ -4,6 +4,7 @@
 > 現在の構成でどの規模まで持つかの目安をまとめる。
 > 2026-12-10 更新: 5章を、実際の契約（Supabase は Free プラン、Vercel は Pro プラン）に合わせて訂正した（Issue #133。
 > PR #127 の時点では Supabase も Pro の前提で書いていたが、誤りだった）。
+> 2026-12-10 追記: 6章（環境の分離: 本番 / Preview / ローカル）を追加した（Issue #135）。
 > 料金プランの数値は変わることがある。判断の前に必ず最新のページを確認すること。
 
 ---
@@ -170,3 +171,100 @@ Storage（1 GB）の試算
 4. Supabase から超過の通知が届いたら、猶予期間のうちに使用量を減らすか Pro へアップグレードする。Free プランでは Spend Cap をオフにして使い続けることはできない。制限がかかった場合、すぐに解除する方法は Pro へのアップグレードだけ
 5. Vercel は、クレジットの 75% の通知が届いたら Usage で内訳を確認する。想定外の支出を止めたい場合は Spend Management でしきい値を設定する
 6. 新しいチームの受け入れを一時的に止める場合は、招待を広げない運用で対応する（アプリ側にチーム作成を止める設定はない）
+
+## 6. 環境の分離（本番 / Preview / ローカル）
+
+> 2026-12-10 追加（Issue #135）。同日に本番 DB からテストチーム・テストアカウントをすべて削除し、本番は実在チームのみになった。
+> 以後、確認用のデータは開発用の Supabase プロジェクトにだけ置く。
+
+### 6.1 環境対応表
+
+| 環境 | アプリの場所 | Supabase プロジェクト | 用途 |
+|------|------------|---------------------|------|
+| **Production（本番）** | Vercel の Production デプロイ（`main` への push で自動デプロイ） | **本番プロジェクト** `youth-baseball`（ref: `zmzllmpqurgzrqcqybqs`） | 実在チームの利用。テストデータを置かない |
+| **Preview** | Vercel の Preview デプロイ（PR・`main` 以外のブランチの push ごとに作られる URL） | **開発プロジェクト** `youth-baseball-dev`（ref: `jxxjtdbyuipqwexnzlmf`） | PR の動作確認、登録フローなどの通し確認 |
+| ローカル（`npm run dev`） | 開発者の PC | `.env.local` に書いた接続先。**開発プロジェクトを指定する** | 実装中の確認 |
+
+- 両プロジェクトとも Organization は `nrmworks-nao free1`（Free プラン）、リージョンは ap-northeast-1
+- Vercel で環境ごとに分けている環境変数は次の 3 つ（2026-12-10 設定。Issue #135 の実施報告による）。Production 用のエントリは本番プロジェクト、Preview 専用のエントリは開発プロジェクトを指す
+  - `NEXT_PUBLIC_SUPABASE_URL`
+  - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+  - `SUPABASE_SERVICE_ROLE_KEY`
+- **Vercel の Development 環境のエントリは本番プロジェクトのまま**。`vercel env pull` で作った `.env.local` は本番を向くため、そのままローカルで動かさない。ローカルで動かすときは、上の 3 つを開発プロジェクトの値に書き換える
+- それ以外の環境変数（LINE・Gemini・Web Push・Cron など）は、今回は環境ごとに分けていない
+- 分離前の Preview は本番 DB を向いていた（3 つとも Production と同じエントリを共有していた）
+
+### 6.2 運用ルール
+
+1. **本番にテストチーム・テストアカウントを作らない。** 「表示されないテストチーム」を本番に置く方式も採らない（オーナー決定 2026-12-10）
+2. **通し確認（チームの作成、招待・参加、登録フローなど、データを書き込む確認）は Preview で行う**
+3. **本番デプロイ後の確認は、実在チームのデータを壊さない範囲に限る**（表示の確認など。確認のための登録・投稿・削除はしない）
+4. `supabase/seed.sql` と `scripts/db-bootstrap/create-dev-auth-users.mjs` は**開発プロジェクト専用**。本番プロジェクトには実行しない
+   - 歯止め: スクリプトは接続先が本番プロジェクトだと何もせずに終了する。seed.sql は seed 用の auth ユーザー（5 件）がいないと何も書き込まずに止まる
+   - 旧スクリプト `docs/seed-users.mjs`（テストユーザーの一括作成）も本番には実行しない
+5. **Preview でのログインはメール＋パスワード方式を基本とする。** Preview の URL では LINE ログイン（LIFF）などの LINE 連携は動作しない前提とする
+6. **DB マイグレーションを含む PR は、Preview で確認する前に開発プロジェクトへ適用する。** 本番プロジェクトへの適用は従来どおり `main` への反映の前に行う（未作成のテーブル・カラムを参照して本番でエラーになるのを防ぐ）
+
+### 6.3 開発プロジェクトの作成・seed の手順（作り直すとき）
+
+1. **プロジェクトを作る**: Supabase ダッシュボードで Free プランのプロジェクトを作る。Free プランで稼働できるプロジェクトは 2 つまで（5.1）。本番と同じ Organization に置くと、Storage・転送量の使用量は本番と合算される
+2. **マイグレーションを適用する**: `supabase/migrations/` のファイルを**名前順に 1 ファイルずつ**、SQL Editor（または Management API）で実行する
+   - 2026-12-10 の修正（Issue #135）で、空の DB に先頭から順にそのまま適用できるようになった。修正前は 3 か所で止まった（6.5）
+   - 事前にローカルで確認できる: `scripts/db-bootstrap/run.sh`（空のローカル PostgreSQL に全マイグレーションと seed.sql を流して確認する。Supabase 固有のロール・スキーマは最小スタブで代用）
+3. **開発用アカウント（auth ユーザー）を作る**: リポジトリのルートで次を実行する。作成済みのアカウントは飛ばす
+
+   ```bash
+   SUPABASE_URL=https://<開発プロジェクトの ref>.supabase.co \
+   SUPABASE_SERVICE_ROLE_KEY=<開発プロジェクトの service role key> \
+   DEV_SEED_PASSWORD=<開発用アカウントの共通パスワード> \
+   node scripts/db-bootstrap/create-dev-auth-users.mjs
+   ```
+
+4. **seed を投入する**: `supabase/seed.sql` の内容を SQL Editor に貼り付けて実行する。何度実行しても同じ結果になる
+   - 入るデータ: テスト少年野球クラブ（メンバー 5・選手 5・予定 3・連絡 2・試合 1・チーム独自のバッジ 12・商品 3・月会費 1）。開発用管理者はサイト管理者（`platform_admins`）にも登録される
+5. **Vercel の Preview の接続先を向ける**: 6.1 の 3 つの環境変数について、Preview 専用のエントリを新しいプロジェクトの値にする。Production のエントリは変更しない
+
+### 6.4 開発用アカウント
+
+seed で作るチーム「テスト少年野球クラブ」のメンバー。すべてメール＋パスワード方式。
+
+| メール | 表示名 | 役割 |
+|--------|-------|------|
+| `yb-dev-admin@example.com` | 山田太郎（管理者） | 監督（チーム管理者）、サイト管理者 |
+| `yb-dev-coach@example.com` | 佐藤花子（コーチ） | コーチ |
+| `yb-dev-parent1@example.com` | 鈴木一郎（保護者1） | 保護者（鈴木大翔） |
+| `yb-dev-parent2@example.com` | 田中美咲（保護者2） | 保護者（田中陽太） |
+| `yb-dev-parent3@example.com` | 高橋健太（保護者3） | 保護者（高橋蓮） |
+
+- **パスワードはリポジトリ・ドキュメントに書かない。** 運営者が管理する。必要なときは運営者に確認する
+- 1ユーザー1チーム制限（1章）のため、上のアカウントは別のチームを作成・参加できない。**Preview でチームの新規作成を確認するときは、どのチームにも所属していないアカウントを使う**（Preview の登録画面で新規登録するか、運営者が開発プロジェクトに追加する。どちらも開発プロジェクトにだけ作られる）
+
+### 6.5 注意点・既知の差分（2026-12-10 時点）
+
+開発プロジェクトの運用上の注意
+
+- **Free プランのため、1週間アクセスがないと自動で停止する。** Preview が Supabase に接続できないときは、まずダッシュボードで停止していないかを確認し、停止していれば再開する
+- **使用量は本番と同じ Organization で合算される**（5.1）。開発プロジェクトに写真などの大きなファイルを大量に置かない
+
+マイグレーションの修正（Issue #135。空の DB に先頭から適用できなかった 3 か所）
+
+| ファイル | 問題 | 対処 |
+|---------|------|------|
+| `20260330000001` | `users` / `teams` のポリシーが、後方で作成される `team_members` を参照していた（前方参照） | 該当の 3 ポリシーの定義位置を `team_members` の作成後に移した（定義内容は同じ） |
+| `20260401000001` | enum `permission_group` に `director` / `president` / `captain` / `coach` が無かった（本番では手動で追加されていた） | 直前に `20260401000000_permission_group_enum_new_roles.sql` を追加し、4 値を `ADD VALUE IF NOT EXISTS` で追加 |
+| `20260928000003` | サイト管理者の登録対象（本番のユーザー）がいないと例外で止まった | 対象が 0 件なら NOTICE を出して登録をスキップし続行。2 件以上は従来どおり例外 |
+
+- いずれも本番・開発の適用済みの DB には影響しない（再実行は不要。方針は ADR-0125）
+
+開発 DB と本番 DB の差分（2026-12-10 にスキーマを照合して確認。**未対応**。対応方針は Issue #135 で確認する）
+
+- **開発 DB のショップのポリシーが本番より緩い**: 開発プロジェクトの構築時に `20260928000003` を DO ブロックを除いて適用したため、ショップ 4 テーブル（`shop_categories` / `shop_products` / `shop_product_images` / `shop_product_links`）に、サイト管理者限定にする前の旧ポリシー（`*_admin` の書き込みポリシー、`shop_products_select_all`）が残っている。本番とリポジトリのマイグレーションでは削除済み
+- **本番にだけあり、リポジトリのマイグレーションに無いもの**（本番に手動で追加されたとみられる。開発 DB には無い）
+  - テーブル `team_favorites`（ポリシー 3 つ）
+  - `team_members` の `experience` / `motivation` / `profile_photo_url`
+  - `team_profiles` の `public_page_enabled` / `public_page_slug` / `show_player_names` / `show_player_stats`
+  - `games.share_token` の型（本番は text、マイグレーションは uuid）
+  - `game_substitutions` のポリシー `subs_select_public`
+  - 関数 `generate_share_token()` / `rls_auto_enable()`
+- このうち `team_members.experience` / `motivation` と `team_favorites` はアプリのコードが参照している（メンバー一覧・スタッフの詳細・チームへの参加 API・再参加の DB 関数・他チームのお気に入り）。**開発 DB には該当の列・テーブルが無いため、Preview ではこれらの機能の問い合わせが失敗する**（Preview の画面での確認は未実施）
+- 上記以外のテーブルの列・ポリシー名・関数・トリガ・制約は、リポジトリのマイグレーションを空の DB に適用した結果と開発 DB で一致した

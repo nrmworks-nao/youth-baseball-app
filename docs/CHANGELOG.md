@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-10 第49弾（テスト環境の分離: 環境対応表と運用ルール、新規環境のブートストラップ修正。Issue #135）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。アプリのコード変更なし。**本番・開発の DB には何も適用していない**（適用不要。ADR-0125）。
+
+### Added
+
+- **`docs/OPERATIONS.md` 6章「環境の分離（本番 / Preview / ローカル）」**: 環境対応表（Production = 本番プロジェクト `zmzllmpqurgzrqcqybqs`、Preview = 開発プロジェクト `jxxjtdbyuipqwexnzlmf`）、運用ルール（**本番にテストチーム・テストアカウントを作らない**。通し確認は Preview で行う。本番デプロイ後の確認は実在チームのデータを壊さない範囲に限る。Preview はメール＋パスワード方式で、LINE 連携は動作しない前提）、開発プロジェクトの作成・seed の手順、開発用アカウントの一覧（パスワードは記載しない）、既知の差分を記載
+- **`supabase/migrations/20260401000000_permission_group_enum_new_roles.sql`**: enum `permission_group` に `director` / `president` / `captain` / `coach` を `ADD VALUE IF NOT EXISTS` で追加。本番では手動で追加されていてマイグレーションに残っておらず、空の DB では `20260401000001` が失敗していた。本番・開発は追加済みのため、適用しても何も変わらない
+- **`scripts/db-bootstrap/create-dev-auth-users.mjs`**: 開発プロジェクトに seed 用のログインアカウント（5 件、固定 ID、メール＋パスワード）を作る。接続先が本番プロジェクトの場合は何もせずに終了する。パスワードと service role key は環境変数で渡す
+- **`scripts/db-bootstrap/run.sh` / `supabase-stubs.sql`**: 空のローカル PostgreSQL に全マイグレーションと seed.sql を先頭から流して確認する（Supabase 固有のロール・スキーマは最小スタブで代用）
+
+### Fixed
+
+- **`supabase/seed.sql` が現行スキーマに合っておらず投入できなかった**: 全面的に更新した。`created_by` の指定（teams / games / fee_settings）、役割名を新体系へ（team_admin → director、manager → coach）、`parent_player_relation` → `user_children`（team_id 付き）、games / player_game_stats / badge_definitions / player_badges / shop_categories / shop_products の列を現行へ
+  - seed 用の auth ユーザー（5 件）がいないと、何も書き込まずに例外で止まる（`public.users.id` が `auth.users.id` への外部キーのため。本番への誤実行の歯止めも兼ねる）
+  - 一意制約のないテーブル（badge_definitions / player_badges / shop_product_links）は NOT EXISTS で重複を防ぎ、何度流しても同じ結果になるようにした（従来の `ON CONFLICT DO NOTHING` では 2 回目で行が増える）
+  - 開発用管理者を `platform_admins`（サイト管理者）に登録する
+  - 開発プロジェクトに投入済みのデータとの違い: 試合の `status` を `completed` にした（投入済みは既定値の `scheduled`）。連絡の本文の改行を実際の改行にした（投入済みは `\n` が文字のまま）。seed は既存の行を上書きしないため、開発プロジェクトの投入済みの行は変わらない
+- **`20260330000001`: 空の DB に適用できなかった（前方参照）**: `users` / `teams` のポリシーのうち `team_members` を参照する 3 つ（`users_select_team_members` / `teams_select_member` / `teams_update_admin`）の定義位置を、`team_members` の作成後に移した。定義内容は同じ
+- **`20260928000003`: サイト管理者の登録対象がいない環境で適用できなかった**: 対象（`display_name = '駿河 直也'`）が 0 件のときは NOTICE を出して登録をスキップし、続行する。2 件以上は従来どおり例外。1 件のときの動作は同じ
+
+### Notes
+
+- 適用済みマイグレーションの扱いの方針は ADR-0125（適用後のスキーマが変わらない変更に限って元のファイルを直す。本番で手動で行われた変更は、必要になる位置に新しいファイルとして足す。適用済みの DB には適用しない）
+- 確認: `scripts/db-bootstrap/run.sh`（マイグレーション 114 件を空の DB に順に適用。seed.sql は auth ユーザーがいないと止まり、作成後は 2 回流しても件数が変わらない）。`20260928000003` の登録ブロックは対象 0 件・1 件・2 件を確認。修正前の `main` では、同じ手順で `20260330000001` → `20260401000001` → `20260928000003` の順に止まることを確認した
+- 適用後のスキーマ（テーブルの列・ポリシー名・関数・トリガ・制約）を開発 DB・本番 DB と照合した（読み取りのみ）。開発 DB とは、ショップ 4 テーブルのポリシーを除いて一致
+- **照合で見つかった差分（未対応。`docs/OPERATIONS.md` 6.5）**: (1) 開発 DB のショップ 4 テーブルに、サイト管理者限定にする前の旧ポリシーが残っている（構築時に `20260928000003` を DO ブロックを除いて適用したため）。(2) 本番にだけあり、マイグレーションに無いものがある（`team_favorites` テーブル、`team_members.experience` / `motivation` / `profile_photo_url`、`team_profiles` の 4 列、`games.share_token` の型、`game_substitutions` の `subs_select_public` ポリシー、関数 2 つ）。`experience` / `motivation` / `team_favorites` はアプリのコードが参照しているため、開発 DB（Preview）では該当機能の問い合わせが失敗する
+- `create-dev-auth-users.mjs` は実行していない（開発プロジェクトのアカウントは作成済みで、service role key を扱わないため）。Supabase CLI の `supabase db reset` での作り直しも未確認
+
 ## [Unreleased] - 2026-12-10 第48弾（運用メモ5章の Supabase の前提を Free プランに訂正。Issue #133）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。ドキュメントのみ（コード変更なし・DB 変更なし）。
