@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-13 第53弾（本番とマイグレーションのスキーマ差分の解消。Issue #141）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。アプリのコード変更なし。**本番・開発の DB には適用していない**（適用はオーナーが手動で行う）。ADR-0127。
+
+### Added
+
+- **`supabase/migrations/20261213000001_sync_schema_with_production.sql`**: 本番にだけあったスキーマをマイグレーションに取り込む。本番に流しても DDL は 1 つも実行されない
+  - `team_favorites` テーブル（インデックス 2、RLS、自分の行だけ読み書きできるポリシー 3）
+  - `team_members.experience` / `motivation` / `profile_photo_url`
+  - `team_profiles` の `public_page_enabled` / `public_page_slug` / `show_player_stats` / `show_player_names` と `public_page_slug` の一意制約（アプリは未使用）
+  - `games.share_token` を uuid → text、一意制約 `games_share_token_key`
+  - 関数 `generate_share_token()`（アプリは未使用）
+  - `games.is_home` の既定値を true、`inning_scores` の既定値を `'[]'` に
+  - `game_play_by_play` / `game_substitutions` のインデックスを本番の名前・列に（`idx_pbp_game` / `idx_pbp_game_inning` / `idx_subs_game`）
+- **`supabase/migrations/20261213000002_shop_policies_match_production.sql`**: ショップ 4 テーブルのポリシーを本番（サイト管理者限定）の 16 個に揃える。開発プロジェクトに残っていた旧ポリシー（`*_admin` の書き込みポリシー、`shop_products_select_all`）を削除する。本番と新規環境では何も実行されない
+- **`scripts/db-bootstrap/schema-fingerprint.sql`**: 2 つの環境のスキーマを照合するための読み取り専用のクエリ
+
+### Changed
+
+- `scripts/db-bootstrap/supabase-stubs.sql` / `run.sh`: Supabase と同じく pgcrypto を `extensions` スキーマに入れ、search_path に含める（`generate_share_token()` が `gen_random_bytes` を使うため）
+- `docs/OPERATIONS.md` 6.5: 解消した差分を削除し、残っている差分と理由を表にした
+
+### Notes
+
+- **`games.share_token` の型は text に統一**（ADR-0127）。本番の games 15 件は share_token がすべて NULL、一般公開の試合も 0 件（2026-12-13 確認）。本番を uuid に変えるには本番で ALTER TABLE が必要になるため、マイグレーション側を本番に合わせた
+- `games` の既定値とインデックスの違いは Issue #141 の一覧には無く、今回、既定値・インデックスの定義・ポリシーの式まで照合して見つかった
+- **残っている差分**（本番のほうが古い・緩い側。揃えるには本番の変更が必要なため、今回は対応していない。`docs/OPERATIONS.md` 6.5）: `subs_select_public`、`pbp_select_team` / `subs_select_team` の在籍の確認、`team_members_permission_group_check`、`albums` / `scorebooks` バケットのサイズ上限、`rls_auto_enable()`、`player_tasks_guard_update()` のコメント
+- 確認: `run.sh`（マイグレーション 116 件 + seed）。2 つを 2 回ずつ再実行して DDL が 0 件・フィンガープリントが同一。開発 DB 相当の状態に流して新規 DB と同一になること。「残っている差分」を除いて新規 DB と本番のハッシュが 12 種類すべて一致
+- **開発 DB への適用後の Preview での確認（メンバー一覧・スタッフ詳細・チーム参加・お気に入り）は未実施**
+
 ## [Unreleased] - 2026-12-10 第52弾（ランディングページの画面イメージを 3 枚から 6 枚に追加。Issue #137）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。DB 変更なし。
