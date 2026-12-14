@@ -17,6 +17,8 @@ DB="${BOOTSTRAP_DB:-ybh_bootstrap_check}"
 PSQL="${PSQL:-psql}"
 
 $PSQL -d postgres -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${DB}" -c "CREATE DATABASE ${DB}"
+# Supabase の既定の search_path に合わせる（extensions スキーマの関数をスキーマ名なしで呼べるようにする）
+$PSQL -d postgres -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ${DB} SET search_path = \"\$user\", public, extensions"
 $PSQL -d "$DB" -v ON_ERROR_STOP=1 -q -1 -f "$ROOT/scripts/db-bootstrap/supabase-stubs.sql"
 
 count=0
