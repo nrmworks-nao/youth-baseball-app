@@ -6,6 +6,7 @@
 > PR #127 の時点では Supabase も Pro の前提で書いていたが、誤りだった）。
 > 2026-12-10 追記: 6章（環境の分離: 本番 / Preview / ローカル）を追加した（Issue #135）。
 > 2026-12-13 追記: 6.5 の「本番 DB とマイグレーションの差分」を更新した（Issue #141。解消したものと、残っているものとその理由）。
+> 2026-12-15 追記: 6.5 の残差分 4 件を本番側で揃えるマイグレーション（`20261215000001`）を追加し、適用手順と確認用の SQL を書いた（Issue #143）。
 > 料金プランの数値は変わることがある。判断の前に必ず最新のページを確認すること。
 
 ---
@@ -240,7 +241,7 @@ seed で作るチーム「テスト少年野球クラブ」のメンバー。す
 - **パスワードはリポジトリ・ドキュメントに書かない。** 運営者が管理する。必要なときは運営者に確認する
 - 1ユーザー1チーム制限（1章）のため、上のアカウントは別のチームを作成・参加できない。**Preview でチームの新規作成を確認するときは、どのチームにも所属していないアカウントを使う**（Preview の登録画面で新規登録するか、運営者が開発プロジェクトに追加する。どちらも開発プロジェクトにだけ作られる）
 
-### 6.5 注意点・既知の差分（2026-12-13 時点）
+### 6.5 注意点・既知の差分（2026-12-15 時点）
 
 開発プロジェクトの運用上の注意
 
@@ -264,16 +265,43 @@ seed で作るチーム「テスト少年野球クラブ」のメンバー。す
   - 定義が違っていたもの: `games.share_token` の型（text に統一）と一意制約、`games.is_home` / `inning_scores` の既定値、`game_play_by_play` / `game_substitutions` のインデックスの名前と列
   - 開発 DB のショップ 4 テーブルに残っていた旧ポリシー（サイト管理者限定にする前のもの）
 - **開発プロジェクトには 2 つのマイグレーションの適用が必要**（未適用の間は、開発 DB に `team_favorites` が無く、ショップの旧ポリシーも残る）。適用はオーナーが SQL Editor で行う。`team_members.experience` / `motivation` は 2026-12-13 の時点で開発 DB に追加済みだった
-- **残っている差分**（いずれも本番のほうが古い・緩い側で、揃えるには本番の変更が必要。マイグレーション側を本番に合わせると保護が弱くなるため、取り込んでいない。本番を変えるかどうかはオーナーが判断する）
+- **本番側で揃えるもの**（`20261215000001`。Issue #143、ADR-0128。2026-12-13 の照合で、本番のほうが古い・緩い側だった 4 件。マイグレーション側の定義を正として本番を変える。オーナー判断 2026-12-15）
+  - `game_substitutions` のポリシー `subs_select_public` を削除する（一般公開の試合の交代記録を未ログインで読める旧ポリシー）
+  - `pbp_select_team`（`game_play_by_play`）/ `subs_select_team`（`game_substitutions`）を、在籍中（`is_active = true`）のメンバーだけが読める定義にする
+  - `team_members_permission_group_check`（役割を現行の 8 種に限る CHECK 制約）を追加する
+  - Storage バケット `albums` / `scorebooks` のファイルサイズ上限を 10MB にする
+- **`20261215000001` は本番と開発プロジェクトの両方に適用が必要**（適用はオーナーが SQL Editor で行う。**本番は適用するまで上の 4 件が残る**）。開発プロジェクトと新規環境はすでに揃っているため、流しても何も実行されない。本番は 1 回目に 4 件が実行され、2 回目以降は何も実行されない
+  1. 適用前に、本番で該当データが 0 件のままであることを確認する（下の SQL。4 行とも `n = 0` であること。1 件でもあれば、適用すると見える範囲・登録できる内容が変わるため、適用せずに内容を確認する）
 
-  | 対象 | 本番 | マイグレーション（開発・新規環境） | 補足（2026-12-13 の本番の状態） |
-  |------|------|--------------------------------|------------------------------|
-  | `game_substitutions` のポリシー `subs_select_public` | ある（一般公開の試合の交代記録を未ログインで読める） | 無い | 同種の公開ポリシーは `20261005000002` / `20261005000003` で削除済み（公開ページは公開 API が service role で取得する）。本番で一般公開の試合は 0 件のため、現時点で読める行は無い |
-  | `pbp_select_team`（`game_play_by_play`）/ `subs_select_team`（`game_substitutions`） | チームのメンバーなら読める（`is_active` を見ない） | 在籍中（`is_active = true`）のメンバーだけ読める（`20260502000005`） | 本番で在籍中でないメンバーは 0 件 |
-  | `team_members_permission_group_check`（役割を現行の 8 種に限る CHECK 制約） | 無い | ある（`20260401000001`） | 本番で 8 種以外の役割のメンバーは 0 件 |
-  | Storage バケット `albums` / `scorebooks` のファイルサイズ上限 | 上限なし | 10MB（`20260330000005b`） | 本番で 10MB を超えるファイルは 0 件 |
-  | 関数 `rls_auto_enable()` | ある | 無い | Supabase 側の機能が作るイベントトリガ用の関数。本番でもイベントトリガが無く、使われていない |
-  | 関数 `player_tasks_guard_update()` | 本体は同じ | 本体は同じ | 関数内のコメント 1 行の有無だけの違い。対応不要 |
+     ```sql
+     SELECT '一般公開の試合' AS item, count(*) AS n FROM public.games WHERE is_public = true
+     UNION ALL SELECT '在籍中でないメンバー', count(*) FROM public.team_members WHERE is_active IS NOT TRUE
+     UNION ALL SELECT '8 種以外の役割', count(*) FROM public.team_members
+       WHERE permission_group::text NOT IN ('director','president','vice_president','captain','coach','treasurer','publicity','parent')
+     UNION ALL SELECT '10MB 超のファイル', count(*) FROM storage.objects
+       WHERE bucket_id IN ('albums','scorebooks') AND (metadata->>'size')::bigint > 10485760;
+     ```
 
-- 上の表以外は、マイグレーションを空の DB に適用した結果と本番で一致した（public スキーマの列・既定値・制約・インデックス・ポリシーの定義・RLS・トリガ・関数・権限・enum・ビュー、Storage のバケット設定とポリシー）
+  2. `supabase/migrations/20261215000001_align_production_with_migrations.sql` の全文を SQL Editor で実行する（1 トランザクション。8 種以外の役割の行があると例外で止まり、何も変わらない）
+  3. 適用後に確認する（下の SQL。各行が括弧内の値であること）。あわせて `schema-fingerprint.sql` の結果を本番と開発で比べ、`BKT albums` / `BKT scorebooks` / `CON team_members` / `POL public.game_play_by_play` / `POL public.game_substitutions` の行が一致することを確認する
+
+     ```sql
+     SELECT 'subs_select_public（0 であること）' AS item, count(*)::text AS value FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'game_substitutions' AND policyname = 'subs_select_public'
+     UNION ALL SELECT policyname || '（true であること）', (position('is_active' IN qual) > 0)::text FROM pg_policies
+       WHERE schemaname = 'public' AND policyname IN ('pbp_select_team', 'subs_select_team')
+     UNION ALL SELECT 'team_members_permission_group_check（1 であること）', count(*)::text FROM pg_constraint
+       WHERE conrelid = 'public.team_members'::regclass AND conname = 'team_members_permission_group_check'
+     UNION ALL SELECT 'バケット ' || id || '（10485760 であること）', coalesce(file_size_limit::text, '上限なし') FROM storage.buckets
+       WHERE id IN ('albums', 'scorebooks');
+     ```
+
+- **残っている差分**（対応不要。`20261215000001` を本番に適用した後も残る）
+
+  | 対象 | 本番 | マイグレーション（開発・新規環境） | 補足 |
+  |------|------|--------------------------------|------|
+  | 関数 `rls_auto_enable()` | ある | 無い | Supabase 側の機能が作るイベントトリガ用の関数。本番でもイベントトリガが無く、使われていない（2026-12-13 確認） |
+  | 関数 `player_tasks_guard_update()` | 本体は同じ | 本体は同じ | 関数内のコメント 1 行の有無だけの違い |
+
+- 上の 4 件と表の 2 件以外は、マイグレーションを空の DB に適用した結果と本番で一致した（2026-12-13 の照合）（public スキーマの列・既定値・制約・インデックス・ポリシーの定義・RLS・トリガ・関数・権限・enum・ビュー、Storage のバケット設定とポリシー）
 - **照合の方法**: `scripts/db-bootstrap/schema-fingerprint.sql`（読み取りのみ）を比べたい 2 つの環境でそれぞれ実行し、結果の行を比べる。同じ行は定義が同じ、違う行・片方にしかない行が差分
