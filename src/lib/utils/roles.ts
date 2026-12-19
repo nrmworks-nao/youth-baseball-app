@@ -48,7 +48,8 @@ export const canManageMembersRole = (
 
 /**
  * 会計管理（会費設定・請求の作成・編集・キャンセル・入金記録・収支台帳の記録）の権限を持つロール。
- * 仕様書 2.2 の「会費設定・請求の作成・編集・キャンセル」「入金記録・消込」「収支台帳の閲覧」と同じ集合。
+ * 仕様書 2.2 の「会費設定・請求の作成・編集・キャンセル」「入金記録・消込」「収支台帳の閲覧・記入」と同じ集合。
+ * 収支台帳の登録済みの収支の修正・削除はこの集合ではなく canEditLedgerEntryRole（会計と個別付与のチーム管理者）。
  * チーム管理者（is_admin）は usePermission.hasPermission 側で常に許可される。
  * usePermission.canManageFees / canRecordPayments / canViewLedger の判定と、
  * PC サイドバー（src/app/(main)/layout.tsx）の「会計」の表示に使う。
@@ -61,6 +62,26 @@ export const ACCOUNTING_MANAGER_GROUPS: PermissionGroup[] = [
   "vice_president",
   "treasurer",
 ];
+
+/**
+ * 収支台帳の登録済みの収支の修正・削除権限（F-ACC-003）
+ *
+ * 会計（treasurer）と、個別付与のチーム管理者だけ。監督・会長・副会長は修正・削除できない
+ * （閲覧と新規記入は ACCOUNTING_MANAGER_GROUPS のとおりできる）。
+ * チーム管理者（is_admin）は役員（監督・会長・副会長）に自動で付くため、isAdmin だけでは判定しない。
+ * 「個別付与のチーム管理者」は、役員以外で is_admin の人
+ * （is_admin = 在籍中 かつ (役員 または is_admin_manual)。20260928000001）。
+ * 個別付与のフラグが残っている人が役員になっている間も、修正・削除はできない。
+ * usePermission.canEditLedgerEntries / RLS の ledger_entries_update・ledger_entries_delete・
+ * ledger_entry_items_delete（20261219000002）と条件を一致させること。
+ * RLS より広い集合を UI で許可すると、ボタンは見えるのに保存で「見つからない」エラーになる。
+ */
+export const canEditLedgerEntryRole = (
+  permissionGroup: string | null,
+  isAdmin: boolean
+): boolean =>
+  !!permissionGroup &&
+  (permissionGroup === "treasurer" || (isAdmin && !isOfficerRole(permissionGroup)));
 
 /**
  * 投稿（連絡）の作成権限

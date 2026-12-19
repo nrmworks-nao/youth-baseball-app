@@ -6,7 +6,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, ChevronDown, ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +31,7 @@ import {
   getAccountingPeriods,
   getLedgerEntries,
   createLedgerEntryWithItems,
+  deleteLedgerEntry,
   getMonthlySummary,
   updateLedgerEntryWithItems,
 } from "@/lib/supabase/queries/accounting";
@@ -34,6 +45,7 @@ import { removeReceiptImage, uploadReceiptImage } from "@/lib/supabase/storage";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import {
   buildLedgerItems,
+  describeLedgerDeleteExtras,
   isLedgerEntryEditable,
   LEDGER_ITEM_MAX_ROWS,
   parseLedgerAmount,
@@ -59,7 +71,9 @@ type ViewMode = "list" | "monthly" | "period";
 export default function LedgerPage() {
   const router = useRouter();
   const { currentTeam, currentMembership, isLoading: teamLoading } = useCurrentTeam();
-  const { canViewLedger } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  const { canViewLedger, canEditLedgerEntries } = usePermission(currentMembership?.permission_group ?? null, currentMembership?.is_admin ?? false);
+  // 登録済みの収支の修正・削除は、会計と個別付与のチーム管理者だけ（監督・会長・副会長は閲覧と新規記入のみ）
+  const canEditEntries = canEditLedgerEntries();
 
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -87,6 +101,9 @@ export default function LedgerPage() {
   // 修正中の収支（null のときは新規記入）。修正できるのは手入力の収支だけ
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  // 削除（修正フォームの中から行う。確認ダイアログを出してから削除する）
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // レシート（読取り・画像添付）
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -278,7 +295,7 @@ export default function LedgerPage() {
 
   /** 登録済みの収支の修正を始める（記入フォームに既存の値を入れて開く） */
   const startEdit = (entry: LedgerEntry) => {
-    if (!isLedgerEntryEditable(entry)) return;
+    if (!canEditEntries || !isLedgerEntryEditable(entry)) return;
     setEditingEntry(entry);
     setEntryType(entry.entry_type);
     setCategory(entry.category);
@@ -291,6 +308,46 @@ export default function LedgerPage() {
     setScanNotice(null);
     setFormError(null);
     setShowForm(true);
+  };
+
+  /**
+   * 修正中の収支を削除する（確認ダイアログで「削除する」を押したときに呼ぶ）。
+   * 物理削除で元に戻せない。明細は台帳と一緒に消える
+   */
+  const handleDelete = async () => {
+    // 削除できるのは手入力の収支だけ（修正と同じ条件）。処理中は二重に実行しない
+    if (!canEditEntries || !editingEntry || !isLedgerEntryEditable(editingEntry) || submitting) return;
+    const target = editingEntry;
+
+    setSubmitting(true);
+    setDeleting(true);
+    setFormError(null);
+    try {
+      await deleteLedgerEntry(target.id);
+    } catch (err) {
+      // 失敗したときはフォームと入力内容を残す
+      setFormError(`収支記録の削除に失敗しました（${getErrorMessage(err)}）`);
+      setSubmitting(false);
+      setDeleting(false);
+      return;
+    }
+
+    try {
+      // レシート画像の後始末（削除できるのはアップロードした本人だけ。失敗しても削除は成功として扱う）
+      if (target.receipt_url) await removeReceiptImage(target.receipt_url);
+    } catch {
+      // 画像が残っても台帳の削除は済んでいるため、何もしない
+    }
+
+    resetForm();
+    setShowForm(false);
+    if (expandedEntryId === target.id) setExpandedEntryId(null);
+    try {
+      await loadEntries();
+    } finally {
+      setSubmitting(false);
+      setDeleting(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -599,13 +656,28 @@ export default function LedgerPage() {
                     キャンセル
                   </Button>
                   <Button className="flex-1" onClick={handleSubmit} disabled={submitting || !amount || !description}>
-                    {submitting ? "更新中..." : "更新"}
+                    {submitting && !deleting ? "更新中..." : "更新"}
                   </Button>
                 </div>
               ) : (
                 <Button className="w-full" onClick={handleSubmit} disabled={submitting || !amount || !description}>
                   {submitting ? "記入中..." : "記入"}
                 </Button>
+              )}
+              {/* 削除は修正フォームの中だけに置く（一覧の行には置かない。誤タップ防止） */}
+              {editingEntry && canEditEntries && isLedgerEntryEditable(editingEntry) && (
+                <div className="border-t border-amber-200 pt-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                    onClick={() => setDeleteConfirmOpen(true)}
+                    disabled={submitting}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {deleting ? "削除中..." : "この収支を削除"}
+                  </Button>
+                </div>
               )}
             </div>
           </Card>
@@ -697,8 +769,10 @@ export default function LedgerPage() {
                   const itemCount = entry.ledger_entry_items?.length ?? 0;
                   const hasDetail = itemCount > 0 || Boolean(entry.receipt_url);
                   const isExpanded = expandedEntryId === entry.id;
-                  // 修正できるのは手入力の収支だけ（入金記録からの自動計上は修正不可）
-                  const editable = isLedgerEntryEditable(entry);
+                  // 修正できるのは手入力の収支だけ（入金記録からの自動計上は修正不可）。
+                  // 修正ボタンは、修正・削除ができる人（会計・個別付与のチーム管理者）にだけ出す
+                  const manualEntry = isLedgerEntryEditable(entry);
+                  const editable = manualEntry && canEditEntries;
                   const isEditing = editingEntry?.id === entry.id;
                   const summary = (
                     <>
@@ -713,7 +787,7 @@ export default function LedgerPage() {
                           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
                             <span>{entry.entry_date}</span>
                             <span className="rounded bg-gray-100 px-1.5 py-0.5">{entry.category}</span>
-                            {!editable && (
+                            {!manualEntry && (
                               <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">
                                 入金から自動計上
                               </span>
@@ -788,6 +862,56 @@ export default function LedgerPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* 削除の確認（登録済みの内容を表示する。フォームで入力中の値ではない） */}
+      <AlertDialog open={deleteConfirmOpen && editingEntry !== null} onOpenChange={setDeleteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>収支を削除する</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-left text-sm text-gray-600">
+                <p>この収支を削除しますか？削除すると元に戻せません。</p>
+                {editingEntry && (
+                  <dl className="space-y-1 rounded-lg border border-gray-200 bg-gray-50 p-3 text-gray-900">
+                    <div className="flex gap-3">
+                      <dt className="w-10 shrink-0 text-gray-500">日付</dt>
+                      <dd>{editingEntry.entry_date}</dd>
+                    </div>
+                    <div className="flex gap-3">
+                      <dt className="w-10 shrink-0 text-gray-500">説明</dt>
+                      <dd className="min-w-0 break-words">{editingEntry.description}</dd>
+                    </div>
+                    <div className="flex gap-3">
+                      <dt className="w-10 shrink-0 text-gray-500">金額</dt>
+                      <dd>
+                        {editingEntry.entry_type === "income" ? "収入 +" : "支出 -"}¥
+                        {editingEntry.amount.toLocaleString()}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+                <p>
+                  {describeLedgerDeleteExtras(
+                    editingEntry?.ledger_entry_items?.length ?? 0,
+                    Boolean(editingEntry?.receipt_url)
+                  )}
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px]">キャンセル</AlertDialogCancel>
+            <AlertDialogAction
+              className={`${buttonVariants({ variant: "destructive" })} min-h-[44px]`}
+              onClick={() => {
+                void handleDelete();
+              }}
+            >
+              削除する
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {scanFile && (
         <ReceiptScanner file={scanFile} onComplete={handleScanComplete} onCancel={() => setScanFile(null)} />
