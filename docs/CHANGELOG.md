@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] - 2026-12-19 第55弾（収支台帳で登録済みの収支を修正できるようにする。Issue #145）
+
+> PR で提出。**ユーザーの指示により reviewer のレビューなし**。**本番・開発の DB には適用していない**（適用はオーナーが手動で行う。**適用 → マージの順**）。ADR-0129。
+
+### Added
+
+- **収支台帳で、登録済みの収支を修正できるようにした**（F-ACC-003。`src/app/(main)/accounting/ledger/page.tsx`）
+  - 一覧の手入力の行（`payment_id` が NULL）に修正ボタン（鉛筆）を追加。明細・領収書の有無にかかわらず出す。行の開閉のボタンとは別のボタンとして横に並べた
+  - 修正ボタンを押すと、記入フォームに既存の値（区分・カテゴリ・説明・金額・日付・明細）を入れて開く。見出しは「収支の修正」、ボタンは「更新」と「キャンセル」（キャンセルで新規記入に戻る）。修正中の行には「修正中」を表示する
+  - 修正できるのは、区分（収入 ⇄ 支出）・カテゴリ・説明・金額・日付・明細（追加・変更・削除。明細なしへの変更も可）
+  - 登録済みのカテゴリが選択肢にない行は、その値を選択肢に含める（開いただけではカテゴリを変えない。区分を変えて元に戻したときも登録済みのカテゴリに戻す）
+  - バリデーションとエラー表示は新規記入と同じ（金額は 1 円以上の整数、説明 200 文字以内、明細の品名・金額・100 行まで。明細の合計と金額の不一致は注意のみで保存できる）。保存に失敗したらフォームと入力内容を残してエラーを表示する
+  - 保存後は一覧を取り直す（月別のサマリーも取り直す。一覧・期別のサマリーは一覧から計算）
+- **入金記録から自動計上された行（`payment_id` あり）は修正不可**。修正ボタンを出さず、「入金から自動計上」と表示する
+- **`supabase/migrations/20261219000001_update_ledger_entry_with_items.sql`**
+  - 関数 `update_ledger_entry_with_items(p_entry_id, p_entry_type, p_category, p_description, p_amount, p_entry_date, p_items jsonb)`（SECURITY INVOKER、authenticated のみ実行可）。対象行を `SELECT ... FOR UPDATE` でロックし、`payment_id` のある行は P0001 で拒否。台帳本体の更新と明細の置き換え（全削除して作り直し）を 1 トランザクションで行う。明細の削除件数が既存件数と違えば例外。`receipt_url` は引数に取らない。入力検証は登録関数と同じ（区分、金額 1 円以上、カテゴリ・説明・日付必須、明細 100 行まで、品名 1〜200 文字、明細の金額は 0 以外の整数）
+  - `ledger_entry_items` の DELETE ポリシー `ledger_entry_items_delete`（閲覧・登録と同じ会計の5ロール + 在籍条件 + 親台帳との `team_id` 一致）
+  - `ledger_entry_items` のテーブルコメントを実態に合わせて更新
+  - すべての文を存在・定義の確認で囲んであり、適用済みの環境では DDL を実行しない
+- `src/lib/supabase/queries/accounting.ts` に `updateLedgerEntryWithItems`（P0001 は日本語メッセージのまま画面に出す。`createLedgerEntryWithItems` と同じ扱い）
+- `src/lib/utils/ledger-items.ts` に `isLedgerEntryEditable` / `toLedgerItemRows` / `withExistingCategory`
+- 単体テスト 13 件（`ledger-items.test.ts` に 8 件、`accounting-ledger-update.test.ts` 5 件）
+
+### Changed
+
+- 記入フォームの区分ボタンに `type="button"` を付けた（動作は変わらない）
+- `docs/FEATURE_MAPPING.md`（F-ACC-003）、`docs/ARCHITECTURE.md`（`ledger_entries` / `ledger_entry_items` の RLS の記載、マイグレーション一覧）、要件定義書（F-ACC-003 に「登録済みの収支の修正」を追記）
+
+### Notes
+
+- **対象外**: 収支の削除、レシート画像の差し替え・削除・追加（`receipt_url` は修正しても変わらない。修正中はレシートの読取り欄を出さない）。`ledger_entries_update` ポリシーは変更していない。`ledger_entries` の DELETE ポリシー、`ledger_entry_items` の UPDATE ポリシーは作っていない
+- **権限は従来どおり会計の5ロール**（在籍中のサイト管理者・監督・会長・副会長・会計）。画面は `canViewLedger`（`ACCOUNTING_MANAGER_GROUPS`）、RLS は既存の `ledger_entries_update` と新設の `ledger_entry_items_delete` で、集合は同じ
+- **マージ（デプロイ）の前に、オーナーが `20261219000001` を本番・開発の DB に適用する必要がある。** 未適用のままデプロイすると、修正の保存だけが失敗する（新規の記入・一覧表示には影響しない）
+- 確認（ローカルの PostgreSQL 16 + Supabase の最小スタブ）
+  - `run.sh`（マイグレーション 118 件 + seed）
+  - 冪等性: 適用後に追加で 2 回流して DDL が 0 件（イベントトリガで記録）、フィンガープリントが前後で同一。未適用相当（ポリシー・関数を削除し、コメントを戻した状態）に流すと 1 回目に DDL 6 件（CREATE POLICY 1、CREATE FUNCTION 1、COMMENT 2、REVOKE 1、GRANT 1）、2 回目は 0 件
+  - 関数の動作（RLS を効かせて呼び出し）: 監督で区分・カテゴリ・説明・金額・日付・明細を更新でき、`receipt_url` / `recorded_by` は変わらず `updated_at` が更新される。空配列・NULL で明細なしになる。自動計上の行は拒否。別チームの行は「見つからない」。入力検証 14 通りがすべて P0001 で止まり、行は変わらない。在籍中の監督・会長・副会長・会計・個別付与のサイト管理者は更新でき、キャプテン・コーチ・広報・保護者・在籍中でない会計/監督/サイト管理者は「見つからない」。未ログインは拒否、anon は実行権限なし。明細を削除できない状態（DELETE ポリシーなし）では例外になり、台帳本体の更新ごと取り消される。コーチ・保護者は明細を直接 DELETE できない（0 行）
+- `npm test`（55 ファイル・567 件）、`npx tsc --noEmit`、`npm run build` は成功
+- **本番・開発の DB での確認、画面の通し操作（スマホ・LINE 実機）は未実施**
+
 ## [Unreleased] - 2026-12-15 第54弾（本番のほうが古い・緩い側だったスキーマ差分 4 件を本番側で揃える。Issue #143）
 
 > PR で提出。**ユーザーの指示により reviewer のレビューなし**。アプリのコード変更なし。**本番・開発の DB には適用していない**（適用はオーナーが手動で行う）。ADR-0128。
