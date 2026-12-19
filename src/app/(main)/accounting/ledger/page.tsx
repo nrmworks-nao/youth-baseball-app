@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } f
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, ChevronDown, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { Camera, ChevronDown, ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import {
   getLedgerEntries,
   createLedgerEntryWithItems,
   getMonthlySummary,
+  updateLedgerEntryWithItems,
 } from "@/lib/supabase/queries/accounting";
 import {
   findPeriodInstance,
@@ -33,9 +34,12 @@ import { removeReceiptImage, uploadReceiptImage } from "@/lib/supabase/storage";
 import { formatJstDateInput } from "@/lib/utils/datetime";
 import {
   buildLedgerItems,
+  isLedgerEntryEditable,
   LEDGER_ITEM_MAX_ROWS,
   parseLedgerAmount,
   sumLedgerItemRows,
+  toLedgerItemRows,
+  withExistingCategory,
   type LedgerItemRow,
 } from "@/lib/utils/ledger-items";
 import { RECEIPT_TEXT_MAX_LENGTH } from "@/lib/utils/receipt-parse";
@@ -80,6 +84,9 @@ export default function LedgerPage() {
   const [entryDate, setEntryDate] = useState(() => formatJstDateInput(new Date()));
   const [itemRows, setItemRows] = useState<LedgerItemRow[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  // 修正中の収支（null のときは新規記入）。修正できるのは手入力の収支だけ
+  const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   // レシート（読取り・画像添付）
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -91,7 +98,11 @@ export default function LedgerPage() {
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
 
-  const categories = entryType === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  // 修正中は、登録済みのカテゴリが選択肢になくても選べるようにする（開いただけでカテゴリを変えない）
+  const categories = withExistingCategory(
+    entryType === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES,
+    editingEntry && editingEntry.entry_type === entryType ? editingEntry.category : null
+  );
   const allCategories = ["すべて", ...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES.filter((c) => !INCOME_CATEGORIES.includes(c))];
 
   // 期の選択肢（今日を含む期を中心に、次の期と過去 3 年分）
@@ -175,7 +186,24 @@ export default function LedgerPage() {
     return () => URL.revokeObjectURL(url);
   }, [receiptImage]);
 
+  // 修正を始めたら、フォームが見える位置まで戻す（一覧の下のほうの行から始めることがあるため）
+  const editingEntryId = editingEntry?.id ?? null;
+  useEffect(() => {
+    if (editingEntryId) formRef.current?.scrollIntoView({ block: "start" });
+  }, [editingEntryId]);
+
   const newItemKey = () => `item-${nextItemKeyRef.current++}`;
+
+  /** 収支の区分を切り替える。修正中に元の区分へ戻したときは、カテゴリも登録済みの値に戻す */
+  const selectEntryType = (type: LedgerEntryType) => {
+    if (type === entryType) return;
+    setEntryType(type);
+    if (editingEntry && editingEntry.entry_type === type) {
+      setCategory(editingEntry.category);
+    } else {
+      setCategory((type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES)[0]);
+    }
+  };
 
   /** カメラ・画像選択で選ばれた画像を読取り画面に渡す */
   const handleReceiptFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -236,6 +264,7 @@ export default function LedgerPage() {
   };
 
   const resetForm = () => {
+    setEditingEntry(null);
     setEntryType("income");
     setCategory("月会費");
     setDescription("");
@@ -245,6 +274,23 @@ export default function LedgerPage() {
     setReceiptImage(null);
     setScanNotice(null);
     setFormError(null);
+  };
+
+  /** 登録済みの収支の修正を始める（記入フォームに既存の値を入れて開く） */
+  const startEdit = (entry: LedgerEntry) => {
+    if (!isLedgerEntryEditable(entry)) return;
+    setEditingEntry(entry);
+    setEntryType(entry.entry_type);
+    setCategory(entry.category);
+    setDescription(entry.description);
+    setAmount(String(entry.amount));
+    setEntryDate(entry.entry_date);
+    setItemRows(toLedgerItemRows(entry.ledger_entry_items, newItemKey));
+    // レシート画像は修正の対象外（登録済みの画像はそのまま残す）
+    setReceiptImage(null);
+    setScanNotice(null);
+    setFormError(null);
+    setShowForm(true);
   };
 
   const handleSubmit = async () => {
@@ -266,6 +312,33 @@ export default function LedgerPage() {
 
     setSubmitting(true);
     setFormError(null);
+
+    // 修正（台帳本体の更新と明細の置き換えを 1 回の更新で行う。レシート画像は変更しない）
+    if (editingEntry) {
+      try {
+        await updateLedgerEntryWithItems({
+          entry_id: editingEntry.id,
+          entry_type: entryType,
+          category,
+          description: description.trim(),
+          amount: parsedAmount,
+          entry_date: entryDate,
+          items: built.items,
+        });
+
+        resetForm();
+        setShowForm(false);
+
+        await loadEntries();
+      } catch (err) {
+        // 失敗したときはフォームと入力内容を残す
+        setFormError(`収支記録の更新に失敗しました（${getErrorMessage(err)}）`);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     let receiptUrl: string | null = null;
     try {
       // 画像を先に保存し、台帳と明細は 1 回の登録（1 トランザクション）で作る
@@ -328,18 +401,36 @@ export default function LedgerPage() {
           </Link>
           <h2 className="text-base font-bold text-gray-900">収支台帳</h2>
         </div>
-        <Button size="sm" onClick={() => setShowForm(!showForm)}>
+        <Button
+          size="sm"
+          disabled={submitting}
+          onClick={() => {
+            // 修正中に閉じたときは、修正をやめて入力を新規記入の状態に戻す
+            if (showForm && editingEntry) resetForm();
+            setShowForm(!showForm);
+          }}
+        >
           {showForm ? "閉じる" : "+ 記入"}
         </Button>
       </div>
 
       <div className="space-y-4 p-4">
-        {/* 新規記入フォーム */}
+        {/* 記入フォーム（新規記入と、登録済みの収支の修正で共用する） */}
         {showForm && (
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-medium text-gray-900">収支記入</h3>
+          <div ref={formRef} className="scroll-mt-4">
+          <Card className={`p-4 ${editingEntry ? "border-amber-300 bg-amber-50/40" : ""}`}>
+            <h3 className="mb-3 text-sm font-medium text-gray-900">
+              {editingEntry ? "収支の修正" : "収支記入"}
+            </h3>
             <div className="space-y-3">
-              {/* レシートの読取り（スマホでは背面カメラが起動する） */}
+              {editingEntry && (
+                <p className="rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800" role="status">
+                  登録済みの収支を修正しています。「更新」を押すまで保存されません。
+                  {editingEntry.receipt_url && "領収書画像は修正しても変わりません（そのまま残ります）。"}
+                </p>
+              )}
+              {/* レシートの読取り（スマホでは背面カメラが起動する）。修正中は出さない（画像は修正の対象外） */}
+              {!editingEntry && (
               <div className="rounded-lg border border-dashed border-gray-300 p-3">
                 <div className="flex gap-2">
                   <Button
@@ -401,9 +492,11 @@ export default function LedgerPage() {
                   </p>
                 )}
               </div>
+              )}
               <div className="flex gap-2">
                 <button
-                  onClick={() => { setEntryType("income"); setCategory(INCOME_CATEGORIES[0]); }}
+                  type="button"
+                  onClick={() => selectEntryType("income")}
                   className={`flex-1 rounded-lg py-2 text-sm font-medium ${
                     entryType === "income" ? "bg-green-600 text-white" : "bg-gray-100 text-gray-600"
                   }`}
@@ -411,7 +504,8 @@ export default function LedgerPage() {
                   収入
                 </button>
                 <button
-                  onClick={() => { setEntryType("expense"); setCategory(EXPENSE_CATEGORIES[0]); }}
+                  type="button"
+                  onClick={() => selectEntryType("expense")}
                   className={`flex-1 rounded-lg py-2 text-sm font-medium ${
                     entryType === "expense" ? "bg-red-600 text-white" : "bg-gray-100 text-gray-600"
                   }`}
@@ -484,7 +578,7 @@ export default function LedgerPage() {
                 </div>
                 {itemsMismatch && (
                   <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800" role="status">
-                    明細の合計と金額が一致していません。このままでも記入できます。
+                    明細の合計と金額が一致していません。このままでも{editingEntry ? "更新" : "記入"}できます。
                   </p>
                 )}
               </div>
@@ -493,11 +587,29 @@ export default function LedgerPage() {
                   {formError}
                 </p>
               )}
-              <Button className="w-full" onClick={handleSubmit} disabled={submitting || !amount || !description}>
-                {submitting ? "記入中..." : "記入"}
-              </Button>
+              {editingEntry ? (
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={resetForm}
+                    disabled={submitting}
+                  >
+                    キャンセル
+                  </Button>
+                  <Button className="flex-1" onClick={handleSubmit} disabled={submitting || !amount || !description}>
+                    {submitting ? "更新中..." : "更新"}
+                  </Button>
+                </div>
+              ) : (
+                <Button className="w-full" onClick={handleSubmit} disabled={submitting || !amount || !description}>
+                  {submitting ? "記入中..." : "記入"}
+                </Button>
+              )}
             </div>
           </Card>
+          </div>
         )}
 
         {/* 表示切替 */}
@@ -585,6 +697,9 @@ export default function LedgerPage() {
                   const itemCount = entry.ledger_entry_items?.length ?? 0;
                   const hasDetail = itemCount > 0 || Boolean(entry.receipt_url);
                   const isExpanded = expandedEntryId === entry.id;
+                  // 修正できるのは手入力の収支だけ（入金記録からの自動計上は修正不可）
+                  const editable = isLedgerEntryEditable(entry);
+                  const isEditing = editingEntry?.id === entry.id;
                   const summary = (
                     <>
                       <div className="flex min-w-0 items-center gap-3">
@@ -598,6 +713,14 @@ export default function LedgerPage() {
                           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
                             <span>{entry.entry_date}</span>
                             <span className="rounded bg-gray-100 px-1.5 py-0.5">{entry.category}</span>
+                            {!editable && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">
+                                入金から自動計上
+                              </span>
+                            )}
+                            {isEditing && (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">修正中</span>
+                            )}
                             {entry.receipt_url && <span className="text-green-600">領収書あり</span>}
                             {itemCount > 0 && <span className="text-green-600">明細{itemCount}件</span>}
                           </div>
@@ -620,19 +743,42 @@ export default function LedgerPage() {
                     </>
                   );
                   return (
-                    <div key={entry.id}>
-                      {hasDetail ? (
-                        <button
-                          type="button"
-                          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-                          aria-expanded={isExpanded}
-                          onClick={() => setExpandedEntryId(isExpanded ? null : entry.id)}
-                        >
-                          {summary}
-                        </button>
-                      ) : (
-                        <div className="flex items-center justify-between gap-3 px-4 py-3">{summary}</div>
-                      )}
+                    <div key={entry.id} className={isEditing ? "bg-amber-50/60" : undefined}>
+                      {/* 行の開閉と修正ボタンは別のボタンとして横に並べる（ボタンの入れ子にしない） */}
+                      <div className="flex items-stretch">
+                        {hasDetail ? (
+                          <button
+                            type="button"
+                            className={`flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4 text-left ${
+                              editable ? "pr-1" : "pr-4"
+                            }`}
+                            aria-expanded={isExpanded}
+                            onClick={() => setExpandedEntryId(isExpanded ? null : entry.id)}
+                          >
+                            {summary}
+                          </button>
+                        ) : (
+                          <div
+                            className={`flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-4 ${
+                              editable ? "pr-1" : "pr-4"
+                            }`}
+                          >
+                            {summary}
+                          </div>
+                        )}
+                        {editable && (
+                          <button
+                            type="button"
+                            aria-label={`${entry.entry_date} ${entry.description} を修正`}
+                            title="修正"
+                            className="flex w-11 shrink-0 items-center justify-center text-gray-400 hover:bg-gray-50 hover:text-green-700 disabled:opacity-40"
+                            disabled={submitting}
+                            onClick={() => startEdit(entry)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                       {hasDetail && isExpanded && <LedgerEntryDetail entry={entry} />}
                     </div>
                   );

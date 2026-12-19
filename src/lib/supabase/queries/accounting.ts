@@ -497,6 +497,38 @@ export async function createLedgerEntryWithItems(data: {
   return entry as LedgerEntry;
 }
 
+/**
+ * 登録済みの収支台帳エントリを修正する（台帳本体の更新と明細の置き換えを 1 トランザクションで行う）。
+ * 修正できるのは手入力の収支だけで、入金記録から自動計上された行はサーバー側で拒否される。
+ * レシート画像（receipt_url）・記録者などは変更しない。items は既存の明細をすべて置き換える（空なら明細なし）
+ */
+export async function updateLedgerEntryWithItems(data: {
+  entry_id: string;
+  entry_type: LedgerEntryType;
+  category: string;
+  description: string;
+  amount: number;
+  entry_date: string;
+  items: { name: string; amount: number }[];
+}) {
+  const { data: entry, error } = await supabase.rpc("update_ledger_entry_with_items", {
+    p_entry_id: data.entry_id,
+    p_entry_type: data.entry_type,
+    p_category: data.category,
+    p_description: data.description,
+    p_amount: data.amount,
+    p_entry_date: data.entry_date,
+    p_items: data.items,
+  });
+  if (error) {
+    // 関数が意図的に投げた業務エラー（P0001）はメッセージが画面にそのまま出せる日本語のため、
+    // Error にして呼び出し側でそのまま表示させる（createLedgerEntryWithItems と同じ扱い）
+    if (error.code === "P0001") throw new Error(error.message);
+    throw error;
+  }
+  return entry as LedgerEntry;
+}
+
 /** 月別サマリー取得 */
 export async function getMonthlySummary(teamId: string, year: number, month: number) {
   const startDate = `${year}-${String(month).padStart(2, "0")}-01`;

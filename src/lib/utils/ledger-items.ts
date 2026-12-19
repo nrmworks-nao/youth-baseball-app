@@ -1,3 +1,5 @@
+import type { LedgerEntry, LedgerEntryItem } from "@/types";
+
 /** 登録フォームの明細 1 行（入力中の値。金額は文字列のまま持つ） */
 export interface LedgerItemRow {
   /** 行を区別するためのキー（画面の描画用） */
@@ -69,4 +71,42 @@ export function sumLedgerItemRows(rows: LedgerItemRow[]): number {
     (sum, row) => sum + (parseLedgerAmount(row.amount) ?? 0),
     0
   );
+}
+
+/**
+ * 収支を画面から修正できるか。
+ * 入金記録から自動計上された行（payment_id あり）は、入金記録・請求の消込と食い違うため修正できない
+ * （DB 関数 update_ledger_entry_with_items も同じ条件で拒否する）
+ */
+export function isLedgerEntryEditable(
+  entry: Pick<LedgerEntry, "payment_id">
+): boolean {
+  return !entry.payment_id;
+}
+
+/** 登録済みの明細を、編集フォームの入力行にする（sort_order の順に並べる） */
+export function toLedgerItemRows(
+  items: Pick<LedgerEntryItem, "name" | "amount" | "sort_order">[] | undefined,
+  newKey: () => string
+): LedgerItemRow[] {
+  return [...(items ?? [])]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((item) => ({
+      key: newKey(),
+      name: item.name,
+      amount: String(item.amount),
+    }));
+}
+
+/**
+ * カテゴリの選択肢に、登録済みの値を含める。
+ * 選択肢にないカテゴリの行（過去の選択肢で登録した行など）を編集するとき、
+ * 開いただけでカテゴリが別の値に変わらないようにする
+ */
+export function withExistingCategory(
+  options: readonly string[],
+  existing: string | null | undefined
+): string[] {
+  if (!existing || options.includes(existing)) return [...options];
+  return [existing, ...options];
 }
