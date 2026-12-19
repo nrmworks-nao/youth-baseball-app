@@ -110,3 +110,19 @@ export function withExistingCategory(
   if (!existing || options.includes(existing)) return [...options];
   return [existing, ...options];
 }
+
+/**
+ * 収支の削除の確認に出す、一緒に消えるもの（明細・領収書画像）の説明。
+ * 入力中の値ではなく、登録済みの明細の件数と領収書画像の有無から作る
+ */
+export function describeLedgerDeleteExtras(
+  itemCount: number,
+  hasReceipt: boolean
+): string {
+  const extras = [
+    itemCount > 0 ? `明細 ${itemCount} 件` : null,
+    hasReceipt ? "領収書画像" : null,
+  ].filter((label): label is string => label !== null);
+  if (extras.length === 0) return "この収支には明細・領収書画像はありません。";
+  return `${extras.join("と")}も一緒に削除されます。`;
+}

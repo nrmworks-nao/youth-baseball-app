@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLedgerItems,
+  describeLedgerDeleteExtras,
   isLedgerEntryEditable,
   LEDGER_ITEM_MAX_ROWS,
   parseLedgerAmount,
@@ -202,5 +203,28 @@ describe("withExistingCategory", () => {
     const result = withExistingCategory(options, "会費");
     expect(result).not.toBe(options);
     expect(options).toHaveLength(3);
+  });
+});
+
+describe("describeLedgerDeleteExtras", () => {
+  it("明細と領収書画像の両方があるときは、両方が消えることを伝える", () => {
+    expect(describeLedgerDeleteExtras(3, true)).toBe(
+      "明細 3 件と領収書画像も一緒に削除されます。"
+    );
+  });
+
+  it("どちらか一方だけのときは、あるものだけを伝える", () => {
+    expect(describeLedgerDeleteExtras(2, false)).toBe(
+      "明細 2 件も一緒に削除されます。"
+    );
+    expect(describeLedgerDeleteExtras(0, true)).toBe(
+      "領収書画像も一緒に削除されます。"
+    );
+  });
+
+  it("どちらもないときは、ないことを伝える", () => {
+    expect(describeLedgerDeleteExtras(0, false)).toBe(
+      "この収支には明細・領収書画像はありません。"
+    );
   });
 });

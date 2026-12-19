@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import type { PermissionGroup } from "@/types";
 import {
   ACCOUNTING_MANAGER_GROUPS,
+  canEditLedgerEntryRole,
   canManagePlayersRole,
   canManageMembersRole,
   canManagePlayerTasksRole,
@@ -117,6 +118,13 @@ export function usePermission(
   const canViewLedger = useCallback((): boolean => {
     return hasPermission(ACCOUNTING_MANAGER_GROUPS);
   }, [hasPermission]);
+
+  // 収支台帳の登録済みの収支の修正・削除権限（会計と個別付与のチーム管理者だけ。監督・会長・副会長は不可）
+  // 条件は roles.ts に集約。RLS の ledger_entries_update / ledger_entries_delete /
+  // ledger_entry_items_delete（20261219000002）と一致させる
+  const canEditLedgerEntries = useCallback((): boolean => {
+    return canEditLedgerEntryRole(currentPermission, isAdminFlag);
+  }, [currentPermission, isAdminFlag]);
 
   // 表彰作成権限
   const canCreateAwards = useCallback((): boolean => {
@@ -244,6 +252,7 @@ export function usePermission(
     canManageFees,
     canRecordPayments,
     canViewLedger,
+    canEditLedgerEntries,
     canCreateAwards,
     canCreateTeamChallenge,
     canManageTeamChallenge,

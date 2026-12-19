@@ -529,6 +529,27 @@ export async function updateLedgerEntryWithItems(data: {
   return entry as LedgerEntry;
 }
 
+/**
+ * 登録済みの収支台帳エントリを削除する（物理削除。元に戻せない）。
+ * 削除できるのは手入力の収支だけで、入金記録から自動計上された行（payment_id あり）は RLS でも削除できない。
+ * 明細は外部キーの CASCADE で一緒に消える。レシート画像は消えないため、呼び出し側で後始末する。
+ * RLS で削除できない行があっても DELETE はエラーにならず 0 行で終わるため、削除件数が 1 件でなければエラーにする
+ */
+export async function deleteLedgerEntry(entryId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("ledger_entries")
+    .delete()
+    .eq("id", entryId)
+    .is("payment_id", null)
+    .select("id");
+  if (error) throw error;
+  if ((data?.length ?? 0) !== 1) {
+    throw new Error(
+      "収支記録を削除できませんでした（すでに削除されているか、権限がない可能性があります）"
+    );
+  }
+}
+
 /** 月別サマリー取得 */
 export async function getMonthlySummary(teamId: string, year: number, month: number) {
   const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
